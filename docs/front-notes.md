@@ -36,4 +36,16 @@ Titles, descriptions and comments are written by other people. `Prose` builds el
 
 ## Automations
 
-Main decides when to run (`src/main/services/automations.ts`) and opens the agent's terminal, so a run needs no screen. The renderer gives that terminal a tab with `adoptTerminal` when its worktree is already loaded. `started` means the agent is open: Hive does not know yet when it has finished (build 3).
+Main decides when to run (`src/main/services/automations.ts`) and opens the agent's terminal, so a run needs no screen. The renderer gives that terminal a tab with `adoptTerminal` when its worktree is already loaded. `started` means the agent is open. Whether it has finished is in the terminal's agent state.
+
+# Build 3: accounts, usage and agent state
+
+**Accounts.** Every login is a folder of its CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The usual one is left alone, and the ones Hive adds live in `accounts/` in its data folder, with links to the user's settings, skills and plugins. Hive reads no tokens: it asks `claude auth status` and `codex app-server`. Antigravity documents no way to hold two logins, so it has none here.
+
+**Usage.** Claude Code answers `/usage` in print mode without a model, so reading it costs nothing, but the answer is text for people. `parseUsage` in `accounts/claude.ts` is the place to look when it stops matching. Codex answers with data.
+
+**Agent state.** Claude Code reports through hooks added to that one session with `--settings`, written to a file per terminal so nothing is lost while Hive is closed. Codex reports through OSC 9, which the PTY host reads. OpenCode and Antigravity are judged by their output, so for them `needs-input` never appears and `done` is a guess.
+
+**Restarting** swaps the terminal inside its pane (`restartAgent`). Claude Code goes on with the same conversation, Codex begins a new one.
+
+Open: there is no screen yet for the notification, usage and `onSwitch` settings (build 4).

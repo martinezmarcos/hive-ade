@@ -99,8 +99,9 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     case 'explorer.copyRelativePath':
       return !!w && explorerAction(w, key.slice('explorer.'.length) as 'delete' | 'copyPath' | 'copyRelativePath')
     case 'inbox.open':
+    case 'accounts.open':
     case 'automations.open': {
-      const next = key === 'inbox.open' ? 'inbox' : 'automations'
+      const next = key === 'inbox.open' ? 'inbox' : key === 'accounts.open' ? 'accounts' : 'automations'
       showView(view() === next ? 'work' : next)
       return true
     }

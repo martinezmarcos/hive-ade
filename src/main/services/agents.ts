@@ -5,6 +5,10 @@ import { HiveError, type AgentId, type AgentInfo, type HiveApi, type Settings } 
 import type { Emit } from './events'
 import type { Env } from './shell-env'
 
+/** The login an agent runs with. `env` points its CLI at that login's folder. */
+export type AgentAccount = { id: string; env: Env }
+type Extra = { prompt?: string | undefined; /** Put before the user's own arguments. */ args?: string[]; accountId?: string | null; resume?: string | null }
+
 type Definition = { name: string; binary: string; installHint: string; fullAccess: string[]; /** Opens the session with a first message. */ prompt: (text: string) => string[] }
 
 const AGENTS: Record<AgentId, Definition> = {
@@ -43,7 +47,13 @@ const readVersion = (file: string, env: Env): Promise<string | null> =>
 export class Agents {
   private known: Promise<AgentInfo[]> | null = null
 
-  constructor(private readonly deps: { env: Promise<Env>; settings: () => Settings; emit: Emit }) {}
+  constructor(
+    private readonly deps: {
+      env: Promise<Env>; settings: () => Settings; emit: Emit
+      /** The asked account while it exists, else the active one. Null runs the CLI as it is. */
+      account?: (id: AgentId, accountId: string | null) => AgentAccount | null
+    }
+  ) {}
 
   private async detect(): Promise<AgentInfo[]> {
     const env = await this.deps.env
@@ -58,18 +68,31 @@ export class Agents {
   }
 
   /** Looks the binary up again each time, so a CLI installed a minute ago just works. */
-  async launch(id: AgentId, prompt?: string): Promise<{ name: string; file: string; args: string[]; env: Env }> {
+  async launch(id: AgentId, { prompt, args: extra = [], accountId = null, resume }: Extra = {}): Promise<{ name: string; file: string; args: string[]; env: Env; accountId: string | null }> {
     const agent = Object.hasOwn(AGENTS, id) ? AGENTS[id] : null
     if (!agent) throw new HiveError('invalid', 'Unknown agent.')
     const own = this.deps.settings().agents[id]
     if (!own.enabled) throw new HiveError('invalid', `${agent.name} is turned off in settings.`)
-    const env = { ...(await this.deps.env), ...own.env }
+    const account = this.deps.account?.(id, accountId) ?? null
+    const env = { ...(await this.deps.env), ...own.env, ...account?.env }
     const file = await which(own.command.trim() || agent.binary, env['PATH'] ?? '')
     if (!file) throw new HiveError('not-installed', `${agent.name} is not installed. Install it with: ${agent.installHint}`)
     // A leading dash would be read as a flag, and Linux refuses arguments over 128 KB.
     const first = prompt?.replace(/^[\s-]+/, '').replaceAll('\0', '').slice(0, 30_000)
-    const args = [...(own.permissions === 'full-access' ? agent.fullAccess : []), ...own.args, ...(first ? agent.prompt(first) : [])]
-    return { name: agent.name, file, args, env }
+    const args = [
+      ...(own.permissions === 'full-access' ? agent.fullAccess : []), ...extra, ...own.args,
+      ...(resume && id === 'claude' ? ['--resume', resume] : []), ...(first ? agent.prompt(first) : [])
+    ]
+    return { name: agent.name, file, args, env, accountId: account?.id ?? null }
+  }
+
+  /** The CLI with no account chosen, for asking it about its logins. Works for an agent turned off in settings too. */
+  locate = async (id: AgentId): Promise<{ file: string; env: Env }> => {
+    const own = this.deps.settings().agents[id]
+    const env = { ...(await this.deps.env), ...own.env }
+    const file = await which(own.command.trim() || AGENTS[id].binary, env['PATH'] ?? '')
+    if (!file) throw new HiveError('not-installed', `${AGENTS[id].name} is not installed. Install it with: ${AGENTS[id].installHint}`)
+    return { file, env }
   }
 
   nameOf = (id: AgentId): string => AGENTS[id].name

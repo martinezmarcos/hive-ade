@@ -45,6 +45,11 @@ export class Session {
       this.state.title = title
       this.emit({ event: 'title', id: spec.id, title })
     })
+    this.screen.parser.registerOscHandler(9, (text) => {
+      // `4;` is a progress bar, which shares the number.
+      if (!text.startsWith('4;')) this.emit({ event: 'notice', id: spec.id, text: text.slice(0, 500) })
+      return true
+    })
     // Programs ask the terminal questions (cursor position, colors). With no window, answer here.
     this.screen.onData((reply) => {
       if (!this.attached) this.write(reply)
