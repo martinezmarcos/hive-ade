@@ -1,0 +1,254 @@
+import { useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
+import { bindingsFor, formatChord, HiveError, KEYBINDINGS, type ActionId, type GitBranch } from '@shared/contract'
+import { hive } from '../api'
+import { action } from '../state/actions'
+import { data, report, run, useData } from '../state/data'
+import { addTerminal, openContent } from '../state/layout'
+import { addProject, select, selected, showSession, worktrees } from '../state/projects'
+import { AgentMark } from './AgentMark'
+import { ask } from './Dialogs'
+import { baseName, dirName, FileMark } from './FileMark'
+import { Icon } from './Icons'
+import { Picker, type Item } from './Picker'
+
+type Mode = 'all' | 'files' | 'branches'
+export const usePalette = create<{ mode: Mode | null }>(() => ({ mode: null }))
+export const openPalette = (mode: Mode) => usePalette.setState({ mode })
+const close = () => usePalette.setState({ mode: null })
+
+const COMMANDS: ActionId[] = [
+  'worktree.create', 'worktree.rename', 'tab.reopen', 'tab.rename', 'terminal.splitRight', 'terminal.splitDown',
+  'sidebar.explorer', 'sidebar.search', 'sidebar.git', 'sidebar.left', 'sidebar.right', 'explorer.toggleHidden',
+  'zoom.in', 'zoom.out', 'zoom.reset'
+]
+export function keyNote(id: ActionId) {
+  const { settings, system } = data()
+  const platform = system?.platform ?? 'linux'
+  const first = bindingsFor(id, platform, settings.shortcuts.overrides)[0]
+  return first && formatChord(first, platform)
+}
+export const includes = (text: string, query: string) =>
+  query.toLowerCase().split(/\s+/).every((word) => text.toLowerCase().includes(word))
+
+export function useFiles(worktreeId: string | undefined, query: string, limit: number) {
+  const [found, setFound] = useState<string[]>([])
+  useEffect(() => {
+    if (!worktreeId) return
+    let live = true
+    const timer = setTimeout(() => {
+      hive.files.find(worktreeId, query, limit).then(
+        (paths) => live && setFound(paths),
+        () => live && setFound([])
+      )
+    }, 50)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [worktreeId, query, limit])
+  return found
+}
+export const fileItem = (worktreeId: string, path: string, after?: () => void): Item => ({
+  id: 'file:' + path,
+  label: baseName(path),
+  detail: dirName(path),
+  group: 'Files',
+  icon: <FileMark path={path} />,
+  run: () => {
+    after?.()
+    run(openContent(worktreeId, { kind: 'file', path }, { keep: true }))
+  }
+})
+export function sessionItems(worktreeId: string, after?: () => void): Item[] {
+  const { agents, settings } = data()
+  const order = agents
+    .filter((a) => a.binaryPath && settings.agents[a.id].enabled)
+    .sort((a, b) => Number(b.id === settings.agents.default) - Number(a.id === settings.agents.default))
+  const start = (agent: (typeof agents)[number] | null) => () => {
+    after?.()
+    run(addTerminal(worktreeId, agent?.id ?? null))
+  }
+  return [
+    { id: 'terminal', label: 'Terminal', group: 'Open', icon: <AgentMark />, note: keyNote('tab.newTerminal'), run: start(null) },
+    ...order.map((a) => ({
+      id: 'agent:' + a.id,
+      label: a.name,
+      group: 'Open',
+      icon: <AgentMark agent={a.id} />,
+      note: a.id === settings.agents.default ? keyNote('tab.newAgent') : undefined,
+      run: start(a)
+    }))
+  ]
+}
+
+function Everything({ filesOnly }: { filesOnly: boolean }) {
+  const [query, setQuery] = useState('')
+  const { terminals, projects } = useData()
+  const w = selected()
+  const files = useFiles(filesOnly || query ? w?.id : undefined, query, filesOnly ? 80 : 12)
+  const items: Item[] = []
+  if (!filesOnly) {
+    if (w) items.push(...sessionItems(w.id, close).filter((i) => includes('new ' + i.label, query)))
+    for (const tree of worktrees()) {
+      const project = projects.find((p) => p.id === tree.projectId)!.name
+      if (includes(project + ' ' + tree.name + ' ' + tree.branch, query))
+        items.push({
+          id: 'tree:' + tree.id,
+          label: tree.name,
+          detail: [project !== tree.name && project, tree.branch].filter(Boolean).join(' · '),
+          group: 'Worktrees',
+          icon: <Icon name="branch" size={14} />,
+          run: () => (close(), select(tree.id))
+        })
+    }
+    for (const t of terminals)
+      if (query && includes(t.title, query))
+        items.push({
+          id: 'session:' + t.id,
+          label: t.title,
+          detail: worktrees().find((x) => x.id === t.worktreeId)?.name,
+          group: 'Sessions',
+          icon: <AgentMark agent={t.agent?.id} size={14} />,
+          run: () => (close(), run(showSession(t.worktreeId, t.id)))
+        })
+  }
+  if (w && (filesOnly || query)) items.push(...files.map((path) => fileItem(w.id, path, close)))
+  if (!filesOnly) {
+    for (const id of COMMANDS)
+      if (includes(KEYBINDINGS[id].title, query))
+        items.push({
+          id,
+          label: KEYBINDINGS[id].title,
+          group: 'Commands',
+          note: keyNote(id),
+          icon: <Icon name="chevron" size={14} />,
+          run: () => (close(), void action(id))
+        })
+    if (includes('Add project folder', query))
+      items.push({
+        id: 'add-project',
+        label: 'Add project folder',
+        group: 'Commands',
+        icon: <Icon name="add" size={14} />,
+        run: () => (close(), run(addProject()))
+      })
+  }
+  return (
+    <Picker
+      autoFocus
+      items={items}
+      query={query}
+      onQuery={setQuery}
+      placeholder={filesOnly ? 'Go to file' : 'Search worktrees, sessions, files and commands'}
+      empty={w || !filesOnly ? 'No matches.' : 'Open a project first.'}
+    />
+  )
+}
+
+function Branches({ worktreeId }: { worktreeId: string }) {
+  const [query, setQuery] = useState('')
+  const [branches, setBranches] = useState<GitBranch[] | null>(null)
+  const busy = useRef(false)
+  const load = () => hive.git.branches(worktreeId).then(setBranches, report)
+  useEffect(() => {
+    void load()
+    return hive.on('git.changed', (e) => void (e.worktreeId === worktreeId && load()))
+  }, [worktreeId])
+  const go = (task: () => Promise<unknown>) => () => {
+    if (busy.current) return
+    busy.current = true
+    run(
+      task()
+        .then(close)
+        .catch((error) => {
+          // The message sits behind the list otherwise.
+          close()
+          throw error
+        })
+        .finally(() => (busy.current = false))
+    )
+  }
+  const locals = new Set(branches?.filter((b) => !b.isRemote).map((b) => b.name))
+  const name = query.trim()
+  const items: Item[] = (branches ?? [])
+    .filter((b) => includes(b.name, query))
+    // A remote branch that already has a local one would only repeat it.
+    .filter((b) => !b.isRemote || !locals.has(b.name.slice(b.name.indexOf('/') + 1)))
+    .map((b) => {
+      const elsewhere = b.worktreeId && b.worktreeId !== worktreeId
+      return {
+        id: b.name,
+        label: b.name,
+        detail: b.isCurrent ? 'Current' : elsewhere ? 'Open in another worktree' : undefined,
+        group: b.isRemote ? 'Remote' : 'Local',
+        icon: <Icon name={b.isCurrent ? 'check' : 'branch'} size={14} />,
+        run: b.isCurrent
+          ? close
+          : elsewhere
+            ? () => (close(), select(b.worktreeId!))
+            : go(() => hive.git.checkout(worktreeId, b.name)),
+        extra:
+          b.isRemote || b.isCurrent || b.worktreeId
+            ? undefined
+            : { icon: 'trash' as const, title: 'Delete ' + b.name, run: () => run(deleteBranch(worktreeId, b.name)) }
+      }
+    })
+  if (name && branches && !branches.some((b) => b.name === name))
+    items.push({
+      id: ' create',
+      label: 'Create branch ' + name,
+      detail: 'from the current commit',
+      group: 'New',
+      icon: <Icon name="add" size={14} />,
+      run: go(async () => {
+        await hive.git.createBranch(worktreeId, name, null)
+        await hive.git.checkout(worktreeId, name)
+      })
+    })
+  return (
+    <Picker
+      autoFocus
+      items={items}
+      query={query}
+      onQuery={setQuery}
+      placeholder="Switch to a branch, or type a new name"
+      empty={branches ? 'No branches yet.' : 'Loading branches…'}
+    />
+  )
+}
+async function deleteBranch(worktreeId: string, name: string) {
+  close()
+  if (!(await ask({ title: 'Delete ' + name + '?', submit: 'Delete branch', danger: true }))) return
+  try {
+    await hive.git.deleteBranch(worktreeId, name, { force: false })
+  } catch (error) {
+    if (!(error instanceof HiveError && error.code === 'dirty')) throw error
+    const message = error.message + ' Deleting it loses them.'
+    if (await ask({ title: 'Delete unmerged commits?', message, submit: 'Delete anyway', danger: true }))
+      await hive.git.deleteBranch(worktreeId, name, { force: true })
+  }
+}
+
+export function Palette() {
+  const mode = usePalette((s) => s.mode)
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (mode && !ref.current?.open) ref.current?.showModal()
+  }, [mode])
+  const w = selected()
+  if (!mode) return null
+  return (
+    <dialog
+      ref={ref}
+      className="palette"
+      aria-label={mode === 'branches' ? 'Branches' : 'Search'}
+      onClose={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      {mode === 'branches' ? w && <Branches worktreeId={w.id} /> : <Everything key={mode} filesOnly={mode === 'files'} />}
+    </dialog>
+  )
+}

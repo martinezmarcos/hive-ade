@@ -8,11 +8,12 @@ import {
   addProject,
   createTree,
   editProject,
+  enter,
   removeProject,
   removeTree,
   renameTree,
-  select,
-  showSession
+  showSession,
+  toggleProject
 } from '../state/projects'
 import { useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
@@ -66,8 +67,11 @@ export function Projects({ active }: { active?: string }) {
                 className="project-name"
                 aria-expanded={!p.collapsed}
                 title={p.name + ' · ' + p.path}
-                onClick={() => run(hive.projects.update(p.id, { collapsed: !p.collapsed }))}
+                onClick={() => run(toggleProject(p))}
               >
+                <span className={'chevron ' + (p.collapsed ? '' : 'open')}>
+                  <Icon name="chevron" size={13} />
+                </span>
                 <span style={{ color: p.color ?? 'var(--muted)' }}>
                   <Icon name="folder" />
                 </span>
@@ -98,8 +102,9 @@ export function Projects({ active }: { active?: string }) {
                 <button onClick={() => run(removeProject(p))}>Remove project</button>
               </Menu>
             </div>
-            {!p.collapsed &&
-              p.worktrees.map((w) => {
+            <div className={'fold ' + (p.collapsed ? '' : 'open')} inert={p.collapsed}>
+              <div>
+              {p.worktrees.map((w) => {
                 const digit = treeIds.indexOf(w.id) + 1
                 const sessions = terminals
                   .filter((t) => t.worktreeId === w.id)
@@ -112,7 +117,7 @@ export function Projects({ active }: { active?: string }) {
                         title={[w.name, w.path, digit <= 9 ? hint('worktree.select', digit) : '']
                           .filter(Boolean)
                           .join(' · ')}
-                        onClick={() => select(w.id)}
+                        onClick={() => run(enter(w.id))}
                       >
                         <Icon name={p.isGitRepo ? 'branch' : 'folder'} size={14} />
                         <span>{w.name}</span>
@@ -142,7 +147,7 @@ export function Projects({ active }: { active?: string }) {
                     {sessions.map((t) => (
                       <button
                         key={t.id}
-                        className="session-link"
+                        className={'session-link ' + (t.agent?.state ?? '')}
                         aria-current={t.id === activeTerminal}
                         title={t.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? 'Shell'))}
                         onClick={() => run(showSession(w.id, t.id))}
@@ -163,6 +168,8 @@ export function Projects({ active }: { active?: string }) {
                   </div>
                 )
               })}
+              </div>
+            </div>
           </section>
         ))}
       </ScrollArea>

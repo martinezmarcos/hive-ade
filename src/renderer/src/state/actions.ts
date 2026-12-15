@@ -1,9 +1,17 @@
 import { bindingsFor, formatChord, KEYBINDINGS, type ActionId } from '@shared/contract'
+import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge'
+import { openSearchPanel } from '@codemirror/search'
 import { hive } from '../api'
 import { ask } from '../components/Dialogs'
+import { explorerAction } from '../components/Explorer'
+import { baseName } from '../components/FileMark'
+import { diffViews } from '../components/Files'
+import { openPalette } from '../components/Palette'
+import { toggleWrap } from '../editor/setup'
 import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
 import { data, run, updateUi } from './data'
+import { docAt, docKey, isDirty, saveDoc } from './docs'
 import {
   activate,
   addTerminal,
@@ -42,6 +50,19 @@ export async function confirmClose(paneOnly: boolean, tabId?: string) {
         (t) => p.content.kind === 'terminal' && t.id === p.content.terminalId && t.exitCode === null
       )
   )
+  const unsaved = panes.flatMap((p) => (p.content.kind === 'file' && isDirty(id, p.content.path) ? [p.content.path] : []))
+  if (unsaved.length) {
+    const answer = await ask({
+      title: unsaved.length === 1 ? `Save ${baseName(unsaved[0]!)}?` : `Save ${unsaved.length} files?`,
+      message: 'Your edits are lost if you do not save them.',
+      submit: 'Discard edits',
+      danger: true,
+      other: 'Save'
+    })
+    if (!answer) return
+    // A failed save rejects here and leaves the tab open.
+    if (answer.choice === 'other') for (const path of unsaved) await saveDoc(docKey(id, path))
+  }
   if (
     data().settings.general.confirmCloseRunning &&
     running &&
@@ -65,6 +86,17 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     project = projects.find((p) => p.id === w?.projectId)
   const trees = worktrees()
   switch (key) {
+    case 'palette.open':
+    case 'file.quickOpen':
+      openPalette(key === 'palette.open' ? 'all' : 'files')
+      return true
+    case 'explorer.toggleHidden':
+      run(hive.settings.update({ general: { showIgnoredFiles: !settings.general.showIgnoredFiles } }))
+      return true
+    case 'explorer.delete':
+    case 'explorer.copyPath':
+    case 'explorer.copyRelativePath':
+      return !!w && explorerAction(w, key.slice('explorer.'.length) as 'delete' | 'copyPath' | 'copyRelativePath')
     case 'sidebar.left':
       updateUi({ leftSidebar: { ...ui.leftSidebar, open: !ui.leftSidebar.open } })
       return true
@@ -81,6 +113,7 @@ export function action(key: ActionId, digit: number | null = null): boolean {
           view: key === 'sidebar.git' ? 'git' : key === 'sidebar.search' ? 'search' : 'explorer'
         }
       })
+      if (key === 'sidebar.search') window.dispatchEvent(new Event('hive:search'))
       return true
     case 'sidebar.focusList':
       updateUi({ leftSidebar: { ...ui.leftSidebar, open: true } })
@@ -159,7 +192,28 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     paneIndex = panes.findIndex((p) => p.id === tab.activePaneId),
     content = panes[paneIndex]?.content
   const term = content?.kind === 'terminal' ? screens.get(content.terminalId) : undefined
+  const doc = content?.kind === 'file' ? docKey(id, content.path) : null
+  const editor = doc ? docAt(doc)?.view : content?.kind === 'diff' ? diffViews.get(tab.activePaneId) : null
   switch (key) {
+    case 'editor.save':
+      if (!doc) return false
+      run(saveDoc(doc))
+      break
+    case 'editor.find':
+    case 'editor.replace':
+      if (!editor) return false
+      openSearchPanel(editor)
+      if (key === 'editor.replace') editor.dom.querySelector<HTMLInputElement>('[name=replace]')?.focus()
+      break
+    case 'editor.toggleWrap':
+      if (!editor) return false
+      toggleWrap(editor)
+      break
+    case 'editor.nextChange':
+    case 'editor.previousChange':
+      if (!editor || content?.kind !== 'diff') return false
+      ;(key === 'editor.nextChange' ? goToNextChunk : goToPreviousChunk)(editor)
+      break
     case 'tab.close':
     case 'terminal.closePane':
       run(confirmClose(key === 'terminal.closePane'))

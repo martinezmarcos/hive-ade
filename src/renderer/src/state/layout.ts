@@ -1,15 +1,19 @@
 import { create } from 'zustand'
-import type { AgentId, Tab, WorktreeLayout } from '@shared/contract'
+import type { AgentId, PaneContent, Tab, WorktreeLayout } from '@shared/contract'
 import { hive } from '../api'
 import { data, report } from './data'
-import { arrangeTabs, leaf, leaves, makeTab, prune, split } from './tree'
+import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
+import { arrangeTabs, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
 
 type Closed = { tab: Tab; sessions: Map<string, { agentId: AgentId | null; title: string }> }
 export const useLayouts = create<{
   byId: Record<string, WorktreeLayout>
   expanded: string | null
   closed: Record<string, Closed[]>
+  /** Tab per worktree that the next single click in a list may reuse. */
+  preview: Record<string, string | null>
 }>(() => ({
+  preview: {},
   closed: {},
   byId: {},
   expanded: null
@@ -105,6 +109,90 @@ export function previousRecent(id: string) {
     .get(id)
     ?.find((t) => layoutFor(id)?.tabs.some((tab) => tab.id === t) && t !== layoutFor(id)?.activeTabId)
 }
+export function keepTab(id: string, tabId: string) {
+  if (useLayouts.getState().preview[id] === tabId)
+    useLayouts.setState((s) => ({ preview: { ...s.preview, [id]: null } }))
+}
+/** Forgets files that no tab of the worktree shows any more. */
+function releaseDocs(id: string, tabs: Tab[]) {
+  const open = new Set(
+    layoutFor(id)!.tabs.flatMap((t) => leaves(t.root).map((p) => p.content.kind === 'file' && p.content.path))
+  )
+  for (const pane of tabs.flatMap((t) => leaves(t.root)))
+    if (pane.content.kind === 'file' && !open.has(pane.content.path)) dropDoc(id, pane.content.path)
+}
+/** Shows a file or diff, in the tab that already has it when there is one. */
+export async function openContent(
+  id: string,
+  content: PaneContent,
+  { keep = false, reveal }: { keep?: boolean; reveal?: Reveal } = {}
+) {
+  await loadLayout(id)
+  const layout = layoutFor(id)!
+  if (content.kind === 'file') openDoc(id, content.path)
+  for (const tab of layout.tabs) {
+    const pane = leaves(tab.root).find((p) => sameContent(p.content, content))
+    if (!pane) continue
+    activate(id, tab.id, pane.id)
+    if (keep) keepTab(id, tab.id)
+    if (reveal && content.kind === 'file') revealIn(docKey(id, content.path), reveal)
+    return
+  }
+  const added = makeTab(paneOf(content))
+  const old = layout.tabs.find((t) => t.id === useLayouts.getState().preview[id])
+  const only = old?.root.type === 'leaf' && !old.pinned ? old.root.content : null
+  const reusable = only && only.kind !== 'terminal' && !(only.kind === 'file' && isDirty(id, only.path))
+  setLayout(id, {
+    tabs: reusable ? layout.tabs.map((t) => (t === old ? added : t)) : [...layout.tabs, added],
+    activeTabId: added.id
+  })
+  if (reusable) releaseDocs(id, [old!])
+  useLayouts.setState((s) => ({ preview: { ...s.preview, [id]: keep ? (reusable ? null : (s.preview[id] ?? null)) : added.id } }))
+  if (reveal && content.kind === 'file') revealIn(docKey(id, content.path), reveal)
+}
+/** Points open tabs at the new place of a renamed file or folder. */
+export function renameInTabs(id: string, from: string, to: string) {
+  const renamed = (path: string) =>
+    path === from ? to : path.startsWith(from + '/') ? to + path.slice(from.length) : path
+  moveDocs(id, renamed)
+  const layout = layoutFor(id)
+  if (!layout) return
+  setLayout(id, {
+    ...layout,
+    tabs: layout.tabs.map((tab) => ({
+      ...tab,
+      root: transform(tab.root, (n) =>
+        n.type === 'leaf' && n.content.kind === 'file'
+          ? { ...n, content: { ...n.content, path: renamed(n.content.path) } }
+          : n
+      )!
+    }))
+  })
+}
+/** Closes what showed a deleted file or folder, unless it has unsaved edits. */
+export function closeDeleted(id: string, path: string) {
+  const layout = layoutFor(id)
+  if (!layout) return
+  setLayout(
+    id,
+    prune(layout, ({ content: c }) => {
+      const gone = c.kind === 'file' && (c.path === path || c.path.startsWith(path + '/'))
+      return !gone || isDirty(id, c.path)
+    })
+  )
+  releaseDocs(id, layout.tabs)
+}
+const starting = new Map<string, Promise<void>>()
+/** Opens a terminal only when the worktree has nothing open. Two quick clicks still make one. */
+export function ensureTerminal(id: string) {
+  const pending = starting.get(id)
+  if (pending) return pending
+  const task = loadLayout(id)
+    .then(() => (layoutFor(id)!.tabs.length ? undefined : addTerminal(id, null)))
+    .finally(() => starting.delete(id))
+  starting.set(id, task)
+  return task
+}
 export async function addTerminal(id: string, agentId: AgentId | null, direction?: 'column' | 'row') {
   await loadLayout(id)
   const before = layoutFor(id)!
@@ -144,6 +232,7 @@ export async function closePanes(id: string, tab: Tab, paneId?: string) {
     id,
     prune(layout, (p) => !removed.has(p.id))
   )
+  releaseDocs(id, [tab])
   if (removed.size === panes.length) remember(id, { tab, sessions })
 }
 export const canReopen = (id: string) => !!useLayouts.getState().closed[id]?.length

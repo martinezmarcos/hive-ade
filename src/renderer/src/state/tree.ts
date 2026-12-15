@@ -1,12 +1,14 @@
-import type { PaneNode, Tab, WorktreeLayout } from '@shared/contract'
+import type { PaneContent, PaneNode, Tab, WorktreeLayout } from '@shared/contract'
 
 export type Leaf = Extract<PaneNode, { type: 'leaf' }>
 export const leaves = (node: PaneNode): Leaf[] => (node.type === 'leaf' ? [node] : node.children.flatMap(leaves))
-export const leaf = (terminalId: string): Leaf => ({
-  type: 'leaf',
-  id: crypto.randomUUID(),
-  content: { kind: 'terminal', terminalId }
-})
+export const paneOf = (content: PaneContent): Leaf => ({ type: 'leaf', id: crypto.randomUUID(), content })
+export const leaf = (terminalId: string): Leaf => paneOf({ kind: 'terminal', terminalId })
+export const sameContent = (a: PaneContent, b: PaneContent) =>
+  a.kind === 'diff' && b.kind === 'diff'
+    ? a.path === b.path && a.source.type === b.source.type && hashOf(a) === hashOf(b)
+    : a.kind === 'file' && b.kind === 'file' && a.path === b.path
+const hashOf = (c: Extract<PaneContent, { kind: 'diff' }>) => (c.source.type === 'commit' ? c.source.hash : '')
 export const makeTab = (root: Leaf): Tab => ({
   id: crypto.randomUUID(),
   customTitle: null,

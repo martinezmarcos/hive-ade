@@ -1,11 +1,8 @@
 import type { Worktree } from '@shared/contract'
 import { useEffect, useState } from 'react'
-import { action } from '../state/actions'
-import { run } from '../state/data'
 import { loadLayout, useLayouts } from '../state/layout'
-import { addProject } from '../state/projects'
 import { leaves } from '../state/tree'
-import { Icon } from './Icons'
+import { Home } from './Home'
 import { PaneTree } from './Pane'
 export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
   const { byId, expanded } = useLayouts()
@@ -25,14 +22,10 @@ export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
   const layout = w && byId[w.id],
     tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   const activeNode = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)
-  if (!w)
+  if (!w || (layout && !tab))
     return (
-      <main className="workspace empty">
-        <Icon name="folder" size={28} />
-        <h2>No projects yet</h2>
-        <button className="primary" onClick={() => run(addProject())}>
-          Add a project folder
-        </button>
+      <main className="workspace">
+        <Home key={w?.id} w={w} />
       </main>
     )
   return (
@@ -49,19 +42,12 @@ export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
         </div>
       ) : (
         <div className="empty">
-          <Icon name="shell" size={28} />
-          <h2>{error ? 'Layout unavailable' : layout ? 'No open tabs' : 'Loading layout…'}</h2>
-          {error ? (
+          {error && (
             <>
+              <h2>Layout unavailable</h2>
               <p>{error}</p>
               <button onClick={() => retry((n) => n + 1)}>Retry</button>
             </>
-          ) : (
-            layout && (
-              <button className="primary" onClick={() => action('tab.newTerminal')}>
-                Open terminal
-              </button>
-            )
           )}
         </div>
       )}

@@ -9,16 +9,48 @@ import { orderedOutput } from './stream'
 
 export const screens = new Map<string, Terminal>()
 export const pasteClipboard = new WeakMap<Terminal, () => void>()
+/** xterm's own colors are made for a dark background and fade away on a light one. */
+const LIGHT_ANSI = {
+  red: '#b3382c', brightRed: '#c2402f', green: '#286e50', brightGreen: '#237a45', yellow: '#80610c', brightYellow: '#8c6500',
+  blue: '#2459a8', brightBlue: '#2b66c4', magenta: '#83419a', brightMagenta: '#9548b0', cyan: '#23636e', brightCyan: '#1b7180',
+  white: '#5c6268', brightWhite: '#2c3035', brightBlack: '#6d737a'
+}
+/** A shell can exit with keys, sizes or confirmations still on their way. That is not a problem to show. */
+const reportUnlessGone = (error: unknown) => {
+  if (!(error instanceof HiveError && error.code === 'not-found')) report(error)
+}
 const lifecycle = new Map<string, Promise<void>>()
 function enqueue(id: string, task: () => Promise<void>) {
-  const next = (lifecycle.get(id) ?? Promise.resolve()).then(task).catch((error) => {
-    if (!(error instanceof HiveError && error.code === 'not-found')) report(error)
-  })
+  const next = (lifecycle.get(id) ?? Promise.resolve()).then(task).catch(reportUnlessGone)
   lifecycle.set(id, next)
   void next.then(() => {
     if (lifecycle.get(id) === next) lifecycle.delete(id)
   })
 }
+/**
+ * xterm paints an opaque box behind italic, dim and underlined text when the background is
+ * transparent: those flags share bits with the background color, and the box has a fixed alpha of 1.
+ * Cells on the default background get a clear box instead. Checked against addon-webgl 0.19.
+ */
+const patched = new WeakSet<object>()
+function clearDefaultBackground(gpu: WebglAddon) {
+  type Vertices = { attributes: Float32Array }
+  type Painter = { _updateRectangle: (v: Vertices, at: number, fg: number, bg: number, ...rest: number[]) => void }
+  const renderer = (gpu as unknown as { _renderer?: { _rectangleRenderer?: { value?: Painter } } })._renderer
+  const painter = renderer?._rectangleRenderer?.value
+  const proto = painter && (Object.getPrototypeOf(painter) as Painter)
+  if (!proto?._updateRectangle || patched.has(proto)) return
+  patched.add(proto)
+  const original = proto._updateRectangle
+  const INVERSE = 0x4000000,
+    COLOR_MODE = 0x3000000,
+    ALPHA = 7
+  proto._updateRectangle = function (vertices, at, fg, bg, ...rest) {
+    original.call(this, vertices, at, fg, bg, ...rest)
+    if (!(fg & INVERSE) && !(bg & COLOR_MODE)) vertices.attributes[at + ALPHA] = 0
+  }
+}
+
 export function mountTerminal(id: string, host: HTMLDivElement) {
   const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 } })
   const fit = new FitAddon()
@@ -29,12 +61,13 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   let mode: string | undefined
   let live = true
   let attached = false
-  let fitFrame = 0
+  let fitTimer: ReturnType<typeof setTimeout> | undefined
   const resize = () => {
-    cancelAnimationFrame(fitFrame)
-    fitFrame = requestAnimationFrame(() => {
+    // Panels slide. Wait for the size to settle, so programs redraw once and not on every frame.
+    clearTimeout(fitTimer)
+    fitTimer = setTimeout(() => {
       if (host.clientWidth && host.clientHeight) fit.fit()
-    })
+    }, 60)
   }
   function configure(s: Settings, light: boolean) {
     const t = s.terminal
@@ -54,8 +87,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
         foreground: light ? '#24282d' : '#e7e9ec',
         cursor: light ? '#414953' : '#b8bec5',
         selectionBackground: light ? '#8baec99c' : '#7597be78',
-        green: light ? '#286e50' : '#91cba5',
-        cyan: light ? '#23636e' : '#8dcbd0'
+        ...(light ? LIGHT_ANSI : { green: '#91cba5', cyan: '#8dcbd0' })
       }
     }
     if (mode !== t.gpu) {
@@ -66,6 +98,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
         try {
           gpu = new WebglAddon()
           term.loadAddon(gpu)
+          clearDefaultBackground(gpu)
           gpu.onContextLoss(() => {
             gpu?.dispose()
             gpu = undefined
@@ -83,7 +116,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   let pasteChunks: string[] | null = null
   term.onData((input) => {
     if (pasteChunks) pasteChunks.push(input)
-    else inputQueue = inputQueue.then(() => hive.terminals.write(id, input)).catch(report)
+    else inputQueue = inputQueue.then(() => hive.terminals.write(id, input)).catch(reportUnlessGone)
   })
   pasteClipboard.set(term, () => {
     inputQueue = inputQueue
@@ -100,14 +133,14 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
           pasteChunks = null
         }
       })
-      .catch(report)
+      .catch(reportUnlessGone)
   })
   term.onSelectionChange(() => {
     if (data().settings.terminal.copyOnSelect && term.hasSelection())
       run(hive.system.writeClipboard(term.getSelection()))
   })
   term.onResize(({ cols, rows }) => {
-    if (attached) run(hive.terminals.resize(id, cols, rows))
+    if (attached) void hive.terminals.resize(id, cols, rows).catch(reportUnlessGone)
   })
   const observer = new ResizeObserver(resize)
   observer.observe(host)
@@ -116,9 +149,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
     term.write(chunk.data, () => {
       ack = ack
         .then(() => hive.terminals.ack(id, chunk.seq))
-        .catch((error) => {
-          if (live || !(error instanceof HiveError && error.code === 'not-found')) report(error)
-        })
+        .catch(reportUnlessGone)
     })
   )
   const off = hive.on('terminal.data', (event) => {
@@ -140,7 +171,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
       live = false
       off()
       observer.disconnect()
-      cancelAnimationFrame(fitFrame)
+      clearTimeout(fitTimer)
       screens.delete(id)
       term.element?.remove()
       enqueue(id, async () => {

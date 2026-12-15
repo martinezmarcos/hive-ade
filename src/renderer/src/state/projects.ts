@@ -2,7 +2,7 @@ import { HiveError, type Project, type Worktree } from '@shared/contract'
 import { ask } from '../components/Dialogs'
 import { hive } from '../api'
 import { data, updateUi } from './data'
-import { activate, layoutFor, loadLayout } from './layout'
+import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
 import { screens } from '../terminal/session'
 import { leaves } from './tree'
 
@@ -19,6 +19,20 @@ export function select(id: string) {
     position = history.length - 1
   }
   updateUi({ activeWorktreeId: id })
+}
+/** A click in the list means "work here", so there is a terminal waiting. */
+export async function enter(id: string) {
+  select(id)
+  await ensureTerminal(id)
+}
+/** Opens or folds a project. Opening goes to the worktree used last in it. */
+export async function toggleProject(p: Project) {
+  await hive.projects.update(p.id, { collapsed: !p.collapsed })
+  if (!p.collapsed) return
+  const ids = new Set(p.worktrees.map((w) => w.id))
+  const here = selected()?.id
+  const target = here && ids.has(here) ? here : (history.findLast((id) => ids.has(id)) ?? p.worktrees[0]?.id)
+  if (target) await enter(target)
 }
 export function navigate(step: number) {
   for (let i = position + step; i >= 0 && i < history.length; i += step) {
@@ -45,7 +59,7 @@ export async function addProject() {
   const path = await hive.system.pickFolder()
   if (path) {
     const project = await hive.projects.add(path)
-    if (project.worktrees[0]) select(project.worktrees[0].id)
+    if (project.worktrees[0]) await enter(project.worktrees[0].id)
   }
 }
 export async function createTree(project: Project) {
@@ -66,7 +80,7 @@ export async function createTree(project: Project) {
     baseRef: values.base?.trim() || null
   })
   if (project.collapsed) await hive.projects.update(project.id, { collapsed: false })
-  select(w.id)
+  await enter(w.id)
 }
 export async function renameTree(w: Worktree) {
   const values = await ask({
