@@ -92,6 +92,14 @@ export function loadLayout(id: string): Promise<void> {
   loading.set(id, task)
   return task
 }
+/** Gives a tab to a terminal that something else opened. A layout not loaded yet finds it by itself. */
+export function adoptTerminal(id: string, terminalId: string) {
+  const layout = layoutFor(id)
+  if (!layout || !data().terminals.some((t) => t.id === terminalId)) return
+  if (layout.tabs.some((t) => leaves(t.root).some((p) => p.content.kind === 'terminal' && p.content.terminalId === terminalId))) return
+  const added = makeTab(leaf(terminalId))
+  setLayout(id, { tabs: [...layout.tabs, added], activeTabId: layout.activeTabId ?? added.id })
+}
 export function editTab(id: string, tabId: string, edit: (tab: Tab) => Tab) {
   const layout = layoutFor(id)!
   setLayout(id, { ...layout, tabs: layout.tabs.map((t) => (t.id === tabId ? edit(t) : t)) })

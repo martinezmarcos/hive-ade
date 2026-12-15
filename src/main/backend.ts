@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { app, clipboard, dialog, safeStorage, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
 import { METHODS } from '@shared/contract/ipc'
+import { Automations, parseAutomations } from './services/automations'
 import { Agents } from './services/agents'
 import { createEvents } from './services/events'
 import { Inbox, parseInbox } from './services/inbox/inbox'
@@ -80,10 +81,21 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       ? { seal: (text) => safeStorage.encryptString(text).toString('base64'), open: (text) => safeStorage.decryptString(Buffer.from(text, 'base64')) }
       : null
   })
-  inbox.start()
 
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
+
+  const automationStore = new JsonFile(join(dataDir, 'automations.json'), parseAutomations)
+  const automations = new Automations({
+    store: automationStore, emit,
+    project: (id) => projects.list().find((p) => p.id === id) ?? null,
+    createWorktree: (input) => projects.worktreesApi.create(input),
+    terminals: terminals.api,
+    detail: (id) => inbox.api.detail(id)
+  })
+  inbox.onNew = (items) => void automations.onInbox(items)
+  inbox.start()
+  automations.start()
 
   const timer = setInterval(() => {
     const active = store.value.ui.activeWorktreeId
@@ -147,6 +159,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     files: files.api,
     git: sourceControl.api,
     inbox: inbox.api,
+    automations: automations.api,
     settings: {
       get: async () => current(),
       update: async (patch) => saveSettings(applySettingsPatch(current(), patch)),
@@ -164,6 +177,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       clearInterval(timer)
       files.dispose()
       inbox.dispose()
+      automations.dispose()
+      automationStore.flush()
       inboxStore.flush()
       host.disconnect()
       store.flush()

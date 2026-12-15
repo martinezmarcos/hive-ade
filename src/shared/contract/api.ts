@@ -1,5 +1,5 @@
 import type {
-  Account, AccountUsage, AgentId, AgentInfo, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  Account, AccountUsage, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
   GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, SearchMatch, SignInState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
@@ -122,6 +122,14 @@ export interface HiveApi {
     comment(itemId: string, text: string): Promise<void>
     markRead(itemIds: string[]): Promise<void>
   }
+  automations: {
+    list(): Promise<AutomationsState>
+    /** A null id creates one. */
+    save(id: string | null, input: AutomationInput): Promise<Automation>
+    remove(id: string): Promise<void>
+    /** Starts it now, also when it is paused. */
+    run(id: string): Promise<AutomationRun>
+  }
   settings: {
     get(): Promise<Settings>
     update(patch: SettingsPatch): Promise<Settings>
@@ -167,6 +175,7 @@ export type HiveEvents = {
   'files.changed': { worktreeId: string; paths: string[] }
   'git.changed': { worktreeId: string }
   'inbox.changed': InboxState
+  'automations.changed': AutomationsState
   'settings.changed': Settings
 }
 export type HiveEventName = keyof HiveEvents

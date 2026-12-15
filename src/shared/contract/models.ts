@@ -270,3 +270,43 @@ export type InboxDetail = { body: string; comments: InboxComment[]; moreComments
 
 /** GitHub uses the login of the `gh` CLI, so it needs none of these. */
 export type InboxCredentials = { site?: string; email?: string; token?: string }
+
+// Automations: agents that start by themselves while Hive is open.
+
+export type AutomationTrigger =
+  | {
+      kind: 'schedule'
+      every: 'hour' | 'day' | 'weekday' | 'week'
+      /** Local time. `hour` is unused for `hour`, and `day` (0 is Sunday) is only for `week`. */
+      hour: number
+      minute: number
+      day: number
+    }
+  /** Something new in the inbox. Null means any. */
+  | { kind: 'inbox'; provider: InboxProvider | null; item: InboxItem['kind'] | null }
+
+export type AutomationInput = {
+  name: string
+  prompt: string
+  agentId: AgentId
+  projectId: string
+  /** A fresh worktree for every run, or the project's own checkout. */
+  place: 'new-worktree' | 'checkout'
+  trigger: AutomationTrigger
+  enabled: boolean
+}
+export type Automation = AutomationInput & { id: string; nextRunAt: number | null }
+
+export type AutomationRun = {
+  id: string
+  automationId: string
+  startedAt: number
+  cause: 'schedule' | 'inbox' | 'manual'
+  /** `started` says the agent is open, not that it finished. */
+  status: 'started' | 'failed' | 'skipped'
+  /** Why it failed or was skipped, or the inbox item it ran for. */
+  note: string | null
+  worktreeId: string | null
+  terminalId: string | null
+}
+export type AutomationsState = { automations: Automation[]; /** Newest first. */ runs: AutomationRun[] }
