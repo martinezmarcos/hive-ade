@@ -8,7 +8,7 @@ import { serve } from '../../pty-host/server'
 import { Agents } from './agents'
 import { createEvents } from './events'
 import { countStatus, parseWorktrees, sumNumstat } from './git'
-import { HostClient, socketPath } from './host-client'
+import { detachedCommand, HostClient, socketPath } from './host-client'
 import { JsonFile } from './json-file'
 import { Projects } from './projects'
 import { cleanEnv, readShellEnv } from './shell-env'
@@ -230,6 +230,15 @@ describe('projects', () => {
     expect(second.store.value).toMatchObject({ projects: [], layouts: {}, worktreeNames: {} })
     expect(existsSync(join(path, 'a.txt'))).toBe(true)
   })
+})
+
+it.runIf(process.platform === 'linux')('starts the host without the descriptors of the app', () => {
+  // Descriptors 3 and 12 stand for what Chromium leaks: one and two digits.
+  const list = (file: string, args: string[]) =>
+    execFileSync('bash', ['-c', 'exec 3</etc/passwd 12</etc/passwd; "$@"', 'x', file, ...args], { encoding: 'utf8' })
+  const ls: [string, string[]] = ['/bin/sh', ['-c', 'ls -l /proc/$$/fd']]
+  expect(list(...ls).match(/passwd/g)).toHaveLength(2)
+  expect(list(...detachedCommand(...ls))).not.toContain('passwd')
 })
 
 describe('parsing and files', () => {
