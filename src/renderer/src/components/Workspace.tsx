@@ -34,15 +34,17 @@ export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
   return (
     <main className="workspace">
       {layout && tab ? (
-        <div className="pane-area" role="tabpanel">
-          <PaneTree
-            key={tab.id}
-            node={expanded === tab.id && activeNode ? activeNode : tab.root}
-            tab={tab}
-            worktree={w.id}
-            light={light}
-          />
-        </div>
+        <Stage art="head">
+          <div className="pane-area" role="tabpanel">
+            <PaneTree
+              key={tab.id}
+              node={expanded === tab.id && activeNode ? activeNode : tab.root}
+              tab={tab}
+              worktree={w.id}
+              light={light}
+            />
+          </div>
+        </Stage>
       ) : (
         <div className="empty">
           {error && (

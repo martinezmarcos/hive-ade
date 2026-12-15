@@ -1195,6 +1195,10 @@ dialog.palette {
     margin-left: 3%;
   }
 }
+/* Behind terminals and files it stays low enough to read over. */
+.stage:has(> .pane-area) .art {
+  opacity: 0.34;
+}
 
 /* Home */
 .home {
