@@ -26,6 +26,7 @@ export const METHODS: MethodTable = {
     fetch: true, pull: true, push: true
   },
   inbox: { get: true, refresh: true, connect: true, disconnect: true, detail: true, comment: true, markRead: true },
+  automations: { list: true, save: true, remove: true, run: true },
   settings: { get: true, update: true, reset: true }
 }
 
@@ -41,6 +42,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'files.changed': true,
   'git.changed': true,
   'inbox.changed': true,
+  'automations.changed': true,
   'settings.changed': true
 }
 export const EVENT_NAMES = Object.keys(EVENTS) as HiveEventName[]

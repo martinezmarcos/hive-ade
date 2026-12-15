@@ -50,6 +50,10 @@ export function Projects({ active }: { active?: string }) {
           <span>Inbox</span>
           {!!unread && <small>{unread > 99 ? '99+' : unread}</small>}
         </button>
+        <button aria-current={view === 'automations'} title={hint('automations.open')} onClick={() => showView('automations')}>
+          <Icon name="clock" />
+          <span>Automations</span>
+        </button>
       </nav>
       <header className="side-heading">
         <h2>Projects</h2>

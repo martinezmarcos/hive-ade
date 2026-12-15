@@ -23,6 +23,7 @@ export const KEYBINDINGS = {
   'sidebar.search': { title: 'Show search', scope: 'global', keys: ['Mod+Shift+F'] },
   'sidebar.git': { title: 'Show source control', scope: 'global', keys: ['Mod+Shift+G'] },
   'inbox.open': { title: 'Open inbox', scope: 'global', keys: ['Mod+Shift+I'] },
+  'automations.open': { title: 'Open automations', scope: 'global', keys: ['Mod+Shift+U'] },
   'sidebar.focusList': { title: 'Focus worktree list', scope: 'global', keys: ['Mod+Shift+0'] },
   'projects.toggleCollapse': { title: 'Collapse or expand all projects', scope: 'global', keys: ['Mod+Shift+H'], mac: ['Mod+Alt+P'] },
   'zoom.in': { title: 'Zoom in', scope: 'global', keys: ['Mod+Equal', 'Mod+Shift+Plus', 'Mod+NumpadAdd'] },

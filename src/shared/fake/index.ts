@@ -1,6 +1,6 @@
 import {
-  applySettingsPatch, DEFAULT_SETTINGS, HiveError,
-  type AgentId, type AgentState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project,
+  applySettingsPatch, DEFAULT_SETTINGS, HiveError, nextRunAt,
+  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project,
   type TerminalInfo, type UiState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
@@ -50,6 +50,11 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     for (const listener of listeners.get(event) ?? []) (listener as (p: HiveEvents[E]) => void)(structuredClone(payload))
   }
   const comments = new Map<string, string[]>()
+  let automations: AutomationsState = { automations: [], runs: [] }
+  const setAutomations = (patch: Partial<AutomationsState>) => {
+    automations = { ...automations, ...patch }
+    emit('automations.changed', automations)
+  }
   const setInbox = (patch: Partial<InboxState>) => {
     inbox = { ...inbox, ...patch }
     emit('inbox.changed', inbox)
@@ -525,6 +530,30 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         })),
       comment: (id, text) => reply(() => void comments.set(id, [...(comments.get(id) ?? []), text])),
       markRead: (ids) => reply(() => setInbox({ items: inbox.items.map((i) => (ids.includes(i.id) ? { ...i, unread: false } : i)) }))
+    },
+    automations: {
+      list: () => reply(() => automations),
+      save: (id, input) =>
+        reply(() => {
+          if (!input.name.trim() || !input.prompt.trim()) throw new HiveError('invalid', 'Give it a name, what to do, and when.')
+          const saved = { ...input, id: id ?? `a-${nextId++}`, nextRunAt: input.enabled ? nextRunAt(input.trigger, now()) : null }
+          setAutomations({ automations: id ? automations.automations.map((a) => (a.id === id ? saved : a)) : [...automations.automations, saved] })
+          return saved
+        }),
+      remove: (id) => reply(() => setAutomations({ automations: automations.automations.filter((a) => a.id !== id) })),
+      run: (id) =>
+        reply(() => {
+          const found = automations.automations.find((a) => a.id === id) ?? missing('Automation')
+          const tree = findProject(found.projectId).worktrees[0]!
+          const terminal = addTerminal(tree.id, found.agentId, found.name)
+          emit('terminal.changed', terminal.info)
+          runAgent(terminal)
+          const run: AutomationRun = {
+            id: `r-${nextId++}`, automationId: id, startedAt: now(), cause: 'manual', status: 'started', note: null, worktreeId: tree.id, terminalId: terminal.info.id
+          }
+          setAutomations({ runs: [run, ...automations.runs] })
+          return run
+        })
     },
     settings: {
       get: () => reply(() => settings),
