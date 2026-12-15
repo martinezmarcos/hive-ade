@@ -18,7 +18,7 @@ export function Slide({
       setShown(true)
       return
     }
-    const timer = setTimeout(() => setShown(false), 460)
+    const timer = setTimeout(() => setShown(false), 260)
     return () => clearTimeout(timer)
   }, [open])
   if (!open && !shown) return null

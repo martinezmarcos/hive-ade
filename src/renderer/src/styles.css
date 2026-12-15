@@ -49,8 +49,8 @@ body,
   --syn-type: #e3cc8c;
   --syn-property: #9fd2d6;
   /* One pace for everything that moves or appears. See components/glide.ts. */
-  --t: 0.44s;
-  --ease: cubic-bezier(0.45, 0, 0.15, 1);
+  --t: 0.24s;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
   position: fixed;
   inset: 0;
   display: flex;
@@ -143,7 +143,12 @@ p {
   align-items: center;
   padding: 0 8px 0 6px;
   gap: 5px;
+}
+/* Only empty parts move the window. A button inside a dragging area never gets its click. */
+.titlebar > .spacer,
+.title-rail > .brand {
   -webkit-app-region: drag;
+  align-self: stretch;
 }
 .title-rail {
   display: flex;
@@ -151,10 +156,17 @@ p {
   padding: 0 6px 0 9px;
   gap: 5px;
   flex: none;
+  align-self: stretch;
   max-width: 26%;
+  overflow: hidden;
+  /* Closes together with the list below it. */
+  interpolate-size: allow-keywords;
+  transition: width var(--t) var(--ease);
 }
 .title-rail .brand {
-  margin-right: auto;
+  display: flex;
+  align-items: center;
+  flex: 1;
 }
 .titlebar.darwin .title-rail {
   padding-left: 76px;
@@ -162,14 +174,6 @@ p {
 }
 .titlebar .spacer {
   min-width: 18px;
-}
-.titlebar .tab-item {
-  -webkit-app-region: no-drag;
-}
-.titlebar button,
-.titlebar .window-name {
-  font-size: 0.9em;
-  color: var(--muted);
 }
 .window-buttons {
   display: flex;
@@ -229,7 +233,7 @@ p {
 .right-slot > .slide-inner {
   max-width: 32cqw;
 }
-.app:has(.divider:active) .slide {
+.app:has(.divider:active) :is(.slide, .title-rail) {
   transition: none;
 }
 .card {
@@ -837,7 +841,6 @@ button.danger {
   width: max-content;
 }
 .scroll-thumb {
-  -webkit-app-region: no-drag;
   position: absolute;
   right: 1px;
   width: 4px;
@@ -942,6 +945,27 @@ button {
 .fold.open {
   grid-template-rows: 1fr;
   opacity: 1;
+}
+.projects .fold,
+.projects .chevron {
+  transition-duration: 0.26s;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+.session-link {
+  transition:
+    opacity 0.22s,
+    translate 0.22s cubic-bezier(0.22, 0.9, 0.3, 1),
+    background-color 0.14s;
+}
+@starting-style {
+  .session-link {
+    opacity: 0;
+    translate: -8px 0;
+  }
+}
+/* Opening a folder should feel instant: a short turn and the rows are there. */
+.file-tree .chevron {
+  transition-duration: 0.12s;
 }
 .session-link .agent-mark,
 .session-link svg {
