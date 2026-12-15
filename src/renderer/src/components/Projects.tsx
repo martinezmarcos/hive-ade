@@ -10,6 +10,7 @@ import {
   editProject,
   removeProject,
   removeTree,
+  renameTree,
   select,
   showSession
 } from '../state/projects'
@@ -102,7 +103,6 @@ export function Projects({ active }: { active?: string }) {
                 const digit = treeIds.indexOf(w.id) + 1
                 const sessions = terminals
                   .filter((t) => t.worktreeId === w.id)
-                  .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
                 return (
                   <div key={w.id} className={'tree-group ' + (active === w.id ? 'current' : '')}>
                     <div className="tree-row">
@@ -118,13 +118,16 @@ export function Projects({ active }: { active?: string }) {
                         <span>{w.name}</span>
                         {w.isPrimary && <small>Primary</small>}
                       </button>
-                      {!w.isPrimary && (
-                        <Menu title={'Manage ' + w.name}>
+                      <Menu title={'Manage ' + w.name}>
+                        <button title={hint('worktree.rename')} onClick={() => run(renameTree(w))}>
+                          Rename worktree
+                        </button>
+                        {!w.isPrimary && (
                           <button title={hint('worktree.delete')} onClick={() => run(removeTree(w))}>
                             Remove worktree
                           </button>
-                        </Menu>
-                      )}
+                        )}
+                      </Menu>
                     </div>
                     {w.branch && (
                       <div className="tree-meta">

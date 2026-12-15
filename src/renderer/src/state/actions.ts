@@ -15,7 +15,7 @@ import {
   reopen,
   useLayouts
 } from './layout'
-import { createTree, navigate, removeTree, select, selected, worktrees } from './projects'
+import { createTree, navigate, removeTree, renameTree, select, selected, worktrees } from './projects'
 import { equalize, leaves, nextTerminalTab } from './tree'
 
 export function hint(action: ActionId, digit?: number) {
@@ -113,6 +113,9 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     case 'worktree.create':
       if (project?.isGitRepo) run(createTree(project))
       return !!project?.isGitRepo
+    case 'worktree.rename':
+      if (w) run(renameTree(w))
+      return !!w
     case 'worktree.delete':
       if (w && !w.isPrimary) run(removeTree(w))
       return !!w && !w.isPrimary
@@ -222,6 +225,7 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       break
     case 'terminal.clear':
       term?.clear()
+      if (content?.kind === 'terminal') run(hive.terminals.clear(content.terminalId))
       break
     default:
       return false

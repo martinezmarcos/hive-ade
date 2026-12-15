@@ -70,7 +70,9 @@ export function connect() {
     hive.on('projects.changed', (v) => changed('projects', v)),
     hive.on('agents.changed', (v) => changed('agents', v)),
     hive.on('settings.changed', (v) => changed('settings', v)),
-    hive.on('terminal.changed', (t) => terminals((items) => [...items.filter((i) => i.id !== t.id), t])),
+    hive.on('terminal.changed', (t) => terminals((items) =>
+        items.some((i) => i.id === t.id) ? items.map((i) => (i.id === t.id ? t : i)) : [...items, t]
+      )),
     hive.on('terminal.closed', (e) => terminals((items) => items.filter((i) => i.id !== e.terminalId)))
   ]
   run(
