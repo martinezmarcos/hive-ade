@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -24,6 +24,18 @@ const open = (path: string): Promise<Socket | null> =>
     socket.once('error', () => resolve(null))
   })
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Chromium leaves many descriptors inheritable: sockets, the GPU, its cookie files. The host outlives
+ * the app, so it would keep them all open and hand them to every agent. Bash closes everything
+ * above stderr and then becomes the program. Plain sh cannot: dash only takes one-digit numbers.
+ */
+const CLOSE_INHERITED = 'for f in /dev/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec "$@"'
+
+export function detachedCommand(file: string, args: string[]): [string, string[]] {
+  const bash = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash'].find((path) => existsSync(path))
+  return bash ? [bash, ['--norc', '--noprofile', '-c', CLOSE_INHERITED, 'hive', file, ...args]] : [file, args]
+}
 
 type Options = {
   dataDir: string
@@ -115,7 +127,7 @@ export class HostClient {
   private start(): void {
     mkdirSync(this.options.dataDir, { recursive: true })
     const log = openSync(join(this.options.dataDir, 'pty-host.log'), 'a', 0o600)
-    const child = spawn(process.execPath, [this.options.entry, this.path, this.build], {
+    const child = spawn(...detachedCommand(process.execPath, [this.options.entry, this.path, this.build]), {
       detached: true,
       stdio: ['ignore', log, log],
       cwd: '/',
