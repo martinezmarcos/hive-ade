@@ -9,9 +9,12 @@ Copyright (c) 2026 Nick
   Visual design reference. Provider marks in src/renderer/src/components/AgentMark.tsx, from
   src/assets/providers/{claude,codex,antigravity,opencode}.svg.
 
+UI SDK (https://github.com/vercel-labs/ui), Apache License 2.0
+Copyright Vercel, Inc.
+  Interface behaviours, as the npm packages @ui-sdk/react and @ui-sdk/core.
+
 Fonts bundled under the SIL Open Font License 1.1 (https://openfontlicense.org):
-  Geist, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
-  Outfit, Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+  Inter, Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 MIT License
 

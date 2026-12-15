@@ -10,9 +10,10 @@ import { orderedOutput } from './stream'
 export const screens = new Map<string, Terminal>()
 export const pasteClipboard = new WeakMap<Terminal, () => void>()
 /** xterm's own colors are made for a dark background and fade away on a light one. */
+/** Cyan reads as plain text here: prompts paint folder and branch with it, and a turquoise line shouts. */
 const LIGHT_ANSI = {
   red: '#b3382c', brightRed: '#c2402f', green: '#286e50', brightGreen: '#237a45', yellow: '#80610c', brightYellow: '#8c6500',
-  blue: '#2459a8', brightBlue: '#2b66c4', magenta: '#83419a', brightMagenta: '#9548b0', cyan: '#23636e', brightCyan: '#1b7180',
+  blue: '#2459a8', brightBlue: '#2b66c4', magenta: '#83419a', brightMagenta: '#9548b0', cyan: '#4a5159', brightCyan: '#24282d',
   white: '#5c6268', brightWhite: '#2c3035', brightBlack: '#6d737a'
 }
 /** A shell can exit with keys, sizes or confirmations still on their way. That is not a problem to show. */
@@ -87,7 +88,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
         foreground: light ? '#24282d' : '#e7e9ec',
         cursor: light ? '#414953' : '#b8bec5',
         selectionBackground: light ? '#8baec99c' : '#7597be78',
-        ...(light ? LIGHT_ANSI : { green: '#91cba5', cyan: '#8dcbd0' })
+        ...(light ? LIGHT_ANSI : { green: '#91cba5', cyan: '#c3c8cf', brightCyan: '#e7e9ec' })
       }
     }
     if (mode !== t.gpu) {
