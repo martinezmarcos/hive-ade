@@ -46,7 +46,9 @@ body,
   font: var(--size, 13px)/1.4 var(--ui-font, system-ui);
   letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
-  background: hsl(var(--hue) var(--sat) var(--shell-l) / var(--surface-alpha));
+  /* A breath of the accent in the glass. The alpha is set apart, so the tint never makes it more opaque. */
+  --shell: color-mix(in srgb, var(--accent) 9%, hsl(var(--hue) var(--sat) var(--shell-l)));
+  background: rgb(from var(--shell) r g b / var(--surface-alpha));
   user-select: none;
 }
 .app.light {
