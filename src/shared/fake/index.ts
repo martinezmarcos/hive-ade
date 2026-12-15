@@ -1,10 +1,10 @@
 import {
   applySettingsPatch, DEFAULT_SETTINGS, HiveError,
-  type AgentId, type AgentState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type Project,
+  type AgentId, type AgentState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project,
   type TerminalInfo, type UiState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
-  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeLog, fakeProjects, fakeUsage
+  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeUsage
 } from './data'
 
 type FakeTerminal = { info: TerminalInfo; buffer: string; seq: number; line: string; attached: boolean }
@@ -30,6 +30,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   let settings = DEFAULT_SETTINGS
   let branches = fakeBranches(now())
   const log = fakeLog(now())
+  let inbox: InboxState = fakeInbox(now())
   const status = fakeGitStatus()
   const files = fakeFiles()
   const folders = new Set<string>()
@@ -47,6 +48,11 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
 
   const emit = <E extends HiveEventName>(event: E, payload: HiveEvents[E]) => {
     for (const listener of listeners.get(event) ?? []) (listener as (p: HiveEvents[E]) => void)(structuredClone(payload))
+  }
+  const comments = new Map<string, string[]>()
+  const setInbox = (patch: Partial<InboxState>) => {
+    inbox = { ...inbox, ...patch }
+    emit('inbox.changed', inbox)
   }
   /** Wraps a body with latency and clones the result, as IPC would. */
   const reply = async <T>(body: () => T): Promise<T> => {
@@ -491,6 +497,34 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       fetch: (id) => reply(() => emit('git.changed', { worktreeId: id })),
       pull: (id) => reply(() => ((status.behind = 0), changed(id))),
       push: (id) => reply(() => ((status.ahead = 0), changed(id)))
+    },
+    inbox: {
+      get: () => reply(() => inbox),
+      refresh: () => reply(() => setInbox({ refreshedAt: now() })),
+      connect: (provider, { token, site }) =>
+        reply(() => {
+          if (provider !== 'github' && !token) throw new HiveError('invalid', 'Paste the token.')
+          const connected = { connected: true, account: 'Dev', site: site || null, error: null }
+          setInbox({ connections: inbox.connections.map((c) => (c.provider === provider ? { ...c, ...connected } : c)) })
+        }),
+      disconnect: (provider) =>
+        reply(() =>
+          setInbox({
+            connections: inbox.connections.map((c) => (c.provider === provider ? { ...c, connected: false, account: null, site: null } : c)),
+            items: inbox.items.filter((i) => i.provider !== provider)
+          })
+        ),
+      detail: (id) =>
+        reply(() => ({
+          body: `The total is off by one cent when a cart mixes tax rates.\n\nSteps:\n1. Add two items with different rates\n2. Open checkout\n\nExpected 24.31, got 24.32. (${id})`,
+          comments: [
+            { id: 'c1', author: 'Maya', body: 'Looks like rounding happens per line and again on the sum.', createdAt: now() - 7_200_000 },
+            ...(comments.get(id) ?? []).map((body, i) => ({ id: `own-${i}`, author: 'Dev', body, createdAt: now() }))
+          ],
+          moreComments: false
+        })),
+      comment: (id, text) => reply(() => void comments.set(id, [...(comments.get(id) ?? []), text])),
+      markRead: (ids) => reply(() => setInbox({ items: inbox.items.map((i) => (ids.includes(i.id) ? { ...i, unread: false } : i)) }))
     },
     settings: {
       get: () => reply(() => settings),

@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, safeStorage, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
 import { METHODS } from '@shared/contract/ipc'
 import { Agents } from './services/agents'
 import { createEvents } from './services/events'
+import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
 import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
@@ -69,6 +70,18 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     refresh: (id) => projects.refreshWorktree(id)
   })
 
+  // `basic_text` is Chromium's fixed password. That is no protection, so it counts as no keyring.
+  const keyring =
+    safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+  const inboxStore = new JsonFile(join(dataDir, 'inbox.json'), parseInbox)
+  const inbox = new Inbox({
+    store: inboxStore, env, emit,
+    vault: keyring
+      ? { seal: (text) => safeStorage.encryptString(text).toString('base64'), open: (text) => safeStorage.decryptString(Buffer.from(text, 'base64')) }
+      : null
+  })
+  inbox.start()
+
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
 
@@ -133,6 +146,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     usage: pending('usage'),
     files: files.api,
     git: sourceControl.api,
+    inbox: inbox.api,
     settings: {
       get: async () => current(),
       update: async (patch) => saveSettings(applySettingsPatch(current(), patch)),
@@ -149,6 +163,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     dispose: () => {
       clearInterval(timer)
       files.dispose()
+      inbox.dispose()
+      inboxStore.flush()
       host.disconnect()
       store.flush()
       settings.flush()

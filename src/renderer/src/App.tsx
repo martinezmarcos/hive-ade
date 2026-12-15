@@ -5,6 +5,7 @@ import { Projects } from './components/Projects'
 import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
+import { Inbox } from './components/Inbox'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
 import { ContextMenu } from './components/Menu'
@@ -17,6 +18,8 @@ import { connect, data, flushUi, run, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts, useLayouts } from './state/layout'
 import { selected } from './state/projects'
+import { connectInbox } from './state/inbox'
+import { useView } from './state/view'
 import { useAppearance } from './state/appearance'
 
 const focusOf = (target: EventTarget | null) => {
@@ -45,7 +48,9 @@ function guardUnsaved(e: BeforeUnloadEvent) {
 export function App() {
   const { ready, error, settings, system, ui, terminals } = useData()
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
+  const view = useView((s) => s.view)
   useEffect(connect, [])
+  useEffect(connectInbox, [])
   useEffect(watchDocs, [])
   useEffect(() => {
     window.addEventListener('beforeunload', guardUnsaved)
@@ -99,6 +104,8 @@ export function App() {
       />
     )
   }
+  // Files and Git belong to a worktree, so they leave with it.
+  const inspecting = ui.rightSidebar.open && view === 'work'
   const sessions = terminals.filter((t) => t.worktreeId === w?.id)
   return (
     <div
@@ -119,14 +126,16 @@ export function App() {
             onClick={() => action('sidebar.left')}
           />
         </div>
-        {w && <Tabs worktree={w.id} />}
+        {w && view === 'work' && <Tabs worktree={w.id} />}
         <span className="spacer" />
-        <Tool
-          icon="right"
-          title={hint('sidebar.right')}
-          aria-pressed={ui.rightSidebar.open}
-          onClick={() => action('sidebar.right')}
-        />
+        {view === 'work' && (
+          <Tool
+            icon="right"
+            title={hint('sidebar.right')}
+            aria-pressed={ui.rightSidebar.open}
+            onClick={() => action('sidebar.right')}
+          />
+        )}
         {system.platform !== 'darwin' && (
           <div className="window-buttons">
             {(['minimize', 'toggle-maximize', 'close'] as const).map((v, i) => (
@@ -152,9 +161,9 @@ export function App() {
         </Slide>
         {ui.leftSidebar.open && side(true)}
         <div className="card">
-          <Workspace w={w} light={light} />
-          {ui.rightSidebar.open && side(false)}
-          <Slide className="right-slot" open={ui.rightSidebar.open} width={ui.rightSidebar.width}>
+          {view === 'inbox' ? <Inbox /> : <Workspace w={w} light={light} />}
+          {inspecting && side(false)}
+          <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />
           </Slide>
         </div>

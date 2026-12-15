@@ -126,19 +126,19 @@ export class Terminals {
     }, QUIET_MS)
   }
 
-  private start(entry: Live, command?: string): Promise<void> {
-    entry.starting ??= this.spawn(entry, command).finally(() => (entry.starting = null))
+  private start(entry: Live, command?: string, prompt?: string): Promise<void> {
+    entry.starting ??= this.spawn(entry, command, prompt).finally(() => (entry.starting = null))
     return entry.starting
   }
 
-  private async spawn(entry: Live, command?: string): Promise<void> {
+  private async spawn(entry: Live, command?: string, prompt?: string): Promise<void> {
     const { info } = entry
     const settings = this.deps.settings()
     if (!(await stat(info.cwd).then((s) => s.isDirectory(), () => false))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
     const shell = settings.terminal.shell.trim() || loginShell()
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id) : { file: shell, args: ['-l'], env: await this.deps.env }
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, prompt) : { file: shell, args: ['-l'], env: await this.deps.env }
     const spec: SpawnSpec = {
       id: info.id, file: launch.file, args: launch.args, cwd: info.cwd, cols: info.cols, rows: info.rows,
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
@@ -193,7 +193,7 @@ export class Terminals {
 
   readonly api: HiveApi['terminals'] = {
     list: async () => [...this.live.values()].map((t) => ({ ...t.info })),
-    create: async ({ worktreeId, cols, rows, agentId, command }) => {
+    create: async ({ worktreeId, cols, rows, agentId, command, prompt }) => {
       const worktree = this.deps.worktree(worktreeId)
       const shell = this.deps.settings().terminal.shell.trim() || loginShell()
       const title = agentId ? (await this.deps.agents.launch(agentId)).name : basename(shell)
@@ -204,8 +204,9 @@ export class Terminals {
         },
         null
       )
+      entry.prompted = !!prompt
       try {
-        await this.start(entry, command)
+        await this.start(entry, command, prompt)
       } catch (error) {
         this.live.delete(entry.info.id)
         throw error

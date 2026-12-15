@@ -18,6 +18,7 @@ export const openPalette = (mode: Mode) => usePalette.setState({ mode })
 const close = () => usePalette.setState({ mode: null })
 
 const COMMANDS: ActionId[] = [
+  'inbox.open',
   'worktree.create', 'worktree.rename', 'tab.reopen', 'tab.rename', 'terminal.splitRight', 'terminal.splitDown',
   'sidebar.explorer', 'sidebar.search', 'sidebar.git', 'sidebar.left', 'sidebar.right', 'explorer.toggleHidden',
   'zoom.in', 'zoom.out', 'zoom.reset'

@@ -25,3 +25,11 @@ Motion has one pace, `--t` and `--ease` (0.24 s, fast start and soft end). Tabs 
 Only empty parts of the title bar may have `app-region: drag`. The window manager takes every click on a dragging area, and scripted clicks do not show it, so test the title bar with a real pointer.
 
 Not used yet: the `git.changesView` tree option and the settings screen (build 4).
+
+## Inbox
+
+The main area shows one view at a time (`state/view.ts`). Tabs and the right panel belong to a worktree, so they leave with it, and shortcuts for tabs do nothing in other views.
+
+The inbox lists open work assigned to the user in GitHub, Linear, Jira Cloud, GitLab and Azure DevOps. Main keeps the tokens, sealed with the system keyring, in `inbox.json`; the renderer never receives them. Without a keyring a token lasts until Hive closes, and the screen says so. GitHub goes through the `gh` CLI.
+
+Titles, descriptions and comments are written by other people. `Prose` builds elements from a few marks and never sets HTML or loads images, and the prompt of "Start work" marks the description as not coming from the user.

@@ -7,7 +7,9 @@ Copyright (c) 2026 Lovecast Inc.
 MonoCode (https://github.com/hardbeat920/monocode)
 Copyright (c) 2026 Nick
   Visual design reference. Provider marks in src/renderer/src/components/AgentMark.tsx, from
-  src/assets/providers/{claude,codex,antigravity,opencode}.svg.
+  src/assets/providers/{claude,codex,antigravity,opencode}.svg. Service marks in ServiceMark.tsx, from
+  src/features/inbox/ui/InboxProviderMark.tsx. Service requests in src/main/services/inbox/providers.ts
+  follow crates/monocode-core/src/inbox.
 
 UI SDK (https://github.com/vercel-labs/ui), Apache License 2.0
 Copyright Vercel, Inc.

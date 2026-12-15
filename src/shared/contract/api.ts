@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentId, AgentInfo, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, Project, ProviderId, SearchMatch, SignInState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, SearchMatch, SignInState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -111,6 +111,17 @@ export interface HiveApi {
     /** Sets the upstream on the first push. Never forces. */
     push(worktreeId: string): Promise<void>
   }
+  inbox: {
+    get(): Promise<InboxState>
+    refresh(): Promise<void>
+    /** Checks the credentials with the service before keeping them. */
+    connect(provider: InboxProvider, credentials: InboxCredentials): Promise<void>
+    disconnect(provider: InboxProvider): Promise<void>
+    detail(itemId: string): Promise<InboxDetail>
+    /** Visible to everyone who can see the item. */
+    comment(itemId: string, text: string): Promise<void>
+    markRead(itemIds: string[]): Promise<void>
+  }
   settings: {
     get(): Promise<Settings>
     update(patch: SettingsPatch): Promise<Settings>
@@ -136,6 +147,8 @@ export type CreateTerminal = {
   agentId: AgentId | null
   /** Typed into the shell once it is ready. Ignored for agents. */
   command?: string
+  /** First message for an agent. Ignored for shells. */
+  prompt?: string
 }
 
 export type SearchQuery = { text: string; regex: boolean; caseSensitive: boolean; limit: number }
@@ -153,6 +166,7 @@ export type HiveEvents = {
   /** Refetch what is on screen for this worktree. */
   'files.changed': { worktreeId: string; paths: string[] }
   'git.changed': { worktreeId: string }
+  'inbox.changed': InboxState
   'settings.changed': Settings
 }
 export type HiveEventName = keyof HiveEvents
