@@ -20,6 +20,8 @@ Files, search, source control, diffs, the palette and Home are real. Open files 
 
 `terminal/session.ts` patches one private method of `@xterm/addon-webgl` 0.19, which paints opaque boxes behind italic, dim and underlined text on a transparent background. Check it again when that package is updated.
 
-Motion has one pace, `--t` and `--ease`. Lists use `components/glide.ts`: what exists slides to its new place and what is new fades in there. Nothing enters from a side.
+Motion has one pace, `--t` and `--ease` (0.24 s, fast start and soft end). Tabs use `components/glide.ts`: what exists slides to its new place and what is new fades in there. Project folders keep their own 0.26 s unfold. The file explorer does not animate its rows: opening a folder has to feel instant.
+
+Only empty parts of the title bar may have `app-region: drag`. The window manager takes every click on a dragging area, and scripted clicks do not show it, so test the title bar with a real pointer.
 
 Not used yet: the `git.changesView` tree option and the settings screen (build 4).
