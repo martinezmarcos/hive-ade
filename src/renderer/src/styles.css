@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/unbounded/wght.css';
+@import '@fontsource-variable/outfit/wght.css';
 
 /* The default interface font, under the name the setting uses. */
 @font-face {
@@ -48,7 +48,9 @@ body,
   --syn-function: #8fbdf2;
   --syn-type: #e3cc8c;
   --syn-property: #9fd2d6;
-  --ease: cubic-bezier(0.22, 0.9, 0.3, 1);
+  /* One pace for everything that moves or appears. See components/glide.ts. */
+  --t: 0.44s;
+  --ease: cubic-bezier(0.45, 0, 0.15, 1);
   position: fixed;
   inset: 0;
   display: flex;
@@ -198,8 +200,8 @@ p {
   display: flex;
   overflow: hidden;
   transition:
-    width 0.22s var(--ease),
-    opacity 0.18s;
+    width var(--t) var(--ease),
+    opacity var(--t) var(--ease);
 }
 .slide[inert] {
   opacity: 0;
@@ -893,12 +895,12 @@ button.danger {
 
 /* Name */
 .wordmark {
-  font-family: 'Unbounded Variable', var(--ui-font, system-ui);
-  font-weight: 560;
-  letter-spacing: -0.045em;
+  font-family: 'Outfit Variable', var(--ui-font, system-ui);
+  font-weight: 300;
+  letter-spacing: 0.01em;
 }
 .brand {
-  font-size: 1.16em;
+  font-size: 1.5em;
   line-height: 1;
 }
 .app.empty > .wordmark {
@@ -909,13 +911,9 @@ button.danger {
 /* Shared motion */
 button {
   transition:
-    background-color 0.14s,
-    color 0.14s,
-    opacity 0.14s,
-    transform 0.14s var(--ease);
-}
-button:active:not(:disabled) {
-  transform: scale(0.97);
+    background-color 0.22s,
+    color 0.22s,
+    opacity 0.22s;
 }
 .chevron {
   flex: none;
@@ -923,7 +921,7 @@ button:active:not(:disabled) {
   width: 13px;
   justify-content: center;
   color: var(--faint);
-  transition: transform 0.2s var(--ease);
+  transition: transform var(--t) var(--ease);
 }
 .chevron.open {
   transform: rotate(90deg);
@@ -933,8 +931,8 @@ button:active:not(:disabled) {
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 0.26s var(--ease),
-    opacity 0.2s;
+    grid-template-rows var(--t) var(--ease),
+    opacity var(--t) var(--ease);
 }
 .fold > div {
   min-height: 0;
@@ -945,99 +943,77 @@ button:active:not(:disabled) {
   grid-template-rows: 1fr;
   opacity: 1;
 }
-.session-link,
-.change,
-.commit {
-  transition:
-    opacity 0.22s,
-    translate 0.22s var(--ease),
-    background-color 0.14s;
-}
-@starting-style {
-  .session-link,
-  .change,
-  .commit {
-    opacity: 0;
-    translate: -8px 0;
-  }
-}
-.session-link.working span {
-  color: transparent;
-  background: linear-gradient(90deg, var(--muted) 35%, var(--ink) 50%, var(--muted) 65%) 0 0 / 250% 100%;
-  background-clip: text;
-  animation: sweep 2.6s linear infinite;
-}
 .session-link .agent-mark,
 .session-link svg {
   flex: none;
 }
 .tree-group {
-  transition: background-color 0.2s;
+  transition: background-color var(--t) var(--ease);
 }
 .project-name {
   gap: 6px;
 }
-.tab-item {
+/* Marks the chosen item and travels to the next one. The item names itself as the anchor. */
+.glider {
+  position: absolute;
+  z-index: -1;
+  position-anchor: --chosen;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  border-radius: 6px;
+  background: var(--hover);
+  pointer-events: none;
   transition:
-    opacity 0.2s,
-    max-width 0.24s var(--ease),
-    translate 0.22s var(--ease),
-    background-color 0.14s;
+    top var(--t) var(--ease),
+    left var(--t) var(--ease),
+    width var(--t) var(--ease),
+    height var(--t) var(--ease);
 }
-@starting-style {
-  .tab-item {
-    opacity: 0;
-    max-width: 0;
-    translate: 0 6px;
-  }
+.tab-scroll .scroll-content,
+.view-switch,
+.picker-items {
+  position: relative;
+  isolation: isolate;
+  anchor-scope: --chosen;
 }
-.pane-area {
-  animation: settle 0.2s var(--ease);
+.tab-item.chosen,
+.view-switch button[aria-pressed='true'],
+.picker-item[aria-selected='true'] {
+  anchor-name: --chosen;
+}
+:is(.tab-item.chosen, .view-switch button[aria-pressed='true'], .picker-item[aria-selected='true']) {
+  background: none;
+}
+/* Follows the pointer and the arrows, so it cannot take as long. */
+.picker-items .glider {
+  transition-duration: 0.2s;
+}
+.pane {
+  animation: appear var(--t) var(--ease);
+  transition: opacity var(--t) var(--ease);
 }
 .menu,
 dialog {
-  transition:
-    opacity 0.14s,
-    scale 0.18s var(--ease),
-    translate 0.18s var(--ease);
-}
-.menu {
-  transform-origin: top left;
+  transition: opacity 0.26s var(--ease);
 }
 @starting-style {
-  .menu:popover-open {
-    opacity: 0;
-    scale: 0.96;
-    translate: 0 -4px;
-  }
+  .menu:popover-open,
   dialog[open] {
     opacity: 0;
-    scale: 0.97;
-    translate: 0 8px;
   }
+}
+dialog::backdrop {
+  animation: appear 0.26s var(--ease);
 }
 .error {
-  animation: rise 0.24s var(--ease);
+  animation: appear var(--t) var(--ease);
   z-index: 5;
 }
-@keyframes rise {
+@keyframes appear {
   from {
     opacity: 0;
-    translate: 0 10px;
-  }
-}
-@keyframes settle {
-  from {
-    opacity: 0;
-    translate: 0 4px;
-  }
-}
-@keyframes sweep {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -50% 0;
   }
 }
 @keyframes breathe {
@@ -1158,22 +1134,11 @@ dialog.palette {
   scrollbar-width: none;
 }
 .home-inner {
+  animation: appear 0.7s var(--ease);
   width: min(460px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-.home-inner > * {
-  animation: rise 0.42s var(--ease) backwards;
-}
-.home-inner > :nth-child(2) {
-  animation-delay: 0.05s;
-}
-.home-inner > :nth-child(3) {
-  animation-delay: 0.1s;
-}
-.home-inner > :nth-child(4) {
-  animation-delay: 0.16s;
 }
 .home h1 {
   font-size: 3.6em;
@@ -1264,7 +1229,7 @@ dialog.palette {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  animation: settle 0.22s var(--ease);
+  animation: appear var(--t) var(--ease);
 }
 .panel {
   flex: 1;
@@ -1312,11 +1277,6 @@ dialog.palette {
   text-align: left;
   color: var(--muted);
 }
-.file-row:active:not(:disabled),
-.match:active:not(:disabled),
-.commit-row:active:not(:disabled) {
-  transform: none;
-}
 .file-row > span:not([class]) {
   flex: 0 1 auto;
   min-width: 34px;
@@ -1341,15 +1301,6 @@ dialog.palette {
 }
 .file-row[aria-selected='true'] {
   background: var(--hover);
-}
-.file-row.enter {
-  animation: reveal 0.2s var(--ease);
-}
-@keyframes reveal {
-  from {
-    opacity: 0;
-    translate: -5px -4px;
-  }
 }
 .file-mark {
   display: inline-flex;
@@ -1505,7 +1456,7 @@ mark {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--wash);
-  transition: border-color 0.16s;
+  transition: border-color 0.22s;
 }
 .commit-box textarea {
   display: block;
@@ -1563,7 +1514,7 @@ mark {
   top: 2px;
   display: flex;
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity 0.22s;
 }
 .change:is(:hover, :focus-within) .row-tools {
   opacity: 1;
@@ -1590,8 +1541,8 @@ mark {
   border: 1.5px solid var(--faint);
   border-radius: 50%;
   transition:
-    background-color 0.2s,
-    border-color 0.2s;
+    background-color var(--t),
+    border-color var(--t);
 }
 .commit.open .node {
   border-color: var(--accent-ink);
@@ -1677,7 +1628,7 @@ mark {
   padding: 5px 8px 5px 12px;
   color: var(--amber);
   border-bottom: 1px solid var(--line);
-  animation: settle 0.2s var(--ease);
+  animation: appear var(--t) var(--ease);
 }
 .notice span {
   flex: 1;
@@ -1689,12 +1640,7 @@ mark {
   background: var(--hover);
 }
 .empty.quiet {
-  animation: late 0.3s 0.25s backwards;
-}
-@keyframes late {
-  from {
-    opacity: 0;
-  }
+  animation: appear var(--t) 0.25s backwards;
 }
 .code {
   flex: 1;
@@ -1702,7 +1648,6 @@ mark {
   min-width: 0;
   overflow: hidden;
   user-select: text;
-  animation: late 0.16s;
 }
 .code.side-by-side .cm-mergeView {
   height: 100%;
@@ -1859,18 +1804,10 @@ mark {
   animation: none !important;
   transition: none !important;
 }
-.app[data-reduced='true'] .session-link.working span {
-  color: inherit;
-  background: none;
-}
 @media (prefers-reduced-motion: reduce) {
   .app :is(*, ::before, ::after) {
     animation: none !important;
     transition: none !important;
-  }
-  .session-link.working span {
-    color: inherit;
-    background: none;
   }
 }
 
@@ -1885,7 +1822,7 @@ mark {
   right: 2px;
 }
 .tree-select small {
-  transition: opacity 0.14s;
+  transition: opacity 0.22s;
 }
 .tree-row:is(:hover, :focus-within) .tree-select small {
   opacity: 0;

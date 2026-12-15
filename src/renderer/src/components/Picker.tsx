@@ -75,7 +75,8 @@ export function Picker({
         />
       </label>
       <ScrollArea className="picker-list" containerRef={list}>
-        <div role="listbox" id={id}>
+        <div role="listbox" id={id} className="picker-items">
+          <i className="glider" role="presentation" />
           {items.map((item, index) => (
             <div key={item.id} role="presentation">
               {item.group && item.group !== items[index - 1]?.group && (

@@ -20,4 +20,6 @@ Files, search, source control, diffs, the palette and Home are real. Open files 
 
 `terminal/session.ts` patches one private method of `@xterm/addon-webgl` 0.19, which paints opaque boxes behind italic, dim and underlined text on a transparent background. Check it again when that package is updated.
 
+Motion has one pace, `--t` and `--ease`. Lists use `components/glide.ts`: what exists slides to its new place and what is new fades in there. Nothing enters from a side.
+
 Not used yet: the `git.changesView` tree option and the settings screen (build 4).

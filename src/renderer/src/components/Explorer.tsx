@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { HiveError, type FileEntry, type Worktree } from '@shared/contract'
 import { hive } from '../api'
@@ -10,6 +10,7 @@ import { closeDeleted, openContent, renameInTabs, useLayouts } from '../state/la
 import { leaves } from '../state/tree'
 import { ask } from './Dialogs'
 import { baseName, dirName, FileMark } from './FileMark'
+import { useGlide } from './glide'
 import { Icon, Tool } from './Icons'
 import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
@@ -97,7 +98,8 @@ export function Explorer({ w }: { w: Worktree }) {
   const showIgnored = useData((s) => s.settings.general.showIgnoredFiles)
   const marks = useMemo(() => pathStatuses(status), [status])
   const list = useRef<HTMLDivElement>(null)
-  const [fresh, setFresh] = useState<string | null>(null)
+  // The first folder to arrive shows at once. Later changes move.
+  useGlide(list, tree.folders[''] ? id : '')
   const active = useLayouts((s) => {
     const layout = s.byId[id]
     const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
@@ -135,10 +137,8 @@ export function Explorer({ w }: { w: Worktree }) {
   }
   const open = (entry: FileEntry, keep: boolean) => {
     patch(id, { cursor: entry.path })
-    if (entry.kind === 'directory') {
-      setFresh(entry.path)
-      toggle(id, entry.path)
-    } else run(openContent(id, { kind: 'file', path: entry.path }, { keep }))
+    if (entry.kind === 'directory') toggle(id, entry.path)
+    else run(openContent(id, { kind: 'file', path: entry.path }, { keep }))
   }
   const menu = (entry: FileEntry | null) => {
     const folder = !entry ? '' : entry.kind === 'directory' ? entry.path : dirName(entry.path)
@@ -218,6 +218,7 @@ export function Explorer({ w }: { w: Worktree }) {
               <button
                 key={entry.path}
                 data-path={entry.path}
+                data-glide={entry.path}
                 role="treeitem"
                 aria-level={depth + 1}
                 aria-expanded={folder ? isOpen : undefined}
@@ -226,9 +227,7 @@ export function Explorer({ w }: { w: Worktree }) {
                 className={
                   'file-row ' +
                   (state ?? (folder && marks.folders.has(entry.path) ? 'touched' : '')) +
-                  (entry.ignored ? ' ignored' : '') +
-                  // Only what the last click revealed slides in, not the whole tree.
-                  (fresh && entry.path.startsWith(fresh + '/') ? ' enter' : '')
+                  (entry.ignored ? ' ignored' : '')
                 }
                 style={{ paddingLeft: 6 + depth * 13 }}
                 title={entry.path}
