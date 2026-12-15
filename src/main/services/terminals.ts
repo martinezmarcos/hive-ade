@@ -42,6 +42,12 @@ const size = (value: number, fallback: number) =>
 export const cleanTitle = (title: string): string =>
   title.replace(/[\p{Cc}]/gu, '').replace(/^[^\p{L}\p{N}~/.([{<"']+/u, '').trim().slice(0, 200)
 
+/** Shells usually announce `user@host:/long/path`. The folder is the part that tells tabs apart. */
+export const shellTitle = (title: string): string => {
+  const path = /^[^\s@]+@[^\s:]+:\s*(.+)$/.exec(title)?.[1]
+  return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
+}
+
 export class Terminals {
   private readonly live = new Map<string, Live>()
 
@@ -146,7 +152,8 @@ export class Terminals {
       this.noteOutput(entry)
     } else if (event.event === 'activity') this.noteOutput(entry)
     else if (event.event === 'title') {
-      const title = cleanTitle(event.title)
+      const cleaned = cleanTitle(event.title)
+      const title = entry.info.agent ? cleaned : shellTitle(cleaned)
       if (entry.renamed || !title || title === entry.info.title) return
       entry.info.title = title
       this.changed(entry)

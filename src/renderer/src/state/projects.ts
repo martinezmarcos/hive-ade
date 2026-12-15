@@ -68,6 +68,15 @@ export async function createTree(project: Project) {
   if (project.collapsed) await hive.projects.update(project.id, { collapsed: false })
   select(w.id)
 }
+export async function renameTree(w: Worktree) {
+  const values = await ask({
+    title: 'Rename worktree',
+    message: 'Only the name shown in Hive changes. Leave it empty to use the folder name.',
+    submit: 'Save',
+    fields: [{ name: 'name', label: 'Name', value: w.name, optional: true }]
+  })
+  if (values) await hive.worktrees.rename(w.id, values.name!.trim())
+}
 export async function removeTree(w: Worktree) {
   if (
     w.isPrimary ||

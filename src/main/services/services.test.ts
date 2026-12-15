@@ -13,7 +13,7 @@ import { JsonFile } from './json-file'
 import { Projects } from './projects'
 import { cleanEnv, readShellEnv } from './shell-env'
 import { parseState } from './state'
-import { cleanTitle, Terminals } from './terminals'
+import { cleanTitle, shellTitle, Terminals } from './terminals'
 
 let dir: string
 const cleanup: (() => void)[] = []
@@ -253,6 +253,7 @@ describe('parsing and files', () => {
     expect(cleanTitle('✳ Fix the cart')).toBe('Fix the cart')
     expect(cleanTitle('⠂ Arreglar ñandú')).toBe('Arreglar ñandú')
     expect(cleanTitle('~/code')).toBe('~/code')
+    expect(['me@pc:~/code/shop', 'me@pc: /', 'me@pc:~', 'npm run dev'].map(shellTitle)).toEqual(['shop', '/', '~', 'npm run dev'])
   })
   it('sets a corrupt file aside and writes atomically', () => {
     const path = join(dir, 's.json')
