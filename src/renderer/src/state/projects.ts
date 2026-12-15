@@ -2,6 +2,7 @@ import { HiveError, type Project, type Worktree } from '@shared/contract'
 import { ask } from '../components/Dialogs'
 import { hive } from '../api'
 import { data, updateUi } from './data'
+import { docAt, docKey } from './docs'
 import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
 import { screens } from '../terminal/session'
 import { leaves } from './tree'
@@ -24,6 +25,12 @@ export function select(id: string) {
 export async function enter(id: string) {
   select(id)
   await ensureTerminal(id)
+  // A pane that is only now appearing takes the keyboard by itself. One already there has to be told.
+  const layout = selected()?.id === id ? layoutFor(id) : undefined
+  const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
+  const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
+  if (content?.kind === 'terminal') screens.get(content.terminalId)?.focus()
+  else if (content?.kind === 'file') docAt(docKey(id, content.path))?.view?.focus()
 }
 /** Opens or folds a project. Opening goes to the worktree used last in it. */
 export async function toggleProject(p: Project) {
