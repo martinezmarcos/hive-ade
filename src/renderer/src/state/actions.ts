@@ -24,6 +24,7 @@ import {
   useLayouts
 } from './layout'
 import { createTree, navigate, removeTree, renameTree, select, selected, worktrees } from './projects'
+import { showView, view } from './view'
 import { equalize, leaves, nextTerminalTab } from './tree'
 
 export function hint(action: ActionId, digit?: number) {
@@ -97,6 +98,9 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     case 'explorer.copyPath':
     case 'explorer.copyRelativePath':
       return !!w && explorerAction(w, key.slice('explorer.'.length) as 'delete' | 'copyPath' | 'copyRelativePath')
+    case 'inbox.open':
+      showView(view() === 'inbox' ? 'work' : 'inbox')
+      return true
     case 'sidebar.left':
       updateUi({ leftSidebar: { ...ui.leftSidebar, open: !ui.leftSidebar.open } })
       return true
@@ -172,6 +176,11 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       return true
   }
   if (!w) return false
+  // Tabs are out of sight in the other views, so only opening something new acts on them.
+  if (view() !== 'work') {
+    if (key !== 'tab.newTerminal' && key !== 'tab.newAgent') return false
+    showView('work')
+  }
   const id = w.id,
     layout = layoutFor(id)
   if (!layout) return false

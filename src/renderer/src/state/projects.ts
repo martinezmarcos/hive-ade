@@ -6,12 +6,14 @@ import { docAt, docKey } from './docs'
 import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
 import { screens } from '../terminal/session'
 import { leaves } from './tree'
+import { showView } from './view'
 
 let history: string[] = []
 let position = -1
 export const worktrees = () => data().projects.flatMap((p) => p.worktrees)
 export const selected = () => worktrees().find((w) => w.id === data().ui?.activeWorktreeId) ?? worktrees()[0]
 export function select(id: string) {
+  showView('work')
   const previous = selected()?.id
   if (previous && previous !== id) {
     history = history.slice(0, position + 1)
@@ -45,6 +47,7 @@ export function navigate(step: number) {
   for (let i = position + step; i >= 0 && i < history.length; i += step) {
     if (worktrees().some((w) => w.id === history[i])) {
       position = i
+      showView('work')
       updateUi({ activeWorktreeId: history[i]! })
       return
     }
