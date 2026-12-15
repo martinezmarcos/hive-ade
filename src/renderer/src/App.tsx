@@ -56,7 +56,7 @@ export function App() {
   }, [terminals])
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open')) return
+      if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open:not([role=tooltip])')) return
       const match = matchKey(e, {
         platform: data().system!.platform,
         focus: focusOf(e.target),
