@@ -198,6 +198,12 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           emit('projects.changed', projects)
           return created
         }),
+      rename: (id, name) =>
+        reply(() => {
+          const target = findWorktree(id)
+          target.name = name.trim() || (target.path.split('/').at(-1) ?? target.name)
+          emit('projects.changed', projects)
+        }),
       remove: (id, { force }) =>
         reply(() => {
           const target = findWorktree(id)
@@ -271,6 +277,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           terminal.info.title = title
           emit('terminal.changed', terminal.info)
         }),
+      clear: (id) => reply(() => void (findTerminal(id).buffer = '')),
       close: (id) =>
         reply(() => {
           findTerminal(id)

@@ -1,0 +1,258 @@
+import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
+import { basename } from 'node:path'
+import { HiveError, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
+import type { HostEvent, SessionState, SpawnSpec } from '../../pty-host/protocol'
+import type { Agents } from './agents'
+import type { Emit } from './events'
+import type { HostClient } from './host-client'
+import type { JsonFile } from './json-file'
+import { loginShell, type Env } from './shell-env'
+import type { State, TerminalRecord } from './state'
+
+/** An agent with no output for this long is considered to be waiting for the user. */
+const QUIET_MS = 3_000
+const MAX_HOST_SCROLLBACK = 10_000
+
+type Live = {
+  info: TerminalInfo
+  renamed: boolean
+  /** No process yet: restored from the last run, and started when first shown. */
+  dormant: boolean
+  starting: Promise<void> | null
+  /** Set by Enter. Output alone can be a redraw after a resize. */
+  prompted: boolean
+  quiet: NodeJS.Timeout | null
+}
+
+type Deps = {
+  store: JsonFile<State>
+  env: Promise<Env>
+  settings: () => Settings
+  emit: Emit
+  agents: Agents
+  worktree: (id: string) => Worktree
+  host: Pick<HostClient, 'call' | 'ensure'>
+}
+
+const size = (value: number, fallback: number) =>
+  Number.isFinite(value) ? Math.min(1000, Math.max(2, Math.floor(value))) : fallback
+
+/** Agents put a spinner or status glyph in front of their title. It changes many times a second. */
+export const cleanTitle = (title: string): string =>
+  title.replace(/[\p{Cc}]/gu, '').replace(/^[^\p{L}\p{N}~/.([{<"']+/u, '').trim().slice(0, 200)
+
+export class Terminals {
+  private readonly live = new Map<string, Live>()
+
+  constructor(private readonly deps: Deps) {}
+
+  /** Joins what was saved with what is still running. Call once, before the window loads. */
+  async restore(): Promise<void> {
+    const running = new Map((await this.deps.host.ensure()).map((s) => [s.id, s]))
+    const restoreAll = this.deps.settings().general.restoreSession
+    for (const record of this.deps.store.value.terminals) {
+      const session = running.get(record.id)
+      running.delete(record.id)
+      if (!session && !restoreAll) continue
+      this.add(record, session ?? null)
+    }
+    // Nothing on screen could ever reach these.
+    for (const id of running.keys()) await this.deps.host.call('kill', { id })
+    this.save()
+  }
+
+  private add(record: TerminalRecord, session: SessionState | null): Live {
+    const entry: Live = {
+      info: {
+        id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
+        cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
+        agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: null, since: Date.now() }
+      },
+      renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null
+    }
+    this.live.set(record.id, entry)
+    return entry
+  }
+
+  private save(): void {
+    const { store } = this.deps
+    const terminals = [...this.live.values()].map(({ info, renamed }) => ({
+      id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
+      title: info.title, renamed, cols: info.cols, rows: info.rows
+    }))
+    store.set({ ...store.value, terminals })
+  }
+
+  private find(id: string): Live {
+    const entry = this.live.get(id)
+    if (!entry) throw new HiveError('not-found', 'That terminal is closed.')
+    return entry
+  }
+
+  private changed(entry: Live): void {
+    if (this.live.has(entry.info.id)) this.deps.emit('terminal.changed', { ...entry.info })
+  }
+
+  private setState(entry: Live, state: AgentState): void {
+    const { agent } = entry.info
+    if (!agent || agent.state === state) return
+    entry.info.agent = { ...agent, state, since: Date.now() }
+    this.changed(entry)
+  }
+
+  private noteOutput(entry: Live): void {
+    if (!entry.info.agent || !entry.prompted || entry.info.exitCode !== null) return
+    this.setState(entry, 'working')
+    if (entry.quiet) clearTimeout(entry.quiet)
+    entry.quiet = setTimeout(() => {
+      entry.prompted = false
+      if (entry.info.exitCode === null) this.setState(entry, 'idle')
+    }, QUIET_MS)
+  }
+
+  private start(entry: Live, command?: string): Promise<void> {
+    entry.starting ??= this.spawn(entry, command).finally(() => (entry.starting = null))
+    return entry.starting
+  }
+
+  private async spawn(entry: Live, command?: string): Promise<void> {
+    const { info } = entry
+    const settings = this.deps.settings()
+    if (!(await stat(info.cwd).then((s) => s.isDirectory(), () => false))) {
+      throw new HiveError('not-found', `${info.cwd} no longer exists.`)
+    }
+    const shell = settings.terminal.shell.trim() || loginShell()
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id) : { file: shell, args: ['-l'], env: await this.deps.env }
+    const spec: SpawnSpec = {
+      id: info.id, file: launch.file, args: launch.args, cwd: info.cwd, cols: info.cols, rows: info.rows,
+      scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
+      env: {
+        ...launch.env, PWD: info.cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id
+      },
+      ...(command && !info.agent ? { initialInput: command } : {})
+    }
+    await this.deps.host.call('spawn', spec)
+    entry.dormant = false
+    info.exitCode = null
+    if (!this.live.has(info.id)) await this.deps.host.call('kill', { id: info.id })
+  }
+
+  onHostEvent(event: HostEvent): void {
+    const entry = this.live.get(event.id)
+    if (!entry) return
+    if (event.event === 'data') {
+      this.deps.emit('terminal.data', { terminalId: event.id, data: event.data, seq: event.seq })
+      this.noteOutput(entry)
+    } else if (event.event === 'activity') this.noteOutput(entry)
+    else if (event.event === 'title') {
+      const title = cleanTitle(event.title)
+      if (entry.renamed || !title || title === entry.info.title) return
+      entry.info.title = title
+      this.changed(entry)
+      this.save()
+    } else this.exited(entry, event.exitCode)
+  }
+
+  private exited(entry: Live, exitCode: number): void {
+    if (entry.quiet) clearTimeout(entry.quiet)
+    entry.info.exitCode = exitCode
+    if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'exited', since: Date.now() }
+    this.changed(entry)
+  }
+
+  /** The host died, and every process with it. */
+  onHostLost(): void {
+    for (const entry of this.live.values()) {
+      if (!entry.dormant && entry.info.exitCode === null) this.exited(entry, 1)
+    }
+  }
+
+  async closeFor(worktreeIds: string[]): Promise<void> {
+    const ids = [...this.live.values()].filter((t) => worktreeIds.includes(t.info.worktreeId)).map((t) => t.info.id)
+    await Promise.all(ids.map((id) => this.api.close(id)))
+  }
+
+  readonly api: HiveApi['terminals'] = {
+    list: async () => [...this.live.values()].map((t) => ({ ...t.info })),
+    create: async ({ worktreeId, cols, rows, agentId, command }) => {
+      const worktree = this.deps.worktree(worktreeId)
+      const shell = this.deps.settings().terminal.shell.trim() || loginShell()
+      const title = agentId ? (await this.deps.agents.launch(agentId)).name : basename(shell)
+      const entry = this.add(
+        {
+          id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null, title, renamed: false,
+          cols: size(cols, 80), rows: size(rows, 24)
+        },
+        null
+      )
+      try {
+        await this.start(entry, command)
+      } catch (error) {
+        this.live.delete(entry.info.id)
+        throw error
+      }
+      this.changed(entry)
+      this.save()
+      return { ...entry.info }
+    },
+    attach: async (id) => {
+      const entry = this.find(id)
+      if (entry.dormant || entry.starting) await this.start(entry)
+      try {
+        const { data, seq } = await this.deps.host.call('attach', { id })
+        return { info: { ...entry.info }, data, seq }
+      } catch (error) {
+        // The host was lost: there is no screen left to show, only the exit code.
+        if (entry.info.exitCode !== null) return { info: { ...entry.info }, data: '', seq: 0 }
+        throw error
+      }
+    },
+    detach: async (id) => {
+      const entry = this.find(id)
+      if (!entry.dormant && entry.info.exitCode === null) await this.deps.host.call('detach', { id })
+    },
+    write: async (id, data) => {
+      const entry = this.find(id)
+      if (entry.dormant || entry.info.exitCode !== null) return
+      if (data.includes('\r')) entry.prompted = true
+      await this.deps.host.call('write', { id, data })
+    },
+    ack: async (id, seq) => {
+      const entry = this.find(id)
+      if (!entry.dormant && entry.info.exitCode === null) await this.deps.host.call('ack', { id, seq })
+    },
+    resize: async (id, cols, rows) => {
+      const entry = this.find(id)
+      entry.info.cols = size(cols, entry.info.cols)
+      entry.info.rows = size(rows, entry.info.rows)
+      if (!entry.dormant && entry.info.exitCode === null) {
+        await this.deps.host.call('resize', { id, cols: entry.info.cols, rows: entry.info.rows })
+      }
+      this.save()
+    },
+    rename: async (id, title) => {
+      const entry = this.find(id)
+      const name = title.trim().slice(0, 200)
+      entry.renamed = name !== ''
+      if (name) entry.info.title = name
+      this.changed(entry)
+      this.save()
+    },
+    clear: async (id) => {
+      if (!this.find(id).dormant) await this.deps.host.call('clear', { id })
+    },
+    close: async (id) => {
+      const entry = this.find(id)
+      this.live.delete(id)
+      if (entry.quiet) clearTimeout(entry.quiet)
+      this.save()
+      await entry.starting?.catch(() => {})
+      if (!entry.dormant) {
+        // An unknown session is already what we want.
+        await this.deps.host.call('kill', { id }).catch(() => {})
+      }
+      this.deps.emit('terminal.closed', { terminalId: id })
+    }
+  }
+}

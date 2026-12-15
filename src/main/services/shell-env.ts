@@ -1,0 +1,49 @@
+import { execFile } from 'node:child_process'
+import { userInfo } from 'node:os'
+
+export type Env = Record<string, string>
+
+/**
+ * Variables that describe the process Hive was started from. Passing them on would make an agent
+ * believe it runs inside another agent, another terminal app, or Electron itself.
+ */
+const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|SHLVL$|_$)/
+
+export function cleanEnv(env: NodeJS.ProcessEnv): Env {
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED.test(entry[0]))
+  )
+}
+
+export const loginShell = (): string => process.env['SHELL'] || userInfo().shell || '/bin/sh'
+
+const MARK = '__HIVE_ENV__'
+
+/**
+ * The environment of an interactive login shell. An app opened from a launcher lacks what the
+ * user's shell files add to PATH (mise, nvm, cargo), which is where the agent CLIs live.
+ */
+export function readShellEnv(shell = loginShell(), timeout = 8_000): Promise<Env> {
+  const base = cleanEnv(process.env)
+  return new Promise((resolve) => {
+    const child = execFile(
+      shell,
+      ['-ilc', `printf '%s' ${MARK}; env -0; printf '%s' ${MARK}`],
+      { env: { ...base, TERM: 'dumb' }, timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 },
+      (_error, stdout) => {
+        // A noisy or failing shell file is fine as long as both marks made it out.
+        const body = stdout.split(MARK)[1]
+        if (body === undefined || stdout.split(MARK).length < 3) {
+          console.warn('[hive] could not read the login shell environment, using the inherited one')
+          return resolve(base)
+        }
+        const entries = body.split('\0').flatMap((line) => {
+          const at = line.indexOf('=')
+          return at > 0 ? [[line.slice(0, at), line.slice(at + 1)] as const] : []
+        })
+        resolve(cleanEnv(Object.fromEntries(entries)))
+      }
+    )
+    child.stdin?.end()
+  })
+}

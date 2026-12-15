@@ -34,6 +34,8 @@ export interface HiveApi {
   }
   worktrees: {
     create(input: { projectId: string; name: string; branch: string; baseRef: string | null }): Promise<Worktree>
+    /** Changes the display name only. An empty name restores the folder name. */
+    rename(worktreeId: string, name: string): Promise<void>
     /** Rejects with `dirty` when there are uncommitted changes and `force` is false. Keeps the branch. */
     remove(worktreeId: string, options: { force: boolean }): Promise<void>
     getLayout(worktreeId: string): Promise<WorktreeLayout>
@@ -50,6 +52,8 @@ export interface HiveApi {
     ack(terminalId: string, seq: number): Promise<void>
     resize(terminalId: string, cols: number, rows: number): Promise<void>
     rename(terminalId: string, title: string): Promise<void>
+    /** Forgets the scrollback, so a later attach does not bring it back. */
+    clear(terminalId: string): Promise<void>
     /** Ends the process and forgets the terminal. */
     close(terminalId: string): Promise<void>
   }

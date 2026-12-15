@@ -1,16 +1,16 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, session } from 'electron'
-import { createBackend } from './backend'
+import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
 app.setName('Hive')
 // The default menu would take Ctrl+W, Ctrl+R and the zoom keys before the renderer sees them.
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
-const transparent = true
+let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow(): void {
+function createWindow({ api, transparentWindow: transparent, refresh }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -20,7 +20,7 @@ function createWindow(): void {
     frame: process.platform === 'darwin',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     transparent,
-    backgroundColor: '#00000000',
+    backgroundColor: transparent ? '#00000000' : '#141414',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true,
@@ -29,11 +29,13 @@ function createWindow(): void {
     }
   })
   window = created
-  const disconnect = connectWindow(ipcMain, created, createBackend(() => window, transparent))
+  const disconnect = connectWindow(ipcMain, created, api)
 
   // The window only ever shows our own page.
   created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   created.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Branches and changes may have moved while the user was elsewhere.
+  created.on('focus', refresh)
   created.once('ready-to-show', () => created.show())
   created.once('closed', () => {
     disconnect()
@@ -51,13 +53,16 @@ else {
     if (window?.isMinimized()) window.restore()
     window?.focus()
   })
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false))
-    createWindow()
+    const ready = (backend = await createBackend(() => window))
+    createWindow(ready)
     app.on('activate', () => {
-      if (!window) createWindow()
+      if (!window) createWindow(ready)
     })
   })
+  // Terminals keep running in the PTY host. Only Hive's own files need saving.
+  app.on('will-quit', () => backend?.dispose())
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })

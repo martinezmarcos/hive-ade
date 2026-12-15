@@ -1,0 +1,170 @@
+import { SerializeAddon } from '@xterm/addon-serialize'
+import headless from '@xterm/headless'
+import { spawn, type IPty } from 'node-pty'
+import type { HostEvent, SessionState, SpawnSpec } from './protocol'
+
+/** Output is merged for this long, so a busy agent costs a few messages per frame and not hundreds. */
+const BATCH_MS = 5
+/** Stop reading the process above this many unparsed characters, and go on below the lower mark. */
+const HIGH_WATER = 1_000_000
+const LOW_WATER = 200_000
+const KILL_GRACE_MS = 2_000
+const ACTIVITY_EVERY_MS = 500
+
+/** A process plus a headless copy of its screen, which is what lets a window reattach later. */
+export class Session {
+  readonly state: SessionState
+  private readonly pty: IPty
+  private readonly screen: headless.Terminal
+  private readonly serializer = new SerializeAddon()
+  private attached = false
+  private seq = 0
+  private batch = ''
+  private batchTimer: NodeJS.Timeout | null = null
+  /** Characters the headless screen has not parsed yet. */
+  private unparsed = 0
+  /** Chunks sent to the window and not confirmed yet. */
+  private unconfirmed: { seq: number; size: number }[] = []
+  private paused = false
+  private lastActivity = 0
+
+  constructor(
+    spec: SpawnSpec,
+    private readonly emit: (event: HostEvent) => void
+  ) {
+    this.screen = new headless.Terminal({
+      cols: spec.cols, rows: spec.rows, scrollback: spec.scrollback, allowProposedApi: true
+    })
+    this.screen.loadAddon(this.serializer as never)
+    this.pty = spawn(spec.file, spec.args, {
+      name: 'xterm-256color', cols: spec.cols, rows: spec.rows, cwd: spec.cwd, env: spec.env
+    })
+    this.state = { id: spec.id, pid: this.pty.pid, cols: spec.cols, rows: spec.rows, title: '', exitCode: null }
+
+    this.screen.onTitleChange((title) => {
+      this.state.title = title
+      this.emit({ event: 'title', id: spec.id, title })
+    })
+    // Programs ask the terminal questions (cursor position, colors). With no window, answer here.
+    this.screen.onData((reply) => {
+      if (!this.attached) this.write(reply)
+    })
+
+    let initialInput = spec.initialInput
+    this.pty.onData((data) => {
+      if (initialInput !== undefined) {
+        const text = initialInput
+        initialInput = undefined
+        setTimeout(() => this.write(`${text}\r`), 150)
+      }
+      this.batch += data
+      this.batchTimer ??= setTimeout(() => this.flush(), BATCH_MS)
+    })
+    this.pty.onExit(({ exitCode, signal }) => {
+      this.flush()
+      this.state.exitCode = signal ? 128 + signal : exitCode
+      this.emit({ event: 'exit', id: spec.id, exitCode: this.state.exitCode })
+    })
+  }
+
+  private flush(): void {
+    if (this.batchTimer) clearTimeout(this.batchTimer)
+    this.batchTimer = null
+    const data = this.batch
+    if (!data) return
+    this.batch = ''
+    this.seq += 1
+    this.unparsed += data.length
+    this.screen.write(data, () => {
+      this.unparsed -= data.length
+      this.applyPressure()
+    })
+    if (this.attached) {
+      this.unconfirmed.push({ seq: this.seq, size: data.length })
+      this.emit({ event: 'data', id: this.state.id, data, seq: this.seq })
+    }
+    const now = Date.now()
+    if (!this.attached && now - this.lastActivity > ACTIVITY_EVERY_MS) {
+      this.lastActivity = now
+      this.emit({ event: 'activity', id: this.state.id })
+    }
+    this.applyPressure()
+  }
+
+  private applyPressure(): void {
+    if (this.state.exitCode !== null) return
+    const waiting = Math.max(this.unparsed, this.unconfirmed.reduce((sum, chunk) => sum + chunk.size, 0))
+    if (!this.paused && waiting > HIGH_WATER) {
+      this.paused = true
+      this.pty.pause()
+    } else if (this.paused && waiting < LOW_WATER) {
+      this.paused = false
+      this.pty.resume()
+    }
+  }
+
+  /** The snapshot covers every chunk up to `seq`. Later chunks go out as events, maybe before this resolves. */
+  attach(): Promise<{ data: string; seq: number; cols: number; rows: number }> {
+    this.flush()
+    this.unconfirmed = []
+    this.attached = true
+    const seq = this.seq
+    // xterm parses in order, so when this empty write is done the screen holds exactly `seq`.
+    return new Promise((resolve) =>
+      this.screen.write('', () =>
+        resolve({ data: this.serializer.serialize(), seq, cols: this.state.cols, rows: this.state.rows })
+      )
+    )
+  }
+
+  detach(): void {
+    this.attached = false
+    this.unconfirmed = []
+    this.applyPressure()
+  }
+
+  ack(seq: number): void {
+    this.unconfirmed = this.unconfirmed.filter((chunk) => chunk.seq > seq)
+    this.applyPressure()
+  }
+
+  write(data: string): void {
+    if (this.state.exitCode === null) this.pty.write(data)
+  }
+
+  resize(cols: number, rows: number): void {
+    if (cols === this.state.cols && rows === this.state.rows) return
+    this.flush()
+    Object.assign(this.state, { cols, rows })
+    this.screen.resize(cols, rows)
+    if (this.state.exitCode === null) this.pty.resize(cols, rows)
+  }
+
+  clear(): void {
+    this.flush()
+    this.screen.write('', () => this.screen.clear())
+  }
+
+  /** Resolves when the process is gone. */
+  async kill(): Promise<void> {
+    if (this.state.exitCode !== null) return
+    const gone = new Promise<void>((resolve) => this.pty.onExit(() => resolve()))
+    this.signal('SIGHUP')
+    const force = setTimeout(() => this.signal('SIGKILL'), KILL_GRACE_MS)
+    await gone
+    clearTimeout(force)
+  }
+
+  private signal(name: 'SIGHUP' | 'SIGKILL'): void {
+    // The PTY child leads its own process group, so this reaches what it started too.
+    try {
+      process.kill(-this.pty.pid, name)
+    } catch {
+      try {
+        process.kill(this.pty.pid, name)
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+}

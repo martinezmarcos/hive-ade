@@ -1,19 +1,75 @@
-import { clipboard, dialog, shell, app, type BrowserWindow } from 'electron'
-import { HiveError, type HiveApi } from '@shared/contract'
-import { createFakeApi } from '@shared/fake'
+import { join } from 'node:path'
+import { app, clipboard, dialog, shell, type BrowserWindow } from 'electron'
+import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
+import { METHODS } from '@shared/contract/ipc'
+import { Agents } from './services/agents'
+import { createEvents } from './services/events'
+import { HostClient } from './services/host-client'
+import { JsonFile } from './services/json-file'
+import { Projects } from './services/projects'
+import { readShellEnv } from './services/shell-env'
+import { checkUi, parseState } from './services/state'
+import { Terminals } from './services/terminals'
 
-/**
- * The backend the app runs on. `system` is real. Every other namespace is still the in-memory
- * fake and gets replaced build by build (see docs/PLAN.md).
- */
-export function createBackend(window: () => BrowserWindow | null, transparentWindow: boolean): HiveApi {
+const ACTIVE_REFRESH_MS = 5_000
+
+/** A namespace that later builds fill in (see docs/PLAN.md). Lists are empty and actions say so. */
+function pending<N extends 'accounts' | 'usage' | 'files' | 'git'>(namespace: N): HiveApi[N] {
+  const methods = Object.keys(METHODS[namespace]).map((method) => [
+    method,
+    async () => {
+      if ((namespace === 'accounts' || namespace === 'usage') && method === 'list') return []
+      throw new HiveError('internal', 'This is not available yet.')
+    }
+  ])
+  return Object.fromEntries(methods) as HiveApi[N]
+}
+
+export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; dispose: () => void }
+
+export async function createBackend(window: () => BrowserWindow | null): Promise<Backend> {
+  const dataDir = app.getPath('userData')
+  const settings = new JsonFile(join(dataDir, 'settings.json'), parseSettings)
+  const store = new JsonFile(join(dataDir, 'state.json'), parseState)
+  const { emit, on } = createEvents()
+  const env = readShellEnv()
+  const current = () => settings.value
+  // The window is created once with this, so a change applies on the next start.
+  const transparentWindow = current().appearance.material === 'glass'
+
+  const host = new HostClient({
+    dataDir,
+    entry: join(import.meta.dirname, 'pty-host.js'),
+    onEvent: (event) => terminals.onHostEvent(event),
+    onLost: () => terminals.onHostLost()
+  })
+  const agents = new Agents({ env, settings: current, emit })
+  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
+  const terminals: Terminals = new Terminals({ store, env, settings: current, emit, agents, host, worktree: (id) => projects.worktree(id) })
+
+  await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
+  void projects.refresh()
+
+  const timer = setInterval(() => {
+    const active = store.value.ui.activeWorktreeId
+    if (active && window()?.isFocused()) void projects.refreshWorktree(active)
+  }, ACTIVE_REFRESH_MS)
+
   const requireWindow = () => {
-    const current = window()
-    if (!current) throw new HiveError('internal', 'The window is closed.')
-    return current
+    const target = window()
+    if (!target) throw new HiveError('internal', 'The window is closed.')
+    return target
   }
-  return {
-    ...createFakeApi({ delayMs: 0 }),
+  const saveSettings = (next: ReturnType<typeof current>) => {
+    const commands = JSON.stringify(Object.values(current().agents))
+    settings.set(next)
+    emit('settings.changed', next)
+    if (JSON.stringify(Object.values(next.agents)) !== commands) void agents.api.refresh()
+    return next
+  }
+
+  const api: HiveApi = {
+    on,
     system: {
       info: async () => ({
         platform: process.platform as 'linux' | 'darwin' | 'win32',
@@ -36,12 +92,43 @@ export function createBackend(window: () => BrowserWindow | null, transparentWin
         clipboard.writeText(text)
       },
       window: async (action) => {
-        const current = requireWindow()
-        if (action === 'close') current.close()
-        else if (action === 'minimize') current.minimize()
-        else if (current.isMaximized()) current.unmaximize()
-        else current.maximize()
+        const target = requireWindow()
+        if (action === 'close') target.close()
+        else if (action === 'minimize') target.minimize()
+        else if (target.isMaximized()) target.unmaximize()
+        else target.maximize()
       }
+    },
+    ui: {
+      get: async () => store.value.ui,
+      save: async (ui) => store.set({ ...store.value, ui: checkUi(ui) })
+    },
+    projects: projects.projectsApi,
+    worktrees: projects.worktreesApi,
+    terminals: terminals.api,
+    agents: agents.api,
+    accounts: pending('accounts'),
+    usage: pending('usage'),
+    files: pending('files'),
+    git: pending('git'),
+    settings: {
+      get: async () => current(),
+      update: async (patch) => saveSettings(applySettingsPatch(current(), patch)),
+      reset: async (section) => {
+        if (!Object.hasOwn(DEFAULT_SETTINGS, section)) throw new HiveError('invalid', 'Unknown settings section.')
+        return saveSettings({ ...current(), [section]: DEFAULT_SETTINGS[section] })
+      }
+    }
+  }
+  return {
+    api,
+    transparentWindow,
+    refresh: () => void projects.refresh(),
+    dispose: () => {
+      clearInterval(timer)
+      host.disconnect()
+      store.flush()
+      settings.flush()
     }
   }
 }
