@@ -2,6 +2,7 @@ import type { Worktree } from '@shared/contract'
 import { useEffect, useState } from 'react'
 import { loadLayout, useLayouts } from '../state/layout'
 import { leaves } from '../state/tree'
+import { Stage } from './Art'
 import { Home } from './Home'
 import { PaneTree } from './Pane'
 export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
@@ -25,7 +26,9 @@ export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
   if (!w || (layout && !tab))
     return (
       <main className="workspace">
-        <Home key={w?.id} w={w} />
+        <Stage art="head">
+          <Home key={w?.id} w={w} />
+        </Stage>
       </main>
     )
   return (

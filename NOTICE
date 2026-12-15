@@ -15,6 +15,12 @@ UI SDK (https://github.com/vercel-labs/ui), Apache License 2.0
 Copyright Vercel, Inc.
   Interface behaviours, as the npm packages @ui-sdk/react and @ui-sdk/core.
 
+The Cleveland Museum of Art, Open Access (CC0)
+  Photographs behind the halftone prints in src/renderer/src/assets, made with tools/halftone.py:
+  Head of Alexander the Great (https://clevelandart.org/art/1927.209),
+  Horse Head (https://clevelandart.org/art/1985.178),
+  Corinthian Helmet (https://clevelandart.org/art/1926.54).
+
 Fonts bundled under the SIL Open Font License 1.1 (https://openfontlicense.org):
   Inter, Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
