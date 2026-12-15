@@ -9,6 +9,7 @@ import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
 import { ContextMenu } from './components/Menu'
 import { openPalette, Palette } from './components/Palette'
+import { Wordmark } from './components/Wordmark'
 import { Slide } from './components/Slide'
 import { Tool, Icon } from './components/Icons'
 import { action, hint } from './state/actions'
@@ -55,7 +56,7 @@ export function App() {
   }, [terminals])
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open')) return
+      if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open:not([role=tooltip])')) return
       const match = matchKey(e, {
         platform: data().system!.platform,
         focus: focusOf(e.target),
@@ -76,7 +77,7 @@ export function App() {
   if (!ready || !ui || !system)
     return (
       <div className="app empty" style={style}>
-        <span className="wordmark">hive</span>
+        <Wordmark height={40} />
         {error}
         {error && <button onClick={() => location.reload()}>Retry</button>}
       </div>
@@ -107,7 +108,9 @@ export function App() {
     >
       <header className={'titlebar ' + system.platform}>
         <div className="title-rail" style={{ width: ui.leftSidebar.open ? ui.leftSidebar.width : 'auto' }}>
-          <div className="brand wordmark">hive</div>
+          <div className="brand">
+            <Wordmark />
+          </div>
           <span className="rail" />
           <Tool
             icon="left"

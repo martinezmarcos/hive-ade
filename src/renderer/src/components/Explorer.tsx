@@ -239,7 +239,7 @@ export function Explorer({ w }: { w: Worktree }) {
                 <span className={'chevron ' + (isOpen ? 'open' : '')}>
                   {folder && <Icon name="chevron" size={12} />}
                 </span>
-                {folder ? <Icon name="folder" size={14} /> : <FileMark path={entry.path} />}
+                {folder ? <Icon name={isOpen ? 'folderOpen' : 'folder'} size={15} /> : <FileMark path={entry.path} size={15} />}
                 <span>{entry.name}</span>
                 {isDirty(id, entry.path) && <i className="unsaved" />}
                 {state && <b className="letter">{STATUS_LETTER[state]}</b>}

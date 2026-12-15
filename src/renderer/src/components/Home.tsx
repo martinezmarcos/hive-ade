@@ -3,6 +3,7 @@ import type { Worktree } from '@shared/contract'
 import { action } from '../state/actions'
 import { run, useData } from '../state/data'
 import { addProject } from '../state/projects'
+import { Wordmark } from './Wordmark'
 import { Icon } from './Icons'
 import { fileItem, includes, keyNote, openPalette, sessionItems, useFiles } from './Palette'
 import { Picker, type Item } from './Picker'
@@ -34,7 +35,9 @@ export function Home({ w }: { w?: Worktree }) {
   return (
     <div className="home">
       <div className="home-inner">
-        <h1 className="wordmark">hive</h1>
+        <h1>
+          <Wordmark height={44} />
+        </h1>
         {w ? (
           <>
             <p className="home-place" title={w.path}>

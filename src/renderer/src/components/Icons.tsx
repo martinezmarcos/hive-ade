@@ -1,15 +1,17 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { ButtonHTMLAttributes } from 'react'
 const paths = {
-  left: 'M3 4h18v16H3z M9 4v16',
-  right: 'M3 4h18v16H3z M15 4v16',
-  folder: 'M3 7V5h6l2 2h10v12H3z',
+  left: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M7 8v8',
+  right: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M17 8v8',
+  folder: 'M3 8.5v8A3.5 3.5 0 0 0 6.5 20h11a3.5 3.5 0 0 0 3.5-3.5V11a3.5 3.5 0 0 0-3.5-3.5h-4.1a2 2 0 0 1-1.5-.7l-1.4-1.6A3.5 3.5 0 0 0 7.8 4H6.5A3.5 3.5 0 0 0 3 7.5z',
+  folderOpen: 'M3.2 16.5v-9A3.5 3.5 0 0 1 6.7 4h1.1a3.5 3.5 0 0 1 2.7 1.2l1.1 1.3a2 2 0 0 0 1.5.7h2.8a3 3 0 0 1 3 3v.3 M6.2 20h10.6a2.5 2.5 0 0 0 2.4-1.7l1.7-5a2 2 0 0 0-1.9-2.7H8.4A2.5 2.5 0 0 0 6 12.3l-2.1 5A2 2 0 0 0 5.7 20z',
   add: 'M12 5v14 M5 12h14',
-  branch: 'M7 8v9 M8 15c7 0 9-2 9-7 M7 4a2 2 0 1 0 .1 0 M7 17a2 2 0 1 0 .1 0 M17 4a2 2 0 1 0 .1 0',
-  shell: 'M4 5h16v14H4z M7 9l3 3-3 3 M12 15h4',
+  branch: 'M6.5 8.5v7 M17.5 8.5c0 4.5-4 4-7 4.5-2.5.4-4 1.2-4 2.5 M9 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M20 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+  shell: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M7.5 9l2.8 3-2.8 3 M13 15h3.5',
   down: 'm7 10 5 5 5-5',
   up: 'm7 14 5-5 5 5',
   chevron: 'm9 6 6 6-6 6',
-  file: 'M6 3h8l5 5v13H6z M14 3v5h5',
+  file: 'M13.5 3.5H8.5A3 3 0 0 0 5.5 6.5v11a3 3 0 0 0 3 3h7a3 3 0 0 0 3-3v-9z M13.5 3.5v3a2 2 0 0 0 2 2h3',
   check: 'm5 12 5 5 9-10',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
   undo: 'M4 9h10a5 5 0 0 1 0 10H9 M8 5 4 9l4 4',
@@ -21,20 +23,22 @@ const paths = {
   more: 'M5 12h.1 M12 12h.1 M19 12h.1',
   close: 'm6 6 12 12 M18 6 6 18',
   minimize: 'M5 12h14',
-  maximize: 'M5 5h14v14H5z',
-  search: 'M16 16l5 5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
-  files: 'M8 3h8l4 4v12H8z M4 7v14h11 M15 3v5h5',
-  row: 'M3 4h18v16H3z M12 4v16',
-  column: 'M3 4h18v16H3z M3 12h18',
+  maximize: 'M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z',
+  search: 'M15.8 15.8 20.5 20.5 M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
+  files: 'M9 3.5h5.5l4.5 4.5v6.5a2.5 2.5 0 0 1-2.5 2.5H9a2.5 2.5 0 0 1-2.5-2.5V6A2.5 2.5 0 0 1 9 3.5z M14.5 3.5V8H19 M3.5 8v9.5a3 3 0 0 0 3 3H14',
+  row: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M12 4v16',
+  column: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M3 12h18',
   expand: 'M4 10V4h6 M20 14v6h-6',
   pin: 'm8 4 8 0-1 6 3 4H6l3-4z M12 14v6',
-  collapse: 'm8 4 4 4 4-4 M8 20l4-4 4 4',
+  collapse: 'M8 4.5l4 4 4-4 M8 19.5l4-4 4 4',
   back: 'm14 6-6 6 6 6',
   forward: 'm10 6 6 6-6 6',
   activity: 'M2 12h5l3-7 4 14 3-7h5',
   leaf: 'M4 5h16v14H4z M4 9h16'
 }
 export type SymbolName = keyof typeof paths
+/** Shapes that carry a light tint of their own colour, so folders read as objects and not as outlines. */
+const FILLED = new Set<SymbolName>(['folder', 'folderOpen'])
 export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
   return (
     <svg
@@ -43,12 +47,12 @@ export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === 'more' ? 3 : 1.6}
+      strokeWidth={name === 'more' ? 3 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={paths[name]} />
+      <path d={paths[name]} fill={FILLED.has(name) ? 'currentColor' : 'none'} fillOpacity={0.18} />
     </svg>
   )
 }
@@ -57,15 +61,17 @@ export function Tool({
   title,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: SymbolName; title: string }) {
+  // `hint()` writes "What it does · Keys".
+  const [label, keys] = title.split(' · ')
   return (
-    <button
-      type="button"
-      {...props}
-      className={'tool ' + (props.className ?? '')}
-      title={title}
-      aria-label={title}
-    >
-      <Icon name={icon} />
-    </button>
+    <Tooltip delay={450}>
+      <TooltipTrigger type="button" {...props} className={'tool ' + (props.className ?? '')} aria-label={title}>
+        <Icon name={icon} />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={5} collisionPadding={6}>
+        {label}
+        {keys && <kbd>{keys}</kbd>}
+      </TooltipContent>
+    </Tooltip>
   )
 }

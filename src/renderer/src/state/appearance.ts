@@ -22,7 +22,7 @@ export function useAppearance(s: Settings, transparent: boolean) {
       '--panel-alpha': solid ? 1 : a.panelOpacity,
       '--modal-alpha': solid ? 1 : a.surfaceOpacity,
       '--blur': (solid ? 0 : a.blur) + 'px',
-      '--ui-font': '"' + a.uiFont + '", system-ui, sans-serif',
+      '--ui-font': '"' + a.uiFont + '", "SF Pro Text", -apple-system, "Inter Variable", system-ui, sans-serif',
       '--size': a.uiFontSize + 'px',
       '--mono': '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, monospace',
       '--mono-size': t.fontSize - 1 + 'px',
