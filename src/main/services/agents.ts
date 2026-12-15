@@ -5,23 +5,23 @@ import { HiveError, type AgentId, type AgentInfo, type HiveApi, type Settings } 
 import type { Emit } from './events'
 import type { Env } from './shell-env'
 
-type Definition = { name: string; binary: string; installHint: string; fullAccess: string[] }
+type Definition = { name: string; binary: string; installHint: string; fullAccess: string[]; /** Opens the session with a first message. */ prompt: (text: string) => string[] }
 
 const AGENTS: Record<AgentId, Definition> = {
   claude: {
-    name: 'Claude Code', binary: 'claude', fullAccess: ['--dangerously-skip-permissions'],
+    name: 'Claude Code', binary: 'claude', fullAccess: ['--dangerously-skip-permissions'], prompt: (text) => [text],
     installHint: 'npm install -g @anthropic-ai/claude-code'
   },
   codex: {
-    name: 'Codex', binary: 'codex', fullAccess: ['--dangerously-bypass-approvals-and-sandbox'],
+    name: 'Codex', binary: 'codex', fullAccess: ['--dangerously-bypass-approvals-and-sandbox'], prompt: (text) => [text],
     installHint: 'npm install -g @openai/codex'
   },
   antigravity: {
-    name: 'Antigravity', binary: 'agy', fullAccess: ['--dangerously-skip-permissions'],
+    name: 'Antigravity', binary: 'agy', fullAccess: ['--dangerously-skip-permissions'], prompt: (text) => ['--prompt-interactive', text],
     installHint: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
   },
   // OpenCode has no launch flag for this. Its own config decides.
-  opencode: { name: 'OpenCode', binary: 'opencode', fullAccess: [], installHint: 'npm install -g opencode-ai' }
+  opencode: { name: 'OpenCode', binary: 'opencode', fullAccess: [], prompt: (text) => ['--prompt', text], installHint: 'npm install -g opencode-ai' }
 }
 
 export async function which(command: string, path: string): Promise<string | null> {
@@ -58,7 +58,7 @@ export class Agents {
   }
 
   /** Looks the binary up again each time, so a CLI installed a minute ago just works. */
-  async launch(id: AgentId): Promise<{ name: string; file: string; args: string[]; env: Env }> {
+  async launch(id: AgentId, prompt?: string): Promise<{ name: string; file: string; args: string[]; env: Env }> {
     const agent = Object.hasOwn(AGENTS, id) ? AGENTS[id] : null
     if (!agent) throw new HiveError('invalid', 'Unknown agent.')
     const own = this.deps.settings().agents[id]
@@ -66,7 +66,10 @@ export class Agents {
     const env = { ...(await this.deps.env), ...own.env }
     const file = await which(own.command.trim() || agent.binary, env['PATH'] ?? '')
     if (!file) throw new HiveError('not-installed', `${agent.name} is not installed. Install it with: ${agent.installHint}`)
-    return { name: agent.name, file, args: [...(own.permissions === 'full-access' ? agent.fullAccess : []), ...own.args], env }
+    // A leading dash would be read as a flag, and Linux refuses arguments over 128 KB.
+    const first = prompt?.replace(/^[\s-]+/, '').replaceAll('\0', '').slice(0, 30_000)
+    const args = [...(own.permissions === 'full-access' ? agent.fullAccess : []), ...own.args, ...(first ? agent.prompt(first) : [])]
+    return { name: agent.name, file, args, env }
   }
 
   nameOf = (id: AgentId): string => AGENTS[id].name

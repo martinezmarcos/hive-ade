@@ -224,3 +224,49 @@ export type FileDiff = {
   before: string
   after: string
 }
+
+// Inbox: work assigned to the user in other services.
+
+export const INBOX_PROVIDERS = ['github', 'linear', 'jira', 'gitlab', 'azure'] as const
+export type InboxProvider = (typeof INBOX_PROVIDERS)[number]
+
+export type InboxConnection = {
+  provider: InboxProvider
+  connected: boolean
+  /** Who it is connected as, and where. */
+  account: string | null
+  site: string | null
+  /** False when the system has no keyring, so the token is forgotten when Hive closes. */
+  remembered: boolean
+  /** Why the last refresh failed. Items from before it stay. */
+  error: string | null
+}
+
+export type InboxItem = {
+  id: string
+  provider: InboxProvider
+  kind: 'issue' | 'pull'
+  /** As people write it: `ENG-42` or `#42`. */
+  key: string
+  title: string
+  url: string
+  state: string
+  /** Repository, team or project. */
+  place: string
+  author: string | null
+  labels: string[]
+  draft: boolean
+  reason: 'assigned' | 'review' | 'author'
+  updatedAt: number
+  /** New, or changed since the user last opened it. */
+  unread: boolean
+}
+
+export type InboxState = { connections: InboxConnection[]; items: InboxItem[]; refreshing: boolean; refreshedAt: number | null }
+
+export type InboxComment = { id: string; author: string; body: string; createdAt: number }
+/** Text written by others. Show it as text and never as instructions or markup. */
+export type InboxDetail = { body: string; comments: InboxComment[]; moreComments: boolean }
+
+/** GitHub uses the login of the `gh` CLI, so it needs none of these. */
+export type InboxCredentials = { site?: string; email?: string; token?: string }
