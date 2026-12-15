@@ -1,0 +1,164 @@
+import type {
+  Account, AccountUsage, AgentId, AgentInfo, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  GitStatus, Project, ProviderId, SearchMatch, SignInState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  WorktreeLayout
+} from './models'
+import type { Settings, SettingsPatch } from './settings'
+
+/**
+ * The only way the renderer reaches the system. Calls reject with HiveError.
+ * Implementations: the IPC bridge (real) and `shared/fake` (UI work and tests).
+ */
+export interface HiveApi {
+  system: {
+    info(): Promise<SystemInfo>
+    /** Null when the user cancels. */
+    pickFolder(): Promise<string | null>
+    /** http and https only. */
+    openExternal(url: string): Promise<void>
+    readClipboard(): Promise<string>
+    writeClipboard(text: string): Promise<void>
+    window(action: 'minimize' | 'toggle-maximize' | 'close'): Promise<void>
+  }
+  ui: {
+    get(): Promise<UiState>
+    save(state: UiState): Promise<void>
+  }
+  projects: {
+    list(): Promise<Project[]>
+    add(path: string): Promise<Project>
+    /** Forgets the project. Never deletes files. */
+    remove(projectId: string): Promise<void>
+    update(projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'collapsed'>>): Promise<Project>
+    reorder(projectIds: string[]): Promise<void>
+  }
+  worktrees: {
+    create(input: { projectId: string; name: string; branch: string; baseRef: string | null }): Promise<Worktree>
+    /** Rejects with `dirty` when there are uncommitted changes and `force` is false. Keeps the branch. */
+    remove(worktreeId: string, options: { force: boolean }): Promise<void>
+    getLayout(worktreeId: string): Promise<WorktreeLayout>
+    saveLayout(worktreeId: string, layout: WorktreeLayout): Promise<void>
+  }
+  terminals: {
+    list(): Promise<TerminalInfo[]>
+    create(input: CreateTerminal): Promise<TerminalInfo>
+    /** Starts `terminal.data` events for this window. */
+    attach(terminalId: string): Promise<TerminalSnapshot>
+    detach(terminalId: string): Promise<void>
+    write(terminalId: string, data: string): Promise<void>
+    /** Report each `seq` once xterm has parsed it. Output pauses when too much is unconfirmed. */
+    ack(terminalId: string, seq: number): Promise<void>
+    resize(terminalId: string, cols: number, rows: number): Promise<void>
+    rename(terminalId: string, title: string): Promise<void>
+    /** Ends the process and forgets the terminal. */
+    close(terminalId: string): Promise<void>
+  }
+  agents: {
+    list(): Promise<AgentInfo[]>
+    refresh(): Promise<AgentInfo[]>
+  }
+  accounts: {
+    list(): Promise<Account[]>
+    setActive(accountId: string): Promise<void>
+    rename(accountId: string, label: string): Promise<void>
+    /** Managed accounts only. */
+    remove(accountId: string): Promise<void>
+    /** Progress arrives as `accounts.signIn` events with this id. */
+    startSignIn(provider: ProviderId): Promise<{ signInId: string }>
+    cancelSignIn(signInId: string): Promise<void>
+  }
+  usage: {
+    list(): Promise<AccountUsage[]>
+    refresh(accountId?: string): Promise<void>
+  }
+  files: {
+    list(worktreeId: string, path: string): Promise<FileEntry[]>
+    read(worktreeId: string, path: string): Promise<FileContent>
+    /** Rejects with `conflict` when the file changed since `version`. Null creates a new file. */
+    write(worktreeId: string, path: string, text: string, version: string | null): Promise<{ version: string }>
+    createFolder(worktreeId: string, path: string): Promise<void>
+    rename(worktreeId: string, from: string, to: string): Promise<void>
+    /** Moves to the system trash. */
+    trash(worktreeId: string, path: string): Promise<void>
+    /** Fuzzy match over file names, for Go to File. */
+    find(worktreeId: string, query: string, limit: number): Promise<string[]>
+    search(worktreeId: string, query: SearchQuery): Promise<{ matches: SearchMatch[]; truncated: boolean }>
+  }
+  git: {
+    status(worktreeId: string): Promise<GitStatus>
+    diff(worktreeId: string, path: string, source: DiffSource): Promise<FileDiff>
+    stage(worktreeId: string, paths: string[]): Promise<void>
+    unstage(worktreeId: string, paths: string[]): Promise<void>
+    /** Throws away unstaged changes. Untracked files go to the trash. Confirm first. */
+    discard(worktreeId: string, paths: string[]): Promise<void>
+    commit(worktreeId: string, message: string, options: { amend: boolean }): Promise<GitCommit>
+    suggestMessage(worktreeId: string): Promise<string>
+    branches(worktreeId: string): Promise<GitBranch[]>
+    checkout(worktreeId: string, branch: string): Promise<void>
+    createBranch(worktreeId: string, name: string, from: string | null): Promise<void>
+    deleteBranch(worktreeId: string, name: string, options: { force: boolean }): Promise<void>
+    log(worktreeId: string, options: { limit: number; skip: number }): Promise<GitCommit[]>
+    commitFiles(worktreeId: string, hash: string): Promise<GitStatus['staged']>
+    fetch(worktreeId: string): Promise<void>
+    /** Fast-forward only. */
+    pull(worktreeId: string): Promise<void>
+    /** Sets the upstream on the first push. Never forces. */
+    push(worktreeId: string): Promise<void>
+  }
+  settings: {
+    get(): Promise<Settings>
+    update(patch: SettingsPatch): Promise<Settings>
+    reset(section: keyof Settings): Promise<Settings>
+  }
+  /** Returns the unsubscribe function. */
+  on<E extends HiveEventName>(event: E, listener: (payload: HiveEvents[E]) => void): () => void
+}
+
+export type SystemInfo = {
+  platform: 'linux' | 'darwin' | 'win32'
+  appVersion: string
+  home: string
+  /** Whether this window was created transparent. */
+  transparentWindow: boolean
+}
+
+export type CreateTerminal = {
+  worktreeId: string
+  cols: number
+  rows: number
+  /** Null opens a plain shell. */
+  agentId: AgentId | null
+  /** Typed into the shell once it is ready. Ignored for agents. */
+  command?: string
+}
+
+export type SearchQuery = { text: string; regex: boolean; caseSensitive: boolean; limit: number }
+
+export type HiveEvents = {
+  'projects.changed': Project[]
+  'terminal.data': { terminalId: string; data: string; seq: number }
+  /** Title, size, agent state or exit. */
+  'terminal.changed': TerminalInfo
+  'terminal.closed': { terminalId: string }
+  'agents.changed': AgentInfo[]
+  'accounts.changed': Account[]
+  'accounts.signIn': { signInId: string; provider: ProviderId; state: SignInState }
+  'usage.changed': AccountUsage[]
+  /** Refetch what is on screen for this worktree. */
+  'files.changed': { worktreeId: string; paths: string[] }
+  'git.changed': { worktreeId: string }
+  'settings.changed': Settings
+}
+export type HiveEventName = keyof HiveEvents
+
+export type HiveErrorCode =
+  | 'not-found' | 'invalid' | 'conflict' | 'dirty' | 'not-installed' | 'signed-out' | 'network' | 'git' | 'internal'
+
+export class HiveError extends Error {
+  readonly code: HiveErrorCode
+  constructor(code: HiveErrorCode, message: string) {
+    super(message)
+    this.name = 'HiveError'
+    this.code = code
+  }
+}
