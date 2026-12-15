@@ -1,0 +1,60 @@
+import { ScrollArea } from './ScrollArea'
+import { useEffect, useRef } from 'react'
+import { create } from 'zustand'
+type Field = { name: string; label: string; value?: string; type?: string; optional?: boolean }
+type Options = { title: string; message?: string; fields?: Field[]; submit: string; danger?: boolean }
+type Values = Record<string, string>
+type Request = Options & { finish: (values: Values | null) => void }
+const useRequest = create<{ request: Request | null }>(() => ({ request: null }))
+export function ask(options: Options) {
+  return new Promise<Values | null>((resolve) => {
+    useRequest.getState().request?.finish(null)
+    useRequest.setState({
+      request: {
+        ...options,
+        finish: (values) => {
+          useRequest.setState({ request: null })
+          resolve(values)
+        }
+      }
+    })
+  })
+}
+export function Dialogs() {
+  const request = useRequest((s) => s.request)
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (request) {
+      ref.current?.showModal()
+      ref.current?.querySelector('input')?.select()
+    }
+  }, [request])
+  if (!request) return null
+  return (
+    <dialog ref={ref} aria-labelledby="dialog-title" onCancel={() => request.finish(null)}>
+      <ScrollArea>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            request.finish(Object.fromEntries(new FormData(e.currentTarget)) as Values)
+          }}
+        >
+          <h2 id="dialog-title">{request.title}</h2>
+          {request.message && <p>{request.message}</p>}
+          {request.fields?.map((f) => (
+            <label key={f.name}>
+              {f.label}
+              <input name={f.name} type={f.type ?? 'text'} required={!f.optional} defaultValue={f.value} />
+            </label>
+          ))}
+          <footer>
+            <button type="button" autoFocus={request.danger} onClick={() => request.finish(null)}>
+              Cancel
+            </button>
+            <button className={request.danger ? 'danger' : 'primary'}>{request.submit}</button>
+          </footer>
+        </form>
+      </ScrollArea>
+    </dialog>
+  )
+}

@@ -1,0 +1,172 @@
+import { ScrollArea } from './ScrollArea'
+import { useEffect, useState } from 'react'
+import { AgentMark } from './AgentMark'
+import { hive } from '../api'
+import { action, hint } from '../state/actions'
+import { run, useData } from '../state/data'
+import {
+  addProject,
+  createTree,
+  editProject,
+  removeProject,
+  removeTree,
+  select,
+  showSession
+} from '../state/projects'
+import { useLayouts } from '../state/layout'
+import { leaves, reorder } from '../state/tree'
+import { Icon, Tool } from './Icons'
+import { Menu } from './Menu'
+function elapsed(ms: number) {
+  const minutes = Math.max(0, Math.floor(ms / 60000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return minutes + 'm'
+  if (minutes < 1440) return Math.floor(minutes / 60) + 'h'
+  return Math.floor(minutes / 1440) + 'd'
+}
+export function Projects({ active }: { active?: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000)
+    return () => clearInterval(timer)
+  }, [])
+  const { projects, terminals } = useData()
+  const treeIds = projects.flatMap((p) => p.worktrees.map((w) => w.id))
+  const layout = useLayouts((s) => (active ? s.byId[active] : undefined))
+  const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
+  const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
+  const activeTerminal = content?.kind === 'terminal' ? content.terminalId : null
+  return (
+    <aside className="projects" aria-label="Projects">
+      <header className="side-heading">
+        <h2>Projects</h2>
+        <Tool title="Add project folder" icon="add" onClick={() => run(addProject())} />
+        <Tool
+          icon="collapse"
+          title={hint('projects.toggleCollapse')}
+          onClick={() => action('projects.toggleCollapse')}
+        />
+      </header>
+      <ScrollArea className="project-list">
+        {projects.map((p, index) => (
+          <section key={p.id} className="project-group">
+            <div
+              className="project-row"
+              draggable
+              onDragStart={(e) => e.dataTransfer.setData('application/hive-project', p.id)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                const from = e.dataTransfer.getData('application/hive-project')
+                if (from) run(hive.projects.reorder(reorder(projects, from, p.id).map((v) => v.id)))
+              }}
+            >
+              <button
+                className="project-name"
+                aria-expanded={!p.collapsed}
+                title={p.name + ' · ' + p.path}
+                onClick={() => run(hive.projects.update(p.id, { collapsed: !p.collapsed }))}
+              >
+                <span style={{ color: p.color ?? 'var(--muted)' }}>
+                  <Icon name="folder" />
+                </span>
+                <strong>{p.name}</strong>
+                <small>{p.worktrees.length}</small>
+              </button>
+              <Menu title={'Manage ' + p.name}>
+                {p.isGitRepo && (
+                  <button title={hint('worktree.create')} onClick={() => run(createTree(p))}>
+                    Create worktree
+                  </button>
+                )}
+                <button onClick={() => run(editProject(p, 'name'))}>Rename project</button>
+                <button onClick={() => run(editProject(p, 'color'))}>Set colour</button>
+                {[-1, 1].map((step) => (
+                  <button
+                    key={step}
+                    disabled={!projects[index + step]}
+                    onClick={() =>
+                      run(
+                        hive.projects.reorder(reorder(projects, p.id, projects[index + step]!.id).map((v) => v.id))
+                      )
+                    }
+                  >
+                    Move {step < 0 ? 'up' : 'down'}
+                  </button>
+                ))}
+                <button onClick={() => run(removeProject(p))}>Remove project</button>
+              </Menu>
+            </div>
+            {!p.collapsed &&
+              p.worktrees.map((w) => {
+                const digit = treeIds.indexOf(w.id) + 1
+                const sessions = terminals
+                  .filter((t) => t.worktreeId === w.id)
+                  .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+                return (
+                  <div key={w.id} className={'tree-group ' + (active === w.id ? 'current' : '')}>
+                    <div className="tree-row">
+                      <button
+                        className="tree-select"
+                        aria-current={active === w.id}
+                        title={[w.name, w.path, digit <= 9 ? hint('worktree.select', digit) : '']
+                          .filter(Boolean)
+                          .join(' · ')}
+                        onClick={() => select(w.id)}
+                      >
+                        <Icon name={p.isGitRepo ? 'branch' : 'folder'} size={14} />
+                        <span>{w.name}</span>
+                        {w.isPrimary && <small>Primary</small>}
+                      </button>
+                      {!w.isPrimary && (
+                        <Menu title={'Manage ' + w.name}>
+                          <button title={hint('worktree.delete')} onClick={() => run(removeTree(w))}>
+                            Remove worktree
+                          </button>
+                        </Menu>
+                      )}
+                    </div>
+                    {w.branch && (
+                      <div className="tree-meta">
+                        <span title={w.branch}>{w.branch}</span>
+                        {w.changes && !!w.changes.files && (
+                          <span className="counts">
+                            <b>+{w.changes.additions}</b> <i>−{w.changes.deletions}</i>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {sessions.map((t) => (
+                      <button
+                        key={t.id}
+                        className="session-link"
+                        aria-current={t.id === activeTerminal}
+                        title={t.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? 'Shell'))}
+                        onClick={() => run(showSession(w.id, t.id))}
+                      >
+                        <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />
+                        <AgentMark agent={t.agent?.id} size={14} />
+                        <span>{t.title}</span>
+                        {t.agent && (
+                          <time
+                            dateTime={new Date(t.agent.since).toISOString()}
+                            title={new Date(t.agent.since).toLocaleString()}
+                          >
+                            {elapsed(now - t.agent.since)}
+                          </time>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+          </section>
+        ))}
+      </ScrollArea>
+      <button className="add-project" title="Add project folder" onClick={() => run(addProject())}>
+        <Icon name="add" />
+        Add project
+      </button>
+    </aside>
+  )
+}
