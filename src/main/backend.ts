@@ -1,7 +1,9 @@
 import { join } from 'node:path'
-import { app, clipboard, dialog, safeStorage, shell, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
-import { METHODS } from '@shared/contract/ipc'
+import { Accounts, parseAccounts } from './services/accounts/accounts'
+import { AgentSignals } from './services/agent-signals'
+import { Attention } from './services/attention'
 import { Automations, parseAutomations } from './services/automations'
 import { Agents } from './services/agents'
 import { createEvents } from './services/events'
@@ -16,18 +18,6 @@ import { checkUi, parseState } from './services/state'
 import { Terminals } from './services/terminals'
 
 const ACTIVE_REFRESH_MS = 3_000
-
-/** A namespace that later builds fill in (see docs/PLAN.md). Lists are empty and actions say so. */
-function pending<N extends 'accounts' | 'usage'>(namespace: N): HiveApi[N] {
-  const methods = Object.keys(METHODS[namespace]).map((method) => [
-    method,
-    async () => {
-      if (method === 'list') return []
-      throw new HiveError('internal', 'This is not available yet.')
-    }
-  ])
-  return Object.fromEntries(methods) as HiveApi[N]
-}
 
 export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; dispose: () => void }
 
@@ -47,9 +37,16 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     onEvent: (event) => terminals.onHostEvent(event),
     onLost: () => terminals.onHostLost()
   })
-  const agents = new Agents({ env, settings: current, emit })
+  const agents = new Agents({ env, settings: current, emit, account: (id, accountId) => accounts.forAgent(id, accountId) })
+  const accountStore = new JsonFile(join(dataDir, 'accounts.json'), parseAccounts)
+  const accounts: Accounts = new Accounts({
+    store: accountStore, dir: join(dataDir, 'accounts'), env, settings: current, emit, locate: agents.locate,
+    open: (url) => void shell.openExternal(url),
+    inUse: (id) => terminals.usesAccount(id)
+  })
+  const signals = new AgentSignals(join(dataDir, 'signals'))
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
-  const terminals: Terminals = new Terminals({ store, env, settings: current, emit, agents, host, worktree: (id) => projects.worktree(id) })
+  const terminals: Terminals = new Terminals({ store, env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
 
   const locate = (id: string) => projects.locate(id)
   const trash = (path: string) => shell.trashItem(path)
@@ -84,6 +81,41 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
 
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
+  accounts.start()
+
+  let blocker: number | null = null
+  // Electron drops a notification nobody holds, and its click with it.
+  const shown = new Set<Notification>()
+  const attention = new Attention(
+    {
+      settings: current,
+      focused: () => window()?.isFocused() ?? false,
+      nameOf: agents.nameOf,
+      placeOf: (id) => projects.list().flatMap((p) => p.worktrees).find((w) => w.id === id)?.name ?? null,
+      show: ({ terminalId, worktreeId, title, body, silent }) => {
+        if (!Notification.isSupported()) return
+        const notification = new Notification({ title, body, silent })
+        shown.add(notification)
+        notification.on('close', () => shown.delete(notification))
+        notification.on('click', () => {
+          shown.delete(notification)
+          const target = window()
+          if (target?.isMinimized()) target.restore()
+          target?.show()
+          target?.focus()
+          emit('terminal.reveal', { terminalId, worktreeId })
+        })
+        notification.show()
+      },
+      keepAwake: (on) => {
+        if (on) blocker = powerSaveBlocker.start('prevent-app-suspension')
+        else if (blocker !== null) powerSaveBlocker.stop(blocker)
+      }
+    },
+    await terminals.api.list()
+  )
+  on('terminal.changed', (terminal) => attention.changed(terminal))
+  on('terminal.closed', ({ terminalId }) => attention.closed(terminalId))
 
   const automationStore = new JsonFile(join(dataDir, 'automations.json'), parseAutomations)
   const automations = new Automations({
@@ -111,6 +143,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     const commands = JSON.stringify(Object.values(current().agents))
     settings.set(next)
     emit('settings.changed', next)
+    attention.update()
     if (JSON.stringify(Object.values(next.agents)) !== commands) void agents.api.refresh()
     return next
   }
@@ -154,8 +187,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     worktrees: projects.worktreesApi,
     terminals: terminals.api,
     agents: agents.api,
-    accounts: pending('accounts'),
-    usage: pending('usage'),
+    accounts: accounts.accounts,
+    usage: accounts.usage,
     files: files.api,
     git: sourceControl.api,
     inbox: inbox.api,
@@ -178,6 +211,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       files.dispose()
       inbox.dispose()
       automations.dispose()
+      accounts.dispose()
+      signals.dispose()
+      accountStore.flush()
       automationStore.flush()
       inboxStore.flush()
       host.disconnect()

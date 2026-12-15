@@ -5,6 +5,7 @@ import { Projects } from './components/Projects'
 import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
+import { Accounts, UsageStatus } from './components/Accounts'
 import { Automations } from './components/Automations'
 import { Inbox } from './components/Inbox'
 import { Divider } from './components/Divider'
@@ -19,6 +20,7 @@ import { connect, data, flushUi, run, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts, useLayouts } from './state/layout'
 import { selected } from './state/projects'
+import { connectAccounts } from './state/accounts'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { useView } from './state/view'
@@ -54,6 +56,7 @@ export function App() {
   useEffect(connect, [])
   useEffect(connectInbox, [])
   useEffect(connectAutomations, [])
+  useEffect(connectAccounts, [])
   useEffect(watchDocs, [])
   useEffect(() => {
     window.addEventListener('beforeunload', guardUnsaved)
@@ -164,7 +167,7 @@ export function App() {
         </Slide>
         {ui.leftSidebar.open && side(true)}
         <div className="card">
-          {view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : <Workspace w={w} light={light} />}
+          {view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
           {inspecting && side(false)}
           <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />
@@ -185,6 +188,7 @@ export function App() {
           {w?.path.replace(system.home, '~')}
         </span>
         <span className="spacer" />
+        <UsageStatus />
         <Icon name="shell" size={13} />
         {sessions.length} {sessions.length === 1 ? 'terminal' : 'terminals'}
       </footer>

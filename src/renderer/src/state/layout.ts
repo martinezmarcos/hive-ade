@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AgentId, PaneContent, Tab, WorktreeLayout } from '@shared/contract'
+import type { AgentId, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
 import { hive } from '../api'
 import { data, report } from './data'
 import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
@@ -219,6 +219,25 @@ export async function addTerminal(id: string, agentId: AgentId | null, direction
     const added = makeTab(next)
     setLayout(id, { tabs: [...layout.tabs, added], activeTabId: added.id })
   }
+}
+
+/** Starts the agent again in the same pane, with the account in use now. */
+export async function restartAgent({ id, worktreeId, agent, cols, rows }: TerminalInfo) {
+  await loadLayout(worktreeId)
+  const next = await hive.terminals.create({ worktreeId, agentId: agent!.id, cols, rows, continueFrom: id })
+  const layout = layoutFor(worktreeId)!
+  setLayout(worktreeId, {
+    ...layout,
+    tabs: layout.tabs.map((tab) => ({
+      ...tab,
+      root: transform(tab.root, (n) =>
+        n.type === 'leaf' && n.content.kind === 'terminal' && n.content.terminalId === id
+          ? { ...n, content: { kind: 'terminal', terminalId: next.id } }
+          : n
+      )!
+    }))
+  })
+  await hive.terminals.close(id)
 }
 
 function remember(id: string, entry: Closed) {

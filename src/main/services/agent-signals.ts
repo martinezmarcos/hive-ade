@@ -1,0 +1,87 @@
+import { mkdirSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs'
+import { join } from 'node:path'
+import type { AgentId } from '@shared/contract'
+import type { Env } from './shell-env'
+
+type State = 'working' | 'needs-input' | 'done'
+export type Signal = { terminalId: string; state: State; sessionId: string | null }
+
+const STATES = new Set<string>(['working', 'needs-input', 'done'] satisfies State[])
+
+/**
+ * Writes the state and the conversation id to the terminal's own file. A file, because the agent
+ * outlives Hive and what it said meanwhile has to be there on the next start.
+ */
+const report = (state: State) => ({
+  hooks: [{
+    type: 'command', timeout: 5,
+    command: `[ -z "$HIVE_SIGNAL_FILE" ] || printf '%s %s' ${state} "$(grep -o '"session_id":"[^"]*"' | head -n 1 | cut -d '"' -f 4)" > "$HIVE_SIGNAL_FILE"`
+  }]
+})
+
+/** Added to the user's own hooks for this one session. Nothing is written to their settings. */
+const CLAUDE_SETTINGS = JSON.stringify({
+  hooks: {
+    UserPromptSubmit: [report('working')],
+    PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', ...report('needs-input') }],
+    PermissionRequest: [report('needs-input')],
+    PostToolUse: [report('working')],
+    PostToolUseFailure: [report('working')],
+    Stop: [report('done')],
+    StopFailure: [report('done')]
+  }
+})
+
+/** Codex says these through the terminal. Any other notice is the end of a turn. */
+const CODEX_ASKS = /^(approval requested|codex wants|question|plan mode|.{0,40}(needs|requires) (your )?(approval|input))/i
+
+/** What agents say about themselves: hooks in Claude Code, terminal notifications in Codex. */
+export class AgentSignals {
+  private watcher: FSWatcher | null = null
+  private last = new Map<string, string>()
+
+  constructor(private readonly dir: string) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+  }
+
+  covers = (id: AgentId): boolean => id === 'claude' || id === 'codex'
+
+  args(id: AgentId): string[] {
+    if (id === 'claude') return ['--settings', CLAUDE_SETTINGS]
+    if (id === 'codex') return ['-c', 'tui.notifications=true', '-c', 'tui.notification_method="osc9"', '-c', 'tui.notification_condition="always"']
+    return []
+  }
+
+  env = (terminalId: string): Env => ({ HIVE_SIGNAL_FILE: join(this.dir, terminalId) })
+
+  fromNotice = (id: AgentId, text: string): State | null => (id !== 'codex' ? null : CODEX_ASKS.test(text.trim()) ? 'needs-input' : 'done')
+
+  watch(terminalIds: string[], onSignal: (signal: Signal) => void): void {
+    const read = (terminalId: string) => {
+      let text: string
+      try {
+        text = readFileSync(join(this.dir, terminalId), 'utf8')
+      } catch {
+        return
+      }
+      const [state = '', session = ''] = text.split(' ')
+      // One write raises several events, and a file is empty for a moment while it is written.
+      if (!STATES.has(state)) return
+      if (this.last.get(terminalId) === text && state !== 'working') return
+      this.last.set(terminalId, text)
+      onSignal({ terminalId, state: state as State, sessionId: /^[\w-]{8,64}$/.test(session) ? session : null })
+    }
+    this.watcher = watch(this.dir, (_event, name) => name && read(name))
+    this.watcher.on('error', (error) => console.error('[hive] stopped watching agents', error))
+    terminalIds.forEach(read)
+  }
+
+  forget(terminalId: string): void {
+    this.last.delete(terminalId)
+    rmSync(join(this.dir, terminalId), { force: true })
+  }
+
+  dispose(): void {
+    this.watcher?.close()
+  }
+}
