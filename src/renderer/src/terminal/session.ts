@@ -19,8 +19,8 @@ function enqueue(id: string, task: () => Promise<void>) {
     if (lifecycle.get(id) === next) lifecycle.delete(id)
   })
 }
-export function mountTerminal(id: string, host: HTMLDivElement, onSize: (size: string) => void) {
-  const term = new Terminal({ allowTransparency: true, screenReaderMode: true })
+export function mountTerminal(id: string, host: HTMLDivElement) {
+  const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 } })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(host)
@@ -50,6 +50,7 @@ export function mountTerminal(id: string, host: HTMLDivElement, onSize: (size: s
       cursorBlink: t.cursorBlink && !reduced,
       theme: {
         background: '#00000000',
+        overviewRulerBorder: '#00000000',
         foreground: light ? '#24282d' : '#e7e9ec',
         cursor: light ? '#414953' : '#b8bec5',
         selectionBackground: light ? '#8baec99c' : '#7597be78',
@@ -106,7 +107,6 @@ export function mountTerminal(id: string, host: HTMLDivElement, onSize: (size: s
       run(hive.system.writeClipboard(term.getSelection()))
   })
   term.onResize(({ cols, rows }) => {
-    onSize(cols + ' × ' + rows)
     if (attached) run(hive.terminals.resize(id, cols, rows))
   })
   const observer = new ResizeObserver(resize)

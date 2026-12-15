@@ -1,62 +1,54 @@
-import type { Terminal } from '@xterm/xterm'
-import { ask } from '../components/Dialogs'
-import { report } from '../state/data'
+import type { IBuffer, Terminal } from '@xterm/xterm'
 
-/** Convert string offsets to terminal cells, including wide glyphs and wrapped lines. */
-export async function findText(term: Terminal) {
-  const values = await ask({
-    title: 'Find in terminal',
-    submit: 'Find next',
-    fields: [{ name: 'query', label: 'Find text', value: term.getSelection().split('\n')[0] ?? '' }]
-  })
-  if (!values?.query || !term.element?.isConnected) return
-  const needle = values.query
+export const openFind = new Map<string, () => void>()
+
+/** Convert a UTF-16 offset in a wrapped line to the cell used by xterm's selection API. */
+function cellAt(buffer: IBuffer, cols: number, first: number, last: number, offset: number) {
+  for (let row = first; row <= last; row++) {
+    const line = buffer.getLine(row)!
+    for (let col = 0; col < cols; col++) {
+      const cell = line.getCell(col)
+      if (!cell?.getWidth()) continue
+      if (offset <= 0) return row * cols + col
+      offset -= (cell.getChars() || ' ').length
+    }
+  }
+  return (last + 1) * cols
+}
+
+export function findMatch(term: Terminal, query: string, direction: 1 | -1, restart = false): boolean {
+  if (!query) return false
   const buffer = term.buffer.active
-  const selection = term.getSelectionPosition()
-  const start = selection ? selection.end.y * term.cols + selection.end.x : 0
-  let first: [number, number] | undefined
-  let next: [number, number] | undefined
-  let line = ''
-  let cells: number[] = []
-  function scan(endCell: number) {
-    let index = line.indexOf(needle)
-    while (index >= 0) {
-      const offset = cells[index]!
-      const match: [number, number] = [offset, (cells[index + needle.length] ?? endCell) - offset]
-      first ??= match
-      if (offset >= start) {
-        next = match
-        break
-      }
-      index = line.indexOf(needle, index + needle.length)
+  const selection = restart ? undefined : term.getSelectionPosition()
+  const pivot = direction === 1 ? selection?.end : selection?.start
+  let row = Math.min(buffer.length - 1, pivot?.y ?? (direction === 1 ? 0 : buffer.length - 1))
+
+  // Revisit the starting line once after wrapping to include matches on the other side of the selection.
+  for (let visited = 0; visited <= buffer.length && row >= 0;) {
+    let first = row,
+      last = row
+    while (first > 0 && buffer.getLine(first)?.isWrapped) first--
+    while (buffer.getLine(last + 1)?.isWrapped) last++
+    let text = '',
+      boundary: number | undefined
+    for (let y = first; y <= last; y++) {
+      const line = buffer.getLine(y)!
+      if (!visited && pivot?.y === y) boundary = text.length + line.translateToString(false, 0, pivot.x).length
+      text += line.translateToString(y === last)
     }
-    line = ''
-    cells = []
-  }
-  for (let row = 0; row < buffer.length && !next; row++) {
-    const entry = buffer.getLine(row)
-    if (!entry) continue
-    const wraps = buffer.getLine(row + 1)?.isWrapped
-    let endCell = row * term.cols
-    for (let col = 0; col < entry.length; col++) {
-      const cell = entry.getCell(col)
-      if (!cell || !cell.getWidth()) continue
-      let chars = cell.getChars()
-      if (!chars && !wraps && !entry.translateToString(true, col).length) break
-      chars ||= ' '
-      line += chars
-      for (let i = 0; i < chars.length; i++) cells.push(row * term.cols + col)
-      endCell = row * term.cols + col + cell.getWidth()
+    const end = boundary ?? text.length
+    const index = direction === 1 ? text.indexOf(query, boundary) : text.slice(0, end).lastIndexOf(query)
+    if (index >= 0) {
+      const start = cellAt(buffer, term.cols, first, last, index)
+      const length = cellAt(buffer, term.cols, first, last, index + query.length) - start
+      const y = Math.floor(start / term.cols)
+      if (y < buffer.viewportY || y >= buffer.viewportY + term.rows) term.scrollToLine(y)
+      term.select(start % term.cols, y, length)
+      return true
     }
-    if (!wraps) scan(endCell)
+    visited += last - first + 1
+    row = direction === 1 ? (last + 1) % buffer.length : (first - 1 + buffer.length) % buffer.length
   }
-  const match = next ?? first
-  if (!match) {
-    report('No matching text in this terminal.')
-    return
-  }
-  const row = Math.floor(match[0] / term.cols)
-  term.scrollToLine(row)
-  term.select(match[0] % term.cols, row, match[1])
-  term.focus()
+  term.clearSelection()
+  return false
 }

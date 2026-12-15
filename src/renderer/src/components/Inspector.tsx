@@ -31,7 +31,7 @@ export function Inspector({ view }: { view: UiState['rightSidebar']['view'] }) {
       <div className="inspect-message">
         <Icon name={current.icon} size={24} />
         <p>{current.text}</p>
-        <small>Available in Build 2</small>
+        <small>Coming soon</small>
       </div>
     </aside>
   )

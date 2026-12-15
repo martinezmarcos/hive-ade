@@ -1,3 +1,6 @@
+import { ScrollArea } from './ScrollArea'
+import { useEffect, useState } from 'react'
+import { AgentMark } from './AgentMark'
 import { hive } from '../api'
 import { action, hint } from '../state/actions'
 import { run, useData } from '../state/data'
@@ -14,7 +17,19 @@ import { useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
+function elapsed(ms: number) {
+  const minutes = Math.max(0, Math.floor(ms / 60000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return minutes + 'm'
+  if (minutes < 1440) return Math.floor(minutes / 60) + 'h'
+  return Math.floor(minutes / 1440) + 'd'
+}
 export function Projects({ active }: { active?: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000)
+    return () => clearInterval(timer)
+  }, [])
   const { projects, terminals } = useData()
   const treeIds = projects.flatMap((p) => p.worktrees.map((w) => w.id))
   const layout = useLayouts((s) => (active ? s.byId[active] : undefined))
@@ -25,13 +40,14 @@ export function Projects({ active }: { active?: string }) {
     <aside className="projects" aria-label="Projects">
       <header className="side-heading">
         <h2>Projects</h2>
+        <Tool title="Add project folder" icon="add" onClick={() => run(addProject())} />
         <Tool
           icon="collapse"
           title={hint('projects.toggleCollapse')}
           onClick={() => action('projects.toggleCollapse')}
         />
       </header>
-      <div className="project-list">
+      <ScrollArea className="project-list">
         {projects.map((p, index) => (
           <section key={p.id} className="project-group">
             <div
@@ -129,8 +145,16 @@ export function Projects({ active }: { active?: string }) {
                         onClick={() => run(showSession(w.id, t.id))}
                       >
                         <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />
-                        <Icon name={t.agent ? 'agent' : 'shell'} size={13} />
+                        <AgentMark agent={t.agent?.id} size={14} />
                         <span>{t.title}</span>
+                        {t.agent && (
+                          <time
+                            dateTime={new Date(t.agent.since).toISOString()}
+                            title={new Date(t.agent.since).toLocaleString()}
+                          >
+                            {elapsed(now - t.agent.since)}
+                          </time>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -138,7 +162,7 @@ export function Projects({ active }: { active?: string }) {
               })}
           </section>
         ))}
-      </div>
+      </ScrollArea>
       <button className="add-project" title="Add project folder" onClick={() => run(addProject())}>
         <Icon name="add" />
         Add project
