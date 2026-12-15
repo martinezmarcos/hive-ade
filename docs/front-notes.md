@@ -33,3 +33,7 @@ The main area shows one view at a time (`state/view.ts`). Tabs and the right pan
 The inbox lists open work assigned to the user in GitHub, Linear, Jira Cloud, GitLab and Azure DevOps. Main keeps the tokens, sealed with the system keyring, in `inbox.json`; the renderer never receives them. Without a keyring a token lasts until Hive closes, and the screen says so. GitHub goes through the `gh` CLI.
 
 Titles, descriptions and comments are written by other people. `Prose` builds elements from a few marks and never sets HTML or loads images, and the prompt of "Start work" marks the description as not coming from the user.
+
+## Automations
+
+Main decides when to run (`src/main/services/automations.ts`) and opens the agent's terminal, so a run needs no screen. The renderer gives that terminal a tab with `adoptTerminal` when its worktree is already loaded. `started` means the agent is open: Hive does not know yet when it has finished (build 3).

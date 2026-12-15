@@ -5,6 +5,7 @@ import { Projects } from './components/Projects'
 import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
+import { Automations } from './components/Automations'
 import { Inbox } from './components/Inbox'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
@@ -18,6 +19,7 @@ import { connect, data, flushUi, run, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts, useLayouts } from './state/layout'
 import { selected } from './state/projects'
+import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { useView } from './state/view'
 import { useAppearance } from './state/appearance'
@@ -51,6 +53,7 @@ export function App() {
   const view = useView((s) => s.view)
   useEffect(connect, [])
   useEffect(connectInbox, [])
+  useEffect(connectAutomations, [])
   useEffect(watchDocs, [])
   useEffect(() => {
     window.addEventListener('beforeunload', guardUnsaved)
@@ -161,7 +164,7 @@ export function App() {
         </Slide>
         {ui.leftSidebar.open && side(true)}
         <div className="card">
-          {view === 'inbox' ? <Inbox /> : <Workspace w={w} light={light} />}
+          {view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : <Workspace w={w} light={light} />}
           {inspecting && side(false)}
           <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />
