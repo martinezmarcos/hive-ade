@@ -48,7 +48,6 @@ body,
   -webkit-font-smoothing: antialiased;
   /* A breath of the accent in the glass. The alpha is set apart, so the tint never makes it more opaque. */
   --shell: color-mix(in srgb, var(--accent) 9%, hsl(var(--hue) var(--sat) var(--shell-l)));
-  --art-ink: color-mix(in oklab, var(--accent) 62%, #1546d8);
   background: rgb(from var(--shell) r g b / var(--surface-alpha));
   user-select: none;
 }
@@ -60,7 +59,6 @@ body,
   --shell-l: 92%;
   --card-l: 99%;
   --modal-l: 98%;
-  --art-ink: color-mix(in oklab, var(--accent) 30%, #0c44a8);
   --green: #30683e;
   --red: #9b423a;
   --amber: #875817;
@@ -1140,53 +1138,6 @@ dialog.palette {
   border-radius: 12px;
 }
 
-/* Halftone sculptures. Each has a print of its lights for dark glass and one of its shadows for light. */
-.stage {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  container-type: inline-size;
-}
-.stage > :not(.art) {
-  position: relative;
-}
-.art {
-  position: absolute;
-  inset: 5% 3% -4% auto;
-  width: 46%;
-  background: var(--art-ink);
-  mask: var(--print) right bottom / contain no-repeat;
-  opacity: 0.16;
-  pointer-events: none;
-  animation: appear 0.7s var(--ease);
-}
-.art.horse {
-  --print: url('./assets/horse-dark.webp');
-}
-.art.helmet {
-  --print: url('./assets/helmet-dark.webp');
-}
-.light .art.horse {
-  --print: url('./assets/horse-light.webp');
-}
-.light .art.helmet {
-  --print: url('./assets/helmet-light.webp');
-}
-/* With room for both, the content moves aside and the print gets its full ink. */
-@container (min-width: 900px) {
-  .art {
-    opacity: 0.9;
-    width: 42%;
-  }
-  .stage .view-column {
-    width: min(640px, 54%);
-    margin-left: 3%;
-  }
-}
-
 /* Home */
 .home {
   flex: 1;
@@ -2124,12 +2075,7 @@ mark {
   font-size: 0.92em;
 }
 .inbox-none {
-  padding: 22px 28px;
-}
-/* Nothing to read over it here, so the print takes the pane. */
-.stage:has(> .inbox-none) .art {
-  opacity: 0.9;
-  width: 76%;
+  margin: auto;
 }
 .inbox-detail {
   flex: 1;
