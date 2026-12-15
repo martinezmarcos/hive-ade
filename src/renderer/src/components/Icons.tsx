@@ -7,7 +7,6 @@ const paths = {
   add: 'M12 5v14 M5 12h14',
   branch: 'M7 8v9 M8 15c7 0 9-2 9-7 M7 4a2 2 0 1 0 .1 0 M7 17a2 2 0 1 0 .1 0 M17 4a2 2 0 1 0 .1 0',
   shell: 'M4 5h16v14H4z M7 9l3 3-3 3 M12 15h4',
-  agent: 'M8 7h8l3 5-3 5H8l-3-5z M10 12h4',
   down: 'm7 10 5 5 5-5',
   more: 'M5 12h.1 M12 12h.1 M19 12h.1',
   close: 'm6 6 12 12 M18 6 6 18',

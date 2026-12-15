@@ -1,3 +1,4 @@
+import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Tool, type SymbolName } from './Icons'
@@ -45,7 +46,7 @@ export function Menu({
               }
             }}
           >
-            {children}
+            <ScrollArea>{children}</ScrollArea>
           </div>,
           document.querySelector('.app')!
         )}

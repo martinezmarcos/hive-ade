@@ -1,7 +1,7 @@
 import { bindingsFor, formatChord, KEYBINDINGS, type ActionId } from '@shared/contract'
 import { hive } from '../api'
 import { ask } from '../components/Dialogs'
-import { findText } from '../terminal/find'
+import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
 import { data, run, updateUi } from './data'
 import {
@@ -16,7 +16,7 @@ import {
   useLayouts
 } from './layout'
 import { createTree, navigate, removeTree, select, selected, worktrees } from './projects'
-import { equalize, leaves } from './tree'
+import { equalize, leaves, nextTerminalTab } from './tree'
 
 export function hint(action: ActionId, digit?: number) {
   const { settings, system } = data(),
@@ -28,11 +28,11 @@ export function hint(action: ActionId, digit?: number) {
     )
   ].join(' · ')
 }
-export async function confirmClose(paneOnly: boolean) {
+export async function confirmClose(paneOnly: boolean, tabId?: string) {
   const id = selected()?.id
   if (!id) return
   const layout = layoutFor(id),
-    tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
+    tab = layout?.tabs.find((t) => t.id === (tabId ?? layout.activeTabId))
   if (!tab) return
   const panes = leaves(tab.root).filter((p) => !paneOnly || p.id === tab.activePaneId)
   const running = panes.some(
@@ -172,18 +172,22 @@ export function action(key: ActionId, digit: number | null = null): boolean {
         })
       )
       break
+    case 'tab.nextTerminal':
+    case 'tab.previousTerminal': {
+      const next = nextTerminalTab(layout.tabs, index, key === 'tab.nextTerminal' ? 1 : -1)
+      if (next) activate(id, next.id)
+      break
+    }
     case 'tab.select':
     case 'tab.recent':
     case 'tab.next':
-    case 'tab.previous':
-    case 'tab.nextTerminal':
-    case 'tab.previousTerminal': {
+    case 'tab.previous': {
       const next =
         key === 'tab.select'
           ? layout.tabs[(digit ?? 0) - 1]?.id
           : key === 'tab.recent'
             ? previousRecent(id)
-            : cycle(layout.tabs, index, key === 'tab.next' || key === 'tab.nextTerminal' ? 1 : -1)?.id
+            : cycle(layout.tabs, index, key === 'tab.next' ? 1 : -1)?.id
       if (next) activate(id, next)
       break
     }
@@ -214,7 +218,7 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       term?.selectAll()
       break
     case 'terminal.search':
-      if (term) run(findText(term))
+      if (content?.kind === 'terminal') openFind.get(content.terminalId)?.()
       break
     case 'terminal.clear':
       term?.clear()

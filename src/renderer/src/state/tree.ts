@@ -77,3 +77,11 @@ export function equalize(root: PaneNode): PaneNode {
 export function arrangeTabs(tabs: Tab[]) {
   return [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)]
 }
+
+export function nextTerminalTab(tabs: Tab[], index: number, step: 1 | -1) {
+  for (let distance = 1; distance <= tabs.length; distance++) {
+    const tab = tabs[(index + distance * step + tabs.length) % tabs.length]!
+    const pane = leaves(tab.root).find((p) => p.id === tab.activePaneId)
+    if (pane?.content.kind === 'terminal') return tab
+  }
+}

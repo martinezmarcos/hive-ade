@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { matchKey } from '@shared/contract'
 import { hive } from './api'
 import { Projects } from './components/Projects'
+import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
 import { Divider } from './components/Divider'
@@ -14,7 +15,7 @@ import { selected } from './state/projects'
 import { useAppearance } from './state/appearance'
 
 export function App() {
-  const { ready, error, settings, system, projects, ui, terminals } = useData()
+  const { ready, error, settings, system, ui, terminals } = useData()
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
   useEffect(connect, [])
   useEffect(() => {
@@ -37,8 +38,7 @@ export function App() {
     window.addEventListener('keydown', press, true)
     return () => window.removeEventListener('keydown', press, true)
   }, [])
-  const w = selected(),
-    p = projects.find((v) => v.id === w?.projectId)
+  const w = selected()
   useEffect(() => {
     if (ui && ui.activeWorktreeId !== (w?.id ?? null)) updateUi({ activeWorktreeId: w?.id ?? null })
   }, [ui, w?.id])
@@ -69,20 +69,26 @@ export function App() {
   }
   const sessions = terminals.filter((t) => t.worktreeId === w?.id)
   return (
-    <div className={'app ' + (light ? 'light' : 'dark')} style={{ ...style, zoom: ui.zoom }}>
+    <div
+      className={'app ' + (light ? 'light' : 'dark')}
+      data-reduced={settings.appearance.reduceEffects}
+      style={{ ...style, zoom: ui.zoom }}
+    >
       <header className={'titlebar ' + system.platform}>
-        <div className="brand">
-          <Icon name="hive" size={23} />
-          Hive
+        <div className="title-rail" style={{ width: ui.leftSidebar.open ? ui.leftSidebar.width : undefined }}>
+          <div className="brand">
+            <Icon name="hive" size={23} />
+            Hive
+          </div>
+          <span className="rail" />
+          <Tool
+            icon="left"
+            title={hint('sidebar.left')}
+            aria-pressed={ui.leftSidebar.open}
+            onClick={() => action('sidebar.left')}
+          />
         </div>
-        <span className="rail" />
-        <Tool
-          icon="left"
-          title={hint('sidebar.left')}
-          aria-pressed={ui.leftSidebar.open}
-          onClick={() => action('sidebar.left')}
-        />
-        <span className="window-name">Workspace</span>
+        {w && <Tabs worktree={w.id} />}
         <span className="spacer" />
         <Tool
           icon="right"
@@ -119,7 +125,7 @@ export function App() {
           </>
         )}
         <div className="card">
-          <Workspace project={p} w={w} light={light} />
+          <Workspace w={w} light={light} />
           {ui.rightSidebar.open && (
             <>
               {side(false)}

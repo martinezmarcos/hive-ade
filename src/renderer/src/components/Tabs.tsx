@@ -1,0 +1,149 @@
+import { ScrollArea } from './ScrollArea'
+import { useEffect, useRef } from 'react'
+import { action, confirmClose, hint } from '../state/actions'
+import { run, useData } from '../state/data'
+import { activate, addTerminal, canReopen, editTab, setLayout, useLayouts } from '../state/layout'
+import { leaves, reorder } from '../state/tree'
+import { AgentMark } from './AgentMark'
+import { Icon, Tool } from './Icons'
+import { Menu } from './Menu'
+import { Command, PaneCommands } from './Pane'
+
+export function Tabs({ worktree }: { worktree: string }) {
+  const { terminals, agents, settings } = useData()
+  const layout = useLayouts((s) => s.byId[worktree])
+  const list = useRef<HTMLDivElement>(null)
+  const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [worktree, tab?.id])
+  if (!layout) return null
+  return (
+    <div className="tabs">
+      <ScrollArea horizontal className="tab-scroll" role="tablist" label="Worktree tabs" containerRef={list}>
+        {layout.tabs.map((item, index) => {
+          const content = leaves(item.root).find((p) => p.id === item.activePaneId)?.content
+          const term =
+            content?.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
+          const title =
+            item.customTitle ?? term?.title ?? (content && content.kind !== 'terminal' ? content.path : 'Pane')
+          const chosen = item.id === tab?.id
+          const state = term?.exitCode != null ? 'exited' : term?.agent?.state
+          const tooltip = [
+            title,
+            state?.replace('needs-input', 'needs input'),
+            item.pinned ? 'Pinned' : '',
+            index < 9 ? hint('tab.select', index + 1) : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          const close = () => run(confirmClose(false, item.id))
+          return (
+            <div
+              key={item.id}
+              className={'tab-item ' + (chosen ? 'chosen' : '')}
+              draggable
+              onDragStart={(e) => e.dataTransfer.setData('application/hive-tab', item.id)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                setLayout(worktree, {
+                  ...layout,
+                  tabs: reorder(layout.tabs, e.dataTransfer.getData('application/hive-tab'), item.id)
+                })
+              }}
+              onMouseDown={(e) => {
+                if (e.button === 1) e.preventDefault()
+              }}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  close()
+                }
+              }}
+            >
+              <button
+                role="tab"
+                aria-selected={chosen}
+                aria-description={state?.replace('needs-input', 'needs input')}
+                className="tab"
+                title={tooltip}
+                onClick={() => activate(worktree, item.id)}
+                onDoubleClick={() => {
+                  activate(worktree, item.id)
+                  action('tab.rename')
+                }}
+              >
+                {state && <i className={'dot ' + state} aria-label={state} />}
+                <AgentMark agent={term?.agent?.id} />
+                <span>{title}</span>
+                {item.pinned && <Icon name="pin" size={11} />}
+              </button>
+              <Tool
+                className="tab-close"
+                icon="close"
+                title={'Close ' + title + ' · ' + hint('tab.close')}
+                onClick={close}
+              />
+            </div>
+          )
+        })}
+      </ScrollArea>
+      <div className="new-session">
+        <Tool icon="add" title={hint('tab.newTerminal')} onClick={() => action('tab.newTerminal')} />
+        <Menu title="Choose session type" icon="down">
+          {agents.map((a) => (
+            <button
+              key={a.id}
+              disabled={!settings.agents[a.id].enabled || !a.binaryPath}
+              title={
+                a.binaryPath && a.id === settings.agents.default
+                  ? hint('tab.newAgent')
+                  : (a.binaryPath ?? a.installHint)
+              }
+              onClick={() => run(addTerminal(worktree, a.id))}
+            >
+              <AgentMark agent={a.id} />
+              {a.name}
+              {!a.binaryPath ? ' (unavailable)' : ''}
+            </button>
+          ))}
+        </Menu>
+      </div>
+      <Menu title="Tab actions">
+        {tab && (
+          <>
+            <Command id="tab.rename" label="Rename tab" />
+            <button onClick={() => editTab(worktree, tab.id, (t) => ({ ...t, pinned: !t.pinned }))}>
+              {tab.pinned ? 'Unpin' : 'Pin'} tab
+            </button>
+            {[-1, 1].map((step) => {
+              const neighbor = layout.tabs[layout.tabs.indexOf(tab) + step]
+              return (
+                <button
+                  key={step}
+                  disabled={!neighbor || neighbor.pinned !== tab.pinned}
+                  onClick={() =>
+                    setLayout(worktree, { ...layout, tabs: reorder(layout.tabs, tab.id, neighbor!.id) })
+                  }
+                >
+                  Move {step < 0 ? 'left' : 'right'}
+                </button>
+              )
+            })}
+            <Command id="tab.close" label="Close tab" />
+          </>
+        )}
+        <button disabled={!canReopen(worktree)} title={hint('tab.reopen')} onClick={() => action('tab.reopen')}>
+          Reopen closed tab
+        </button>
+        {tab?.root.type === 'leaf' && tab.root.content.kind === 'terminal' && (
+          <>
+            <hr />
+            <PaneCommands />
+          </>
+        )}
+      </Menu>
+    </div>
+  )
+}

@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
 import { useData } from '../state/data'
 import { activate, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
 import { mountTerminal, screens } from '../terminal/session'
-import { Icon, Tool } from './Icons'
+import { AgentMark } from './AgentMark'
+import { FindBar } from './FindBar'
+import { Tool } from './Icons'
 import { Menu } from './Menu'
 import { Divider } from './Divider'
 
@@ -16,28 +18,35 @@ export function Command({ id, label }: { id: ActionId; label: string }) {
     </button>
   )
 }
-function Screen({
-  id,
-  focused,
-  light,
-  onSize
-}: {
-  id: string
-  focused: boolean
-  light: boolean
-  onSize: (v: string) => void
-}) {
+export function PaneCommands() {
+  return (
+    <>
+      <Command id="terminal.splitRight" label="Split right" />
+      <Command id="terminal.splitDown" label="Split down" />
+      <Command id="terminal.equalizePanes" label="Equalize panes" />
+      <hr />
+      <Command id="terminal.copy" label="Copy selection" />
+      <Command id="terminal.paste" label="Paste" />
+      <Command id="terminal.search" label="Find in terminal" />
+      <Command id="terminal.selectAll" label="Select all" />
+      <Command id="terminal.clear" label="Clear scrollback" />
+      <hr />
+      <Command id="terminal.closePane" label="Close pane" />
+    </>
+  )
+}
+function Screen({ id, focused, light }: { id: string; focused: boolean; light: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const session = useRef<ReturnType<typeof mountTerminal> | null>(null)
   const settings = useData((s) => s.settings)
   useEffect(() => {
-    const mounted = mountTerminal(id, host.current!, onSize)
+    const mounted = mountTerminal(id, host.current!)
     session.current = mounted
     return () => {
       mounted.dispose()
       session.current = null
     }
-  }, [id, onSize])
+  }, [id])
   useEffect(() => {
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
     const configure = () => session.current?.configure(settings, light)
@@ -53,7 +62,7 @@ function Screen({
 type Props = { worktree: string; tab: Tab; light: boolean }
 function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   const { terminals, agents, settings } = useData()
-  const [size, setSize] = useState('')
+  const anchor = '--pane-' + useId().replace(/[^a-z0-9-]/gi, '')
   const content = node.content
   const term = content.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
   const focused = tab.activePaneId === node.id
@@ -67,51 +76,39 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     <section
       className={'pane ' + (focused ? 'focused' : '')}
       aria-label={term.title}
+      style={{ anchorName: anchor }}
       onPointerDownCapture={focus}
       onFocusCapture={focus}
       onMouseEnter={() => {
         if (settings.terminal.focusFollowsMouse) focus()
       }}
     >
-      <div className="pane-heading">
-        <Icon name={term.agent ? 'agent' : 'shell'} />
-        <strong title={name}>{name}</strong>
-        <span className="spacer" />
-        <Tool
-          icon="expand"
-          title={hint('terminal.expandPane')}
-          onClick={() => {
-            focus()
-            action('terminal.expandPane')
-          }}
-        />
-        <Menu title={'Pane actions for ' + term.title}>
-          <Command id="terminal.splitRight" label="Split right" />
-          <Command id="terminal.splitDown" label="Split down" />
-          <Command id="terminal.equalizePanes" label="Equalize panes" />
-          <hr />
-          <Command id="terminal.copy" label="Copy selection" />
-          <Command id="terminal.paste" label="Paste" />
-          <Command id="terminal.search" label="Find in terminal" />
-          <Command id="terminal.selectAll" label="Select all" />
-          <Command id="terminal.clear" label="Clear scrollback" />
-          <hr />
-          <Command id="terminal.closePane" label="Close pane" />
-        </Menu>
-      </div>
-      <Screen id={term.id} focused={focused} light={light} onSize={setSize} />
-      <div className="pane-foot">
-        <i className={'dot ' + state} />
-        <span>
-          {term.exitCode !== null
-            ? 'Exited · ' + term.exitCode
-            : term.agent
-              ? state.replace('needs-input', 'Needs input').replace(/^./, (c) => c.toUpperCase())
-              : 'Shell'}
-        </span>
-        <span className="spacer" />
-        <span>{size || term.cols + ' × ' + term.rows}</span>
-      </div>
+      {tab.root.type === 'split' && (
+        <div className="pane-heading">
+          <AgentMark agent={term.agent?.id} />
+          {term.agent && <i className={'dot ' + state} title={state} />}
+          <strong title={name}>{name}</strong>
+          <span className="spacer" />
+          <Tool
+            icon="expand"
+            title={hint('terminal.expandPane')}
+            onClick={() => {
+              focus()
+              action('terminal.expandPane')
+            }}
+          />
+          <Menu title={'Pane actions for ' + term.title}>
+            <PaneCommands />
+          </Menu>
+        </div>
+      )}
+      {term.exitCode !== null && (
+        <div className="exit-message" role="status">
+          Exited · {term.exitCode}
+        </div>
+      )}
+      <Screen id={term.id} focused={focused} light={light} />
+      <FindBar id={term.id} anchor={anchor} />
     </section>
   )
 }
