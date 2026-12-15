@@ -4,6 +4,10 @@ import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
 app.setName('Hive')
+// Chromium only looks for the keyring on desktops it knows. Others, such as Hyprland, have one too.
+if (process.platform === 'linux' && !/gnome|kde|xfce|unity|cinnamon|pantheon|deepin|ukui/i.test(process.env['XDG_CURRENT_DESKTOP'] ?? '')) {
+  app.commandLine.appendSwitch('password-store', 'gnome-libsecret')
+}
 // The default menu would take Ctrl+W, Ctrl+R and the zoom keys before the renderer sees them.
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 

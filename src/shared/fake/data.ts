@@ -1,4 +1,7 @@
-import type { Account, AccountUsage, AgentInfo, GitBranch, GitCommit, GitStatus, Project, Worktree } from '../contract'
+import { INBOX_PROVIDERS } from '../contract'
+import type {
+  Account, AccountUsage, AgentInfo, GitBranch, GitCommit, GitStatus, InboxItem, InboxState, Project, Worktree
+} from '../contract'
 
 export const MINUTE = 60_000
 export const HOUR = 60 * MINUTE
@@ -111,4 +114,26 @@ export const fakeLog = (now: number): GitCommit[] => {
     authoredAt: now - (i + 1) * 5 * HOUR,
     refs: i === 0 ? ['main'] : i === 2 ? ['origin/main'] : []
   }))
+}
+
+export function fakeInbox(now: number): InboxState {
+  const hour = 3_600_000
+  const item = (provider: InboxItem['provider'], key: string, title: string, place: string, age: number, rest: Partial<InboxItem> = {}): InboxItem => ({
+    id: `${provider}:${key}`, provider, kind: 'issue', key, title, url: 'https://example.com', state: 'Open', place, author: 'Maya', labels: [],
+    draft: false, reason: 'assigned', updatedAt: now - age * hour, unread: age < 5, ...rest
+  })
+  return {
+    connections: INBOX_PROVIDERS.map((provider) => ({
+      provider, connected: provider !== 'azure' && provider !== 'gitlab', account: provider === 'github' ? 'dev' : 'Dev', site: null, remembered: true, error: null
+    })),
+    items: [
+      item('github', '#128', 'Round tax once per order', 'acme/shop', 0.2, { kind: 'pull', reason: 'review', labels: ['checkout'] }),
+      item('linear', 'ENG-42', 'Checkout total is off by one cent', 'Payments', 1, { state: 'In Progress', labels: ['bug'] }),
+      item('jira', 'OPS-7', 'Rotate the staging certificates', 'Operations', 4, { state: 'To Do' }),
+      item('github', '#121', 'Empty cart shows a spinner forever', 'acme/shop', 26, { labels: ['bug', 'good first issue'] }),
+      item('linear', 'ENG-39', 'Write the migration guide', 'Docs', 80, { state: 'Todo' })
+    ],
+    refreshing: false,
+    refreshedAt: now
+  }
 }

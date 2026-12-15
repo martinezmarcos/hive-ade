@@ -16,6 +16,8 @@ import {
   toggleProject
 } from '../state/projects'
 import { useLayouts } from '../state/layout'
+import { useInbox } from '../state/inbox'
+import { showView, useView } from '../state/view'
 import { leaves, reorder } from '../state/tree'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
@@ -33,6 +35,8 @@ export function Projects({ active }: { active?: string }) {
     return () => clearInterval(timer)
   }, [])
   const { projects, terminals } = useData()
+  const view = useView((s) => s.view)
+  const unread = useInbox((s) => s.items.filter((i) => i.unread).length)
   const treeIds = projects.flatMap((p) => p.worktrees.map((w) => w.id))
   const layout = useLayouts((s) => (active ? s.byId[active] : undefined))
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
@@ -40,6 +44,13 @@ export function Projects({ active }: { active?: string }) {
   const activeTerminal = content?.kind === 'terminal' ? content.terminalId : null
   return (
     <aside className="projects" aria-label="Projects">
+      <nav className="side-nav" aria-label="Views">
+        <button aria-current={view === 'inbox'} title={hint('inbox.open')} onClick={() => showView('inbox')}>
+          <Icon name="inbox" />
+          <span>Inbox</span>
+          {!!unread && <small>{unread > 99 ? '99+' : unread}</small>}
+        </button>
+      </nav>
       <header className="side-heading">
         <h2>Projects</h2>
         <Tool title="Add project folder" icon="add" onClick={() => run(addProject())} />
@@ -109,7 +120,7 @@ export function Projects({ active }: { active?: string }) {
                 const sessions = terminals
                   .filter((t) => t.worktreeId === w.id)
                 return (
-                  <div key={w.id} className={'tree-group ' + (active === w.id ? 'current' : '')}>
+                  <div key={w.id} className={'tree-group ' + (active === w.id && view === 'work' ? 'current' : '')}>
                     <div className="tree-row">
                       <button
                         className="tree-select"
