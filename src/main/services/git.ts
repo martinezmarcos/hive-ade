@@ -8,15 +8,27 @@ export class GitError extends HiveError {
   }
 }
 
+export type GitOptions = {
+  timeout?: number
+  /** Sent to stdin. */
+  input?: string
+  /** For the few commands that refuse literal paths. */
+  magic?: boolean
+  /** Keeps the user's locale, because the command runs their hooks. */
+  hooks?: boolean
+}
+
 /** Runs git without a shell, a pager, prompts, or optional locks that would disturb an agent's own git. */
-export function git(env: Env, cwd: string, args: string[], timeout = 30_000): Promise<string> {
+export function git(env: Env, cwd: string, args: string[], options: GitOptions = {}): Promise<string> {
+  const { timeout = 30_000, input } = options
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'git',
       args,
       {
         cwd, timeout, maxBuffer: 64 * 1024 * 1024,
-        env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C' }
+        // File names are data here, so `*` and `:(top)` in one must not act as a pattern.
+        env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: options.magic ? '0' : '1', GIT_PAGER: 'cat', ...(options.hooks ? {} : { LC_ALL: 'C' }) }
       },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)
@@ -26,6 +38,9 @@ export function git(env: Env, cwd: string, args: string[], timeout = 30_000): Pr
         reject(new GitError(error.killed ? 'Git took too long.' : stderr || error.message))
       }
     )
+    // Git may leave without reading its input, which is not an error of ours.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(input)
   })
 }
 
@@ -66,10 +81,12 @@ export function sumNumstat(output: string): { additions: number; deletions: numb
 }
 
 export async function readChanges(env: Env, cwd: string) {
-  const [status, diff] = await Promise.all([
+  const [head, status, diff] = await Promise.all([
+    git(env, cwd, ['rev-parse', 'HEAD']).catch(() => ''),
     git(env, cwd, ['status', '--porcelain', '-z', '--untracked-files=all']),
     // Fails in a repository without commits, where there is nothing to compare with.
     git(env, cwd, ['diff', '--numstat', '--no-ext-diff', 'HEAD']).catch(() => '')
   ])
-  return { files: countStatus(status), ...sumNumstat(diff) }
+  // Changes when anything the Git panel shows does: files, their size in lines, or the commit.
+  return { files: countStatus(status), ...sumNumstat(diff), signature: `${head}\n${status}\n${diff}` }
 }

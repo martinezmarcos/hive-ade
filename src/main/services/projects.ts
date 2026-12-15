@@ -26,6 +26,7 @@ export class Projects {
   private readonly live = new Map<string, { isGitRepo: boolean; worktrees: Worktree[] }>()
   private refreshing: Promise<void> | null = null
   private last = ''
+  private readonly signatures = new Map<string, string>()
 
   constructor(private readonly deps: Deps) {}
 
@@ -63,6 +64,12 @@ export class Projects {
     this.publish()
   }
 
+  /** Path and kind of a worktree, for the file and Git services. */
+  locate(id: string): { path: string; isGitRepo: boolean } {
+    const { path, projectId } = this.worktree(id)
+    return { path, isGitRepo: this.live.get(projectId)?.isGitRepo ?? false }
+  }
+
   /** Refreshes the counts of one worktree. Cheap enough to run on a timer. */
   async refreshWorktree(id: string): Promise<void> {
     const found = [...this.live.values()].find((p) => p.worktrees.some((w) => w.id === id))
@@ -73,7 +80,13 @@ export class Projects {
       readChanges(env, target.path).catch(() => null),
       git(env, target.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then((v) => v.trim() || null, () => null)
     ])
-    if (changes) Object.assign(target, { changes, branch })
+    if (changes) {
+      const { signature, ...counts } = changes
+      Object.assign(target, { changes: counts, branch })
+      const seen = this.signatures.get(id)
+      this.signatures.set(id, signature)
+      if (seen !== undefined && seen !== signature) this.deps.emit('git.changed', { worktreeId: id })
+    }
     this.publish()
   }
 
@@ -104,7 +117,10 @@ export class Projects {
       ? await Promise.all(
           entries.map(async (entry, index) => {
             const described = this.describe(record, entry, index === 0)
-            const changes = await readChanges(env, entry.path).catch(() => previous.get(described.id)?.changes ?? null)
+            const changes = await readChanges(env, entry.path).then(
+              ({ signature: _signature, ...counts }) => counts,
+              () => previous.get(described.id)?.changes ?? null
+            )
             return { ...described, changes }
           })
         )
@@ -217,7 +233,7 @@ export class Projects {
       const args = exists ? [path, branch] : ['-b', branch, path, ...(baseRef ? [baseRef] : [])]
       try {
         // Checking out a large repository can take a while.
-        await git(env, cwd, ['worktree', 'add', ...args], 10 * 60_000)
+        await git(env, cwd, ['worktree', 'add', ...args], { timeout: 10 * 60_000, hooks: true })
       } catch (error) {
         if (error instanceof GitError && /already (checked out|used by)/.test(error.stderr)) {
           throw new HiveError('conflict', `${branch} is already checked out in another worktree.`)
@@ -244,7 +260,7 @@ export class Projects {
       }
       await this.deps.closeTerminals([id])
       const record = this.record(target.projectId)
-      await git(env, record.path, ['worktree', 'remove', ...(force ? ['--force'] : []), target.path], 5 * 60_000)
+      await git(env, record.path, ['worktree', 'remove', ...(force ? ['--force'] : []), target.path], { timeout: 5 * 60_000 })
       this.edit((s) => {
         const { [id]: _layout, ...layouts } = s.layouts
         const { [id]: _name, ...worktreeNames } = s.worktreeNames

@@ -424,7 +424,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           }
           const matches = [...files].flatMap(([path, body]) =>
             body.split('\n').flatMap((preview, i) =>
-              [...preview.matchAll(pattern)].filter((m) => m[0]).map((m) => ({ path, line: i + 1, column: m.index + 1, length: m[0].length, preview }))
+              [...preview.matchAll(pattern)].filter((m) => m[0]).map((m) => ({ path, line: i + 1, column: m.index + 1, length: m[0].length, preview, previewStart: 0 }))
             )
           )
           return { matches: matches.slice(0, limit), truncated: matches.length > limit }

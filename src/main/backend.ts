@@ -4,21 +4,23 @@ import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type Hi
 import { METHODS } from '@shared/contract/ipc'
 import { Agents } from './services/agents'
 import { createEvents } from './services/events'
+import { Files } from './services/files'
 import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
-import { Projects } from './services/projects'
+import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
+import { SourceControl } from './services/source-control'
 import { checkUi, parseState } from './services/state'
 import { Terminals } from './services/terminals'
 
-const ACTIVE_REFRESH_MS = 5_000
+const ACTIVE_REFRESH_MS = 3_000
 
 /** A namespace that later builds fill in (see docs/PLAN.md). Lists are empty and actions say so. */
-function pending<N extends 'accounts' | 'usage' | 'files' | 'git'>(namespace: N): HiveApi[N] {
+function pending<N extends 'accounts' | 'usage'>(namespace: N): HiveApi[N] {
   const methods = Object.keys(METHODS[namespace]).map((method) => [
     method,
     async () => {
-      if ((namespace === 'accounts' || namespace === 'usage') && method === 'list') return []
+      if (method === 'list') return []
       throw new HiveError('internal', 'This is not available yet.')
     }
   ])
@@ -46,6 +48,26 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const agents = new Agents({ env, settings: current, emit })
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   const terminals: Terminals = new Terminals({ store, env, settings: current, emit, agents, host, worktree: (id) => projects.worktree(id) })
+
+  const locate = (id: string) => projects.locate(id)
+  const trash = (path: string) => shell.trashItem(path)
+  // A burst of writes by an agent asks for one refresh, not one per file.
+  let touched: NodeJS.Timeout | null = null
+  const files = new Files({
+    env, emit, locate, trash,
+    touched: (id) => {
+      if (touched) clearTimeout(touched)
+      touched = setTimeout(() => void projects.refreshWorktree(id), 250)
+    }
+  })
+  const sourceControl = new SourceControl({
+    env, settings: current, emit, agents, locate, trash,
+    worktreeIdAt: (path) => {
+      const id = worktreeId(path)
+      return projects.list().some((p) => p.worktrees.some((w) => w.id === id)) ? id : null
+    },
+    refresh: (id) => projects.refreshWorktree(id)
+  })
 
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
@@ -109,8 +131,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     agents: agents.api,
     accounts: pending('accounts'),
     usage: pending('usage'),
-    files: pending('files'),
-    git: pending('git'),
+    files: files.api,
+    git: sourceControl.api,
     settings: {
       get: async () => current(),
       update: async (patch) => saveSettings(applySettingsPatch(current(), patch)),
@@ -126,6 +148,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     refresh: () => void projects.refresh(),
     dispose: () => {
       clearInterval(timer)
+      files.dispose()
       host.disconnect()
       store.flush()
       settings.flush()

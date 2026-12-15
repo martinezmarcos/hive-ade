@@ -97,7 +97,7 @@ export type TerminalInfo = {
   cwd: string
   cols: number
   rows: number
-  /** Null while it runs. */
+  /** Null while it runs, -1 when the terminal service itself went away. A shell that exits is closed. */
   exitCode: number | null
   /** Null for a plain shell. */
   agent: { id: AgentId; state: AgentState; accountId: string | null; since: number } | null
@@ -157,7 +157,17 @@ export type FileContent =
   | { kind: 'binary'; size: number }
   | { kind: 'too-large'; size: number }
 
-export type SearchMatch = { path: string; line: number; column: number; length: number; preview: string }
+export type SearchMatch = {
+  path: string
+  line: number
+  /** From 1. */
+  column: number
+  length: number
+  /** Part of the line around the match. */
+  preview: string
+  /** Where `preview` starts in the line, from 0. */
+  previewStart: number
+}
 
 // Git
 
