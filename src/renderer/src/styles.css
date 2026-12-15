@@ -1163,17 +1163,11 @@ dialog.palette {
   pointer-events: none;
   animation: appear 0.7s var(--ease);
 }
-.art.head {
-  --print: url('./assets/head-dark.webp');
-}
 .art.horse {
   --print: url('./assets/horse-dark.webp');
 }
 .art.helmet {
   --print: url('./assets/helmet-dark.webp');
-}
-.light .art.head {
-  --print: url('./assets/head-light.webp');
 }
 .light .art.horse {
   --print: url('./assets/horse-light.webp');
@@ -1187,17 +1181,10 @@ dialog.palette {
     opacity: 0.9;
     width: 42%;
   }
-  .stage .home {
-    padding-right: 44%;
-  }
   .stage .view-column {
     width: min(640px, 54%);
     margin-left: 3%;
   }
-}
-/* Behind terminals and files it stays low enough to read over. */
-.stage:has(> .pane-area) .art {
-  opacity: 0.34;
 }
 
 /* Home */

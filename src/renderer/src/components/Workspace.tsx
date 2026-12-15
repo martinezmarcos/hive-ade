@@ -2,7 +2,6 @@ import type { Worktree } from '@shared/contract'
 import { useEffect, useState } from 'react'
 import { loadLayout, useLayouts } from '../state/layout'
 import { leaves } from '../state/tree'
-import { Stage } from './Art'
 import { Home } from './Home'
 import { PaneTree } from './Pane'
 export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
@@ -26,25 +25,21 @@ export function Workspace({ w, light }: { w?: Worktree; light: boolean }) {
   if (!w || (layout && !tab))
     return (
       <main className="workspace">
-        <Stage art="head">
-          <Home key={w?.id} w={w} />
-        </Stage>
+        <Home key={w?.id} w={w} />
       </main>
     )
   return (
     <main className="workspace">
       {layout && tab ? (
-        <Stage art="head">
-          <div className="pane-area" role="tabpanel">
-            <PaneTree
-              key={tab.id}
-              node={expanded === tab.id && activeNode ? activeNode : tab.root}
-              tab={tab}
-              worktree={w.id}
-              light={light}
-            />
-          </div>
-        </Stage>
+        <div className="pane-area" role="tabpanel">
+          <PaneTree
+            key={tab.id}
+            node={expanded === tab.id && activeNode ? activeNode : tab.root}
+            tab={tab}
+            worktree={w.id}
+            light={light}
+          />
+        </div>
       ) : (
         <div className="empty">
           {error && (
