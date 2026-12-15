@@ -253,8 +253,9 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
             if (terminal.info.agent) {
               if (line) runAgent(terminal)
             } else if (line === 'exit') {
-              terminal.info.exitCode = 0
-              emit('terminal.changed', terminal.info)
+              terminals.delete(id)
+              emit('terminal.closed', { terminalId: id })
+              return
             } else output(terminal, `${line ? `fake shell: ${line}\r\n` : ''}${PROMPT}`)
           } else if (char === '\x7f') {
             if (!terminal.line) continue

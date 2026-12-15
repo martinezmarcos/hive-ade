@@ -6,6 +6,8 @@ import { activate, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
 import { mountTerminal, screens } from '../terminal/session'
 import { AgentMark } from './AgentMark'
+import { DiffPane, FilePane } from './Files'
+import { baseName } from './FileMark'
 import { FindBar } from './FindBar'
 import { Tool } from './Icons'
 import { Menu } from './Menu'
@@ -18,18 +20,22 @@ export function Command({ id, label }: { id: ActionId; label: string }) {
     </button>
   )
 }
-export function PaneCommands() {
+export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
   return (
     <>
       <Command id="terminal.splitRight" label="Split right" />
       <Command id="terminal.splitDown" label="Split down" />
       <Command id="terminal.equalizePanes" label="Equalize panes" />
-      <hr />
-      <Command id="terminal.copy" label="Copy selection" />
-      <Command id="terminal.paste" label="Paste" />
-      <Command id="terminal.search" label="Find in terminal" />
-      <Command id="terminal.selectAll" label="Select all" />
-      <Command id="terminal.clear" label="Clear scrollback" />
+      {terminal && (
+        <>
+          <hr />
+          <Command id="terminal.copy" label="Copy selection" />
+          <Command id="terminal.paste" label="Paste" />
+          <Command id="terminal.search" label="Find in terminal" />
+          <Command id="terminal.selectAll" label="Select all" />
+          <Command id="terminal.clear" label="Clear scrollback" />
+        </>
+      )}
       <hr />
       <Command id="terminal.closePane" label="Close pane" />
     </>
@@ -69,13 +75,16 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   const focus = () => {
     if (!focused) activate(worktree, tab.id, node.id)
   }
-  if (!term) return <div className="empty">This pane is unavailable.</div>
-  const name = agents.find((a) => a.id === term.agent?.id)?.name ?? 'Shell'
-  const state = term.exitCode !== null ? 'exited' : (term.agent?.state ?? 'shell')
+  if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
+  const title = term?.title ?? (content.kind === 'terminal' ? '' : content.path)
+  const name = !term
+    ? baseName(title)
+    : (agents.find((a) => a.id === term.agent?.id)?.name ?? 'Shell')
+  const state = term?.exitCode != null ? 'exited' : (term?.agent?.state ?? 'shell')
   return (
     <section
       className={'pane ' + (focused ? 'focused' : '')}
-      aria-label={term.title}
+      aria-label={title}
       style={{ anchorName: anchor }}
       onPointerDownCapture={focus}
       onFocusCapture={focus}
@@ -85,8 +94,8 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     >
       {tab.root.type === 'split' && (
         <div className="pane-heading">
-          <AgentMark agent={term.agent?.id} />
-          {term.agent && <i className={'dot ' + state} title={state} />}
+          {term && <AgentMark agent={term.agent?.id} />}
+          {term?.agent && <i className={'dot ' + state} title={state} />}
           <strong title={name}>{name}</strong>
           <span className="spacer" />
           <Tool
@@ -97,18 +106,26 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
               action('terminal.expandPane')
             }}
           />
-          <Menu title={'Pane actions for ' + term.title}>
-            <PaneCommands />
+          <Menu title={'Pane actions for ' + title}>
+            <PaneCommands terminal={!!term} />
           </Menu>
         </div>
       )}
-      {term.exitCode !== null && (
+      {term && term.exitCode !== null && (
         <div className="exit-message" role="status">
-          Exited · {term.exitCode}
+          {term.exitCode === -1 ? 'The session was lost' : 'Exited · ' + term.exitCode}
         </div>
       )}
-      <Screen id={term.id} focused={focused} light={light} />
-      <FindBar id={term.id} anchor={anchor} />
+      {term ? (
+        <>
+          <Screen id={term.id} focused={focused} light={light} />
+          <FindBar id={term.id} anchor={anchor} />
+        </>
+      ) : content.kind === 'file' ? (
+        <FilePane worktree={worktree} path={content.path} tabId={tab.id} focused={focused} />
+      ) : content.kind === 'diff' ? (
+        <DiffPane worktree={worktree} path={content.path} source={content.source} pane={node.id} />
+      ) : null}
     </section>
   )
 }

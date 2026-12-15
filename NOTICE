@@ -9,6 +9,10 @@ Copyright (c) 2026 Nick
   Visual design reference. Provider marks in src/renderer/src/components/AgentMark.tsx, from
   src/assets/providers/{claude,codex,antigravity,opencode}.svg.
 
+Fonts bundled under the SIL Open Font License 1.1 (https://openfontlicense.org):
+  Geist, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+  Unbounded, Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,7 +37,7 @@ beforeEach(() => {
   trash.mockClear()
   const shared = { env: Promise.resolve({ ...cleanEnv(process.env), ...identity }), emit, trash, locate: () => ({ path: root, isGitRepo: true }) }
   files = new Files({ ...shared, touched: () => {} })
-  git = new SourceControl({ ...shared, settings: () => DEFAULT_SETTINGS, agents: {} as Agents, worktreeIdAt: () => null, refresh: async () => {} })
+  git = new SourceControl({ ...shared, settings: () => DEFAULT_SETTINGS, agents: { launch: async () => ({ name: 'Echo', file: join(dir, 'agent'), env: process.env }) } as unknown as Agents, worktreeIdAt: () => null, refresh: async () => {} })
 })
 afterEach(() => {
   files.dispose()
@@ -146,6 +146,18 @@ describe('source control', () => {
     expect(trash.mock.calls).toEqual([[join(root, '*')]])
     await git.api.discard('w', ['src/app.ts'])
     expect(read('src/app.ts')).toBe('one\ntwo\nthree\n')
+  })
+
+  it('describes new and renamed files without staging them', async () => {
+    writeFileSync(join(dir, 'agent'), '#!/bin/sh\ncat\n')
+    chmodSync(join(dir, 'agent'), 0o755)
+    sh(root, 'mv', 'src/app.ts', 'src/moved.ts')
+    sh(root, 'reset', '-q')
+    put('new.txt', 'brand new\n')
+    const prompt = await git.api.suggestMessage('w')
+    expect(prompt).toContain('rename to src/moved.ts')
+    expect(prompt).toContain('+brand new')
+    expect((await git.api.status('w')).staged).toEqual([])
   })
 
   it('follows a rename', async () => {

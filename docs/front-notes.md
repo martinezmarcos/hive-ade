@@ -13,3 +13,11 @@ Explorer, Search and Source Control have view selectors and Build 2 placeholders
 `npm run check` passed. Chromium was checked at 1440×900 and 760×480 with dark glass, light glass and solid surfaces. Fake-backend interaction checks covered project and tab ordering, sidebar and split resizing, layout saves, empty states, dirty removal, terminal input, detached output, tab reopening, shortcut overrides and WebGL context loss. The Build 1 reviewer also exercised the layout, terminal lifecycle and shortcuts in Electron.
 
 After review, Chromium screenshots covered both sizes in dark glass, light glass and solid over bright, dark and busy wallpaper images. Interaction checks covered pane-local find and Escape, background-tab middle-click, double-click rename, split and single-pane chrome, scrollbar visibility and dragging, opacity settings, and both reduced-motion controls. The native compositor and title-bar hit testing still need an Electron check with the revised renderer.
+
+# Build 2 renderer
+
+Files, search, source control, diffs, the palette and Home are real. Open files live in `state/docs.ts`, outside React, so unsaved edits survive tab and worktree changes. A single click in a list opens a preview tab that the next click reuses.
+
+`terminal/session.ts` patches one private method of `@xterm/addon-webgl` 0.19, which paints opaque boxes behind italic, dim and underlined text on a transparent background. Check it again when that package is updated.
+
+Not used yet: the `git.changesView` tree option and the settings screen (build 4).

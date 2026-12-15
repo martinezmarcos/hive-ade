@@ -2,7 +2,7 @@ import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 type Field = { name: string; label: string; value?: string; type?: string; optional?: boolean }
-type Options = { title: string; message?: string; fields?: Field[]; submit: string; danger?: boolean }
+type Options = { title: string; message?: string; fields?: Field[]; submit: string; danger?: boolean; /** A second way to say yes. It answers with `choice: 'other'`. */ other?: string }
 type Values = Record<string, string>
 type Request = Options & { finish: (values: Values | null) => void }
 const useRequest = create<{ request: Request | null }>(() => ({ request: null }))
@@ -36,7 +36,7 @@ export function Dialogs() {
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            request.finish(Object.fromEntries(new FormData(e.currentTarget)) as Values)
+            request.finish(Object.fromEntries(new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter)) as Values)
           }}
         >
           <h2 id="dialog-title">{request.title}</h2>
@@ -51,6 +51,11 @@ export function Dialogs() {
             <button type="button" autoFocus={request.danger} onClick={() => request.finish(null)}>
               Cancel
             </button>
+            {request.other && (
+              <button name="choice" value="other" className="primary">
+                {request.other}
+              </button>
+            )}
             <button className={request.danger ? 'danger' : 'primary'}>{request.submit}</button>
           </footer>
         </form>

@@ -6,28 +6,59 @@ import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
 import { Divider } from './components/Divider'
-import { Dialogs } from './components/Dialogs'
+import { ask, Dialogs } from './components/Dialogs'
+import { ContextMenu } from './components/Menu'
+import { openPalette, Palette } from './components/Palette'
+import { Slide } from './components/Slide'
 import { Tool, Icon } from './components/Icons'
 import { action, hint } from './state/actions'
 import { connect, data, flushUi, run, updateUi, useData } from './state/data'
+import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts, useLayouts } from './state/layout'
 import { selected } from './state/projects'
 import { useAppearance } from './state/appearance'
+
+const focusOf = (target: EventTarget | null) => {
+  const at = (selector: string) => (target as HTMLElement | null)?.closest?.(selector)
+  return at('.xterm') ? 'terminal' : at('.cm-editor') ? 'editor' : at('.file-tree') ? 'explorer' : 'app'
+}
+let leaving = false
+/** Any way of closing the window passes here, also the ones the compositor offers. */
+function guardUnsaved(e: BeforeUnloadEvent) {
+  if (leaving || !anyDirty()) return
+  e.preventDefault()
+  run(
+    ask({
+      title: 'Close with unsaved files?',
+      message: 'Your edits are lost if you close now.',
+      submit: 'Close anyway',
+      danger: true
+    }).then(async (yes) => {
+      if (!yes) return
+      leaving = true
+      await hive.system.window('close')
+    })
+  )
+}
 
 export function App() {
   const { ready, error, settings, system, ui, terminals } = useData()
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
   useEffect(connect, [])
+  useEffect(watchDocs, [])
+  useEffect(() => {
+    window.addEventListener('beforeunload', guardUnsaved)
+    return () => window.removeEventListener('beforeunload', guardUnsaved)
+  }, [])
   useEffect(() => {
     for (const id of Object.keys(useLayouts.getState().byId)) clean(id)
   }, [terminals])
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open')) return
-      const terminal = (e.target as HTMLElement)?.closest('.xterm')
       const match = matchKey(e, {
         platform: data().system!.platform,
-        focus: terminal ? 'terminal' : 'app',
+        focus: focusOf(e.target),
         ...data().settings.shortcuts
       })
       if (match && action(match.action, match.digit)) {
@@ -45,8 +76,8 @@ export function App() {
   if (!ready || !ui || !system)
     return (
       <div className="app empty" style={style}>
-        <Icon name="hive" />
-        {error || 'Opening workspace…'}
+        <span className="wordmark">hive</span>
+        {error}
         {error && <button onClick={() => location.reload()}>Retry</button>}
       </div>
     )
@@ -76,10 +107,7 @@ export function App() {
     >
       <header className={'titlebar ' + system.platform}>
         <div className="title-rail" style={{ width: ui.leftSidebar.open ? ui.leftSidebar.width : undefined }}>
-          <div className="brand">
-            <Icon name="hive" size={23} />
-            Hive
-          </div>
+          <div className="brand wordmark">hive</div>
           <span className="rail" />
           <Tool
             icon="left"
@@ -116,29 +144,27 @@ export function App() {
         )}
       </header>
       <div className="body">
-        {ui.leftSidebar.open && (
-          <>
-            <div className="left-slot" style={{ width: ui.leftSidebar.width }}>
-              <Projects active={w?.id} />
-            </div>
-            {side(true)}
-          </>
-        )}
+        <Slide className="left-slot" open={ui.leftSidebar.open} width={ui.leftSidebar.width}>
+          <Projects active={w?.id} />
+        </Slide>
+        {ui.leftSidebar.open && side(true)}
         <div className="card">
           <Workspace w={w} light={light} />
-          {ui.rightSidebar.open && (
-            <>
-              {side(false)}
-              <div className="right-slot" style={{ width: ui.rightSidebar.width }}>
-                <Inspector view={ui.rightSidebar.view} />
-              </div>
-            </>
-          )}
+          {ui.rightSidebar.open && side(false)}
+          <Slide className="right-slot" open={ui.rightSidebar.open} width={ui.rightSidebar.width}>
+            <Inspector view={ui.rightSidebar.view} w={w} />
+          </Slide>
         </div>
       </div>
       <footer className="status">
-        <Icon name="branch" size={13} />
-        <span title={w?.branch ?? w?.name}>{w?.branch ?? w?.name ?? 'No worktree'}</span>
+        <button
+          disabled={!w?.branch}
+          title={w?.branch ? 'Switch branch · ' + w.branch : undefined}
+          onClick={() => openPalette('branches')}
+        >
+          <Icon name="branch" size={13} />
+          {w?.branch ?? w?.name ?? 'No worktree'}
+        </button>
         <span className="rail" />
         <span className="path" title={w?.path}>
           {w?.path.replace(system.home, '~')}
@@ -153,6 +179,8 @@ export function App() {
           <Tool icon="close" title="Dismiss error" onClick={() => useData.setState({ error: '' })} />
         </div>
       )}
+      <Palette />
+      <ContextMenu />
       <Dialogs />
     </div>
   )

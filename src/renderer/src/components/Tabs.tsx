@@ -2,9 +2,11 @@ import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
 import { action, confirmClose, hint } from '../state/actions'
 import { run, useData } from '../state/data'
-import { activate, addTerminal, canReopen, editTab, setLayout, useLayouts } from '../state/layout'
+import { docKey, useDocs } from '../state/docs'
+import { activate, addTerminal, canReopen, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
 import { AgentMark } from './AgentMark'
+import { baseName, FileMark } from './FileMark'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
 import { Command, PaneCommands } from './Pane'
@@ -12,6 +14,8 @@ import { Command, PaneCommands } from './Pane'
 export function Tabs({ worktree }: { worktree: string }) {
   const { terminals, agents, settings } = useData()
   const layout = useLayouts((s) => s.byId[worktree])
+  const preview = useLayouts((s) => s.preview[worktree])
+  const docs = useDocs()
   const list = useRef<HTMLDivElement>(null)
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   useEffect(() => {
@@ -26,11 +30,13 @@ export function Tabs({ worktree }: { worktree: string }) {
           const term =
             content?.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
           const title =
-            item.customTitle ?? term?.title ?? (content && content.kind !== 'terminal' ? content.path : 'Pane')
+            item.customTitle ?? term?.title ?? (content && content.kind !== 'terminal' ? baseName(content.path) : 'Pane')
           const chosen = item.id === tab?.id
           const state = term?.exitCode != null ? 'exited' : term?.agent?.state
+          const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
           const tooltip = [
-            title,
+            content && content.kind !== 'terminal' ? content.path : title,
+            unsaved ? 'Unsaved' : '',
             state?.replace('needs-input', 'needs input'),
             item.pinned ? 'Pinned' : '',
             index < 9 ? hint('tab.select', index + 1) : ''
@@ -41,7 +47,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           return (
             <div
               key={item.id}
-              className={'tab-item ' + (chosen ? 'chosen' : '')}
+              className={'tab-item ' + (chosen ? 'chosen ' : '') + (item.id === preview ? 'preview ' : '') + (unsaved ? 'dirty' : '')}
               draggable
               onDragStart={(e) => e.dataTransfer.setData('application/hive-tab', item.id)}
               onDragOver={(e) => e.preventDefault()}
@@ -71,12 +77,19 @@ export function Tabs({ worktree }: { worktree: string }) {
                 onClick={() => activate(worktree, item.id)}
                 onDoubleClick={() => {
                   activate(worktree, item.id)
+                  if (item.id === preview) return keepTab(worktree, item.id)
                   action('tab.rename')
                 }}
               >
                 {state && <i className={'dot ' + state} aria-label={state} />}
-                <AgentMark agent={term?.agent?.id} />
+                {content && content.kind !== 'terminal' ? (
+                  <FileMark path={content.path} />
+                ) : (
+                  <AgentMark agent={term?.agent?.id} />
+                )}
                 <span>{title}</span>
+                {content?.kind === 'diff' && <small>diff</small>}
+                {unsaved && <i className="unsaved" />}
                 {item.pinned && <Icon name="pin" size={11} />}
               </button>
               <Tool

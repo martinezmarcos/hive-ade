@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { access, readFile, stat } from 'node:fs/promises'
+import { access, copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HiveError, type AgentId, type FileDiff, type FileStatus, type GitChange, type GitCommit, type GitStatus, type HiveApi, type Settings } from '@shared/contract'
 import type { Agents } from './agents'
@@ -164,6 +165,21 @@ export class SourceControl {
     return text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0
   }
 
+  /** Everything "stage all" would commit, new files and renames included. Uses a copy of the index. */
+  private async diffOfAll(worktreeId: string, args: string[]): Promise<string> {
+    const { path } = this.deps.locate(worktreeId)
+    const index = resolve(path, (await this.run(worktreeId, ['rev-parse', '--git-path', 'index'])).trim())
+    const folder = await mkdtemp(join(tmpdir(), 'hive-index-'))
+    const env = { ...(await this.deps.env), GIT_INDEX_FILE: join(folder, 'index') }
+    try {
+      await copyFile(index, env.GIT_INDEX_FILE).catch(() => {})
+      await git(env, path, ['add', '-A'])
+      return await git(env, path, ['diff', '--cached', ...args])
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  }
+
   /** A file as Git has it, or "" when it is not there. `spec` is `HEAD:path`, `:path` or `<hash>:path`. */
   private blob(worktreeId: string, spec: string): Promise<string> {
     return this.run(worktreeId, ['cat-file', 'blob', spec]).catch(() => '')
@@ -273,7 +289,7 @@ export class SourceControl {
       const choice = this.deps.settings().git.commitMessageAgent
       if (choice === 'none') throw new HiveError('invalid', 'Choose an agent for commit messages in settings.')
       const diffArgs = ['--no-ext-diff', '--stat', '--patch', '-M']
-      const diff = (await this.run(id, ['diff', '--cached', ...diffArgs])) || (await this.run(id, ['diff', ...diffArgs]))
+      const diff = (await this.run(id, ['diff', '--cached', ...diffArgs])) || (await this.diffOfAll(id, diffArgs))
       if (!diff) throw new HiveError('invalid', 'There are no changes to describe.')
       const recent = await this.run(id, ['log', '-8', '--format=%s']).catch(() => '')
       const { name, file, env } = await this.deps.agents.launch(choice)

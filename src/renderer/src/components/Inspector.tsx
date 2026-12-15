@@ -1,38 +1,44 @@
-import type { UiState } from '@shared/contract'
+import { useEffect } from 'react'
+import type { UiState, Worktree } from '@shared/contract'
 import { action, hint } from '../state/actions'
-import { Icon, Tool } from './Icons'
-const views = {
-  explorer: { name: 'Explorer', icon: 'files', text: 'Worktree files will appear here.' },
-  search: { name: 'Search', icon: 'search', text: 'Search across worktree files here.' },
-  git: { name: 'Source control', icon: 'branch', text: 'Worktree changes will appear here.' }
-} as const
-export function Inspector({ view }: { view: UiState['rightSidebar']['view'] }) {
-  const current = views[view]
+import { useData } from '../state/data'
+import { useGit, watchGit } from '../state/git'
+import { Explorer } from './Explorer'
+import { Tool } from './Icons'
+import { Search } from './Search'
+import { SourceControl } from './SourceControl'
+
+const VIEWS = { explorer: 'files', search: 'search', git: 'branch' } as const
+export function Inspector({ view, w }: { view: UiState['rightSidebar']['view']; w?: Worktree }) {
+  const isRepo = useData((s) => !!s.projects.find((p) => p.id === w?.projectId)?.isGitRepo)
+  const id = w?.id
+  useEffect(() => (id && isRepo ? watchGit(id) : undefined), [id, isRepo])
+  const count = useGit((s) => {
+    const status = id ? s[id]?.status : null
+    return status ? new Set([...status.staged, ...status.unstaged].map((c) => c.path)).size : 0
+  })
   return (
     <aside className="inspector" aria-label="Worktree inspector">
-      <div className="side-heading">
-        <h2>Inspector</h2>
-        <div className="view-switch">
-          {(Object.keys(views) as (keyof typeof views)[]).map((v) => (
+      <div className="view-switch" data-view={view}>
+        {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
+          <span key={v}>
             <Tool
-              key={v}
-              icon={views[v].icon}
+              icon={VIEWS[v]}
               title={hint(`sidebar.${v}`)}
               aria-pressed={view === v}
               onClick={() => action(`sidebar.${v}`)}
             />
-          ))}
+            {v === 'git' && !!count && <small>{count > 99 ? '99+' : count}</small>}
+          </span>
+        ))}
+      </div>
+      {w ? (
+        <div className="inspect-body" key={view + w.id}>
+          {view === 'explorer' ? <Explorer w={w} /> : view === 'search' ? <Search worktree={w.id} /> : <SourceControl w={w} />}
         </div>
-      </div>
-      <div className="inspect-view">
-        <Icon name={current.icon} />
-        <strong>{current.name}</strong>
-      </div>
-      <div className="inspect-message">
-        <Icon name={current.icon} size={24} />
-        <p>{current.text}</p>
-        <small>Coming soon</small>
-      </div>
+      ) : (
+        <p className="panel-note">Open a project to see its files.</p>
+      )}
     </aside>
   )
 }
