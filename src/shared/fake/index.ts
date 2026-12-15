@@ -1,0 +1,509 @@
+import {
+  applySettingsPatch, DEFAULT_SETTINGS, HiveError,
+  type AgentId, type AgentState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type Project,
+  type TerminalInfo, type UiState, type Worktree, type WorktreeLayout
+} from '../contract'
+import {
+  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeLog, fakeProjects, fakeUsage
+} from './data'
+
+type FakeTerminal = { info: TerminalInfo; buffer: string; seq: number; line: string; attached: boolean }
+
+const PROMPT = '\x1b[36m~\x1b[0m \x1b[32m❯\x1b[0m '
+const AGENT_SCRIPT = [
+  '\x1b[1mReading\x1b[0m src/checkout/total.ts\r\n',
+  '\x1b[2mThe tax rate is applied before rounding each line.\x1b[0m\r\n',
+  '\x1b[1mEdited\x1b[0m src/checkout/total.ts \x1b[32m+4\x1b[0m \x1b[31m-2\x1b[0m\r\n',
+  '\x1b[32m✓\x1b[0m 11 tests passed\r\n'
+]
+
+/**
+ * An in-memory HiveApi with believable data. Mutations behave like the real backend and emit the
+ * same events, but touch no disk, process or network. `delayMs` simulates latency.
+ */
+export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: number; now?: () => number } = {}): HiveApi {
+  const listeners = new Map<HiveEventName, Set<(payload: never) => void>>()
+  let projects = fakeProjects()
+  let agents = fakeAgents()
+  let accounts = fakeAccounts()
+  let usage = fakeUsage(now())
+  let settings = DEFAULT_SETTINGS
+  let branches = fakeBranches(now())
+  const log = fakeLog(now())
+  const status = fakeGitStatus()
+  const files = fakeFiles()
+  const folders = new Set<string>()
+  const versions = new Map<string, number>()
+  const terminals = new Map<string, FakeTerminal>()
+  const layouts = new Map<string, WorktreeLayout>()
+  const signIns = new Map<string, ReturnType<typeof setTimeout>[]>()
+  let nextId = 1
+  let ui: UiState = {
+    activeWorktreeId: 'w-shop-main',
+    leftSidebar: { open: true, width: 260 },
+    rightSidebar: { open: true, width: 300, view: 'git' },
+    zoom: 1
+  }
+
+  const emit = <E extends HiveEventName>(event: E, payload: HiveEvents[E]) => {
+    for (const listener of listeners.get(event) ?? []) (listener as (p: HiveEvents[E]) => void)(structuredClone(payload))
+  }
+  /** Wraps a body with latency and clones the result, as IPC would. */
+  const reply = async <T>(body: () => T): Promise<T> => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs))
+    return structuredClone(body())
+  }
+  const missing = (what: string): never => {
+    throw new HiveError('not-found', `${what} was not found.`)
+  }
+  const findWorktree = (id: string): Worktree =>
+    projects.flatMap((p) => p.worktrees).find((w) => w.id === id) ?? missing('Worktree')
+  const findProject = (id: string): Project => projects.find((p) => p.id === id) ?? missing('Project')
+  const findTerminal = (id: string): FakeTerminal => terminals.get(id) ?? missing('Terminal')
+
+  const output = (terminal: FakeTerminal, data: string) => {
+    if (!terminals.has(terminal.info.id)) return
+    terminal.seq += 1
+    terminal.buffer = (terminal.buffer + data).slice(-100_000)
+    if (terminal.attached) emit('terminal.data', { terminalId: terminal.info.id, data, seq: terminal.seq })
+  }
+  const setAgentState = (terminal: FakeTerminal, state: AgentState) => {
+    if (!terminal.info.agent || !terminals.has(terminal.info.id)) return
+    terminal.info.agent = { ...terminal.info.agent, state, since: now() }
+    emit('terminal.changed', terminal.info)
+  }
+  const runAgent = (terminal: FakeTerminal) => {
+    setAgentState(terminal, 'working')
+    AGENT_SCRIPT.forEach((line, i) => setTimeout(() => output(terminal, line), 400 * (i + 1)))
+    setTimeout(() => {
+      setAgentState(terminal, 'done')
+      output(terminal, '\r\n> ')
+    }, 400 * (AGENT_SCRIPT.length + 1))
+  }
+  const addTerminal = (worktreeId: string, agentId: AgentId | null, title: string, state: AgentState = 'starting'): FakeTerminal => {
+    const id = `t-${nextId++}`
+    const account = accounts.find((a) => a.provider === agentId && a.active)
+    const terminal: FakeTerminal = {
+      info: {
+        id, worktreeId, title, cwd: findWorktree(worktreeId).path, cols: 80, rows: 24, exitCode: null,
+        agent: agentId && { id: agentId, state, accountId: account?.id ?? null, since: now() }
+      },
+      buffer: agentId ? `\x1b[1m${title}\x1b[0m\r\n\r\n> ` : PROMPT,
+      seq: 1, line: '', attached: false
+    }
+    terminals.set(id, terminal)
+    return terminal
+  }
+  const changed = (worktreeId: string) => {
+    const entry = projects.flatMap((p) => p.worktrees).find((w) => w.id === worktreeId)
+    if (entry) {
+      const all = [...status.staged, ...status.unstaged]
+      entry.changes = {
+        files: new Set(all.map((c) => c.path)).size,
+        additions: all.reduce((n, c) => n + c.additions, 0),
+        deletions: all.reduce((n, c) => n + c.deletions, 0)
+      }
+    }
+    emit('git.changed', { worktreeId })
+    emit('projects.changed', projects)
+  }
+  const move = (from: GitChange[], to: GitChange[], paths: string[]) => {
+    for (const path of paths) {
+      const index = from.findIndex((c) => c.path === path)
+      if (index >= 0) to.push(...from.splice(index, 1))
+    }
+  }
+  const version = (path: string) => String(versions.get(path) ?? 0)
+
+  // One worktree starts with work in progress, one with an agent waiting, the rest empty.
+  const seeded = [
+    addTerminal('w-shop-main', 'claude', 'Round totals after tax', 'working'),
+    addTerminal('w-shop-main', null, 'zsh'),
+    addTerminal('w-shop-main', 'codex', 'Review checkout tests', 'done'),
+    addTerminal('w-shop-checkout', 'codex', 'Build the checkout summary', 'needs-input')
+  ]
+  const leaf = (n: number) => ({ type: 'leaf' as const, id: `pane-${n}`, content: { kind: 'terminal' as const, terminalId: seeded[n]!.info.id } })
+  layouts.set('w-shop-main', {
+    activeTabId: 'tab-1',
+    tabs: [
+      { id: 'tab-1', customTitle: null, pinned: false, activePaneId: 'pane-0', root: { type: 'split', id: 'split-1', direction: 'row', ratio: 0.6, children: [leaf(0), leaf(1)] } },
+      { id: 'tab-2', customTitle: null, pinned: false, activePaneId: 'pane-2', root: leaf(2) }
+    ]
+  })
+  layouts.set('w-shop-checkout', { activeTabId: 'tab-3', tabs: [{ id: 'tab-3', customTitle: null, pinned: false, activePaneId: 'pane-3', root: leaf(3) }] })
+
+  return {
+    system: {
+      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true })),
+      pickFolder: () => reply(() => `/home/dev/code/picked-${nextId++}`),
+      openExternal: () => reply(() => undefined),
+      readClipboard: () => reply(() => 'echo pasted'),
+      writeClipboard: () => reply(() => undefined),
+      window: () => reply(() => undefined)
+    },
+    ui: {
+      get: () => reply(() => ui),
+      save: (state) => reply(() => void (ui = structuredClone(state)))
+    },
+    projects: {
+      list: () => reply(() => projects),
+      add: (path) =>
+        reply(() => {
+          const existing = projects.find((p) => p.path === path)
+          if (existing) return existing
+          const id = `p-${nextId++}`
+          const name = path.split('/').filter(Boolean).at(-1) ?? path
+          const project: Project = {
+            id, name, path, isGitRepo: true, color: null, collapsed: false,
+            worktrees: [{ id: `w-${nextId++}`, projectId: id, name, path, branch: 'main', isPrimary: true, changes: { files: 0, additions: 0, deletions: 0 } }]
+          }
+          projects.push(project)
+          emit('projects.changed', projects)
+          return project
+        }),
+      remove: (id) =>
+        reply(() => {
+          const ids = new Set(findProject(id).worktrees.map((w) => w.id))
+          for (const t of [...terminals.values()]) {
+            if (!ids.has(t.info.worktreeId)) continue
+            terminals.delete(t.info.id)
+            emit('terminal.closed', { terminalId: t.info.id })
+          }
+          projects = projects.filter((p) => p.id !== id)
+          emit('projects.changed', projects)
+        }),
+      update: (id, patch) =>
+        reply(() => {
+          const project = Object.assign(findProject(id), patch)
+          emit('projects.changed', projects)
+          return project
+        }),
+      reorder: (ids) =>
+        reply(() => {
+          projects.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+          emit('projects.changed', projects)
+        })
+    },
+    worktrees: {
+      create: ({ projectId, name, branch }) =>
+        reply(() => {
+          const project = findProject(projectId)
+          if (!name.trim() || !branch.trim()) throw new HiveError('invalid', 'A worktree needs a name and a branch.')
+          if (project.worktrees.some((w) => w.branch === branch)) throw new HiveError('conflict', `${branch} is already checked out.`)
+          const created: Worktree = {
+            id: `w-${nextId++}`, projectId, name, path: `/home/dev/code/.hive-worktrees/${name}`, branch, isPrimary: false,
+            changes: { files: 0, additions: 0, deletions: 0 }
+          }
+          project.worktrees.push(created)
+          emit('projects.changed', projects)
+          return created
+        }),
+      remove: (id, { force }) =>
+        reply(() => {
+          const target = findWorktree(id)
+          if (target.isPrimary) throw new HiveError('invalid', 'The main checkout cannot be removed.')
+          if (target.changes?.files && !force) throw new HiveError('dirty', `${target.name} has uncommitted changes.`)
+          for (const t of [...terminals.values()]) {
+            if (t.info.worktreeId !== id) continue
+            terminals.delete(t.info.id)
+            emit('terminal.closed', { terminalId: t.info.id })
+          }
+          const project = findProject(target.projectId)
+          project.worktrees = project.worktrees.filter((w) => w.id !== id)
+          emit('projects.changed', projects)
+        }),
+      getLayout: (id) => reply(() => layouts.get(id) ?? { tabs: [], activeTabId: null }),
+      saveLayout: (id, layout) => reply(() => void layouts.set(id, structuredClone(layout)))
+    },
+    terminals: {
+      list: () => reply(() => [...terminals.values()].map((t) => t.info)),
+      create: ({ worktreeId, cols, rows, agentId, command }) =>
+        reply(() => {
+          const agent = agents.find((a) => a.id === agentId)
+          if (agent && !agent.binaryPath) throw new HiveError('not-installed', `${agent.name} is not installed.`)
+          const terminal = addTerminal(worktreeId, agentId, agent?.name ?? 'zsh')
+          Object.assign(terminal.info, { cols, rows })
+          if (agentId) setTimeout(() => setAgentState(terminal, 'idle'), 300)
+          else if (command) output(terminal, `${command}\r\n${PROMPT}`)
+          emit('terminal.changed', terminal.info)
+          return terminal.info
+        }),
+      attach: (id) =>
+        reply(() => {
+          const terminal = findTerminal(id)
+          terminal.attached = true
+          return { info: terminal.info, data: terminal.buffer, seq: terminal.seq }
+        }),
+      detach: (id) => reply(() => void (findTerminal(id).attached = false)),
+      // No latency: typing must echo at once.
+      write: async (id, data) => {
+        const terminal = findTerminal(id)
+        if (terminal.info.exitCode !== null) return
+        for (const char of data) {
+          if (char === '\r') {
+            const line = terminal.line.trim()
+            terminal.line = ''
+            output(terminal, '\r\n')
+            if (terminal.info.agent) {
+              if (line) runAgent(terminal)
+            } else if (line === 'exit') {
+              terminal.info.exitCode = 0
+              emit('terminal.changed', terminal.info)
+            } else output(terminal, `${line ? `fake shell: ${line}\r\n` : ''}${PROMPT}`)
+          } else if (char === '\x7f') {
+            if (!terminal.line) continue
+            terminal.line = terminal.line.slice(0, -1)
+            output(terminal, '\b \b')
+          } else if (char === '\x03') {
+            terminal.line = ''
+            output(terminal, `^C\r\n${terminal.info.agent ? '> ' : PROMPT}`)
+          } else if (char >= ' ') {
+            terminal.line += char
+            output(terminal, char)
+          }
+        }
+      },
+      ack: async () => undefined,
+      resize: async (id, cols, rows) => void Object.assign(findTerminal(id).info, { cols, rows }),
+      rename: (id, title) =>
+        reply(() => {
+          const terminal = findTerminal(id)
+          terminal.info.title = title
+          emit('terminal.changed', terminal.info)
+        }),
+      close: (id) =>
+        reply(() => {
+          findTerminal(id)
+          terminals.delete(id)
+          emit('terminal.closed', { terminalId: id })
+        })
+    },
+    agents: {
+      list: () => reply(() => agents),
+      refresh: () =>
+        reply(() => {
+          agents = fakeAgents()
+          emit('agents.changed', agents)
+          return agents
+        })
+    },
+    accounts: {
+      list: () => reply(() => accounts),
+      setActive: (id) =>
+        reply(() => {
+          const target = accounts.find((a) => a.id === id) ?? missing('Account')
+          if (target.status === 'signed-out') throw new HiveError('signed-out', `${target.label} is signed out.`)
+          for (const a of accounts) if (a.provider === target.provider) a.active = a.id === id
+          emit('accounts.changed', accounts)
+        }),
+      rename: (id, label) =>
+        reply(() => {
+          ;(accounts.find((a) => a.id === id) ?? missing('Account')).label = label
+          emit('accounts.changed', accounts)
+        }),
+      remove: (id) =>
+        reply(() => {
+          const target = accounts.find((a) => a.id === id) ?? missing('Account')
+          if (target.kind === 'system') throw new HiveError('invalid', 'The system login is managed by its own CLI.')
+          accounts = accounts.filter((a) => a.id !== id)
+          usage = usage.filter((u) => u.accountId !== id)
+          const next = accounts.find((a) => a.provider === target.provider)
+          if (target.active && next) next.active = true
+          emit('accounts.changed', accounts)
+          emit('usage.changed', usage)
+        }),
+      startSignIn: (provider) =>
+        reply(() => {
+          const signInId = `s-${nextId++}`
+          signIns.set(signInId, [
+            setTimeout(() => emit('accounts.signIn', { signInId, provider, state: { phase: 'waiting-browser', url: 'https://example.com/login', code: 'HIVE-1234' } }), 300),
+            setTimeout(() => {
+              signIns.delete(signInId)
+              const accountId = `a-${nextId++}`
+              accounts.push({ id: accountId, provider, label: 'new@example.com', email: 'new@example.com', plan: 'Pro', kind: 'managed', active: false, status: 'signed-in' })
+              usage.push({ accountId, provider, status: 'ok', windows: [{ id: '5h', label: '5h', usedPercent: 0, resetsAt: null }], updatedAt: now(), message: null })
+              emit('accounts.changed', accounts)
+              emit('usage.changed', usage)
+              emit('accounts.signIn', { signInId, provider, state: { phase: 'done', accountId } })
+            }, 4000)
+          ])
+          return { signInId }
+        }),
+      cancelSignIn: (signInId) =>
+        reply(() => {
+          const timers = signIns.get(signInId)
+          if (!timers) return
+          timers.forEach(clearTimeout)
+          signIns.delete(signInId)
+          emit('accounts.signIn', { signInId, provider: 'claude', state: { phase: 'cancelled' } })
+        })
+    },
+    usage: {
+      list: () => reply(() => usage),
+      refresh: (accountId) =>
+        reply(() => {
+          const hit = (id: string) => accountId === undefined || id === accountId
+          usage = usage.map((u) => (hit(u.accountId) && u.status !== 'unavailable' ? { ...u, status: 'loading' } : u))
+          emit('usage.changed', usage)
+          setTimeout(() => {
+            usage = usage.map((u) => (u.status === 'loading' ? { ...u, status: 'ok', updatedAt: now(), message: null } : u))
+            emit('usage.changed', usage)
+          }, 600)
+        })
+    },
+    files: {
+      list: (_worktreeId, path) =>
+        reply(() => {
+          const prefix = path ? `${path}/` : ''
+          const found = new Map<string, 'file' | 'directory'>()
+          for (const key of [...files.keys(), ...[...folders].map((f) => `${f}/`)]) {
+            if (!key.startsWith(prefix) || key === prefix) continue
+            const [name = '', ...rest] = key.slice(prefix.length).split('/')
+            found.set(name, rest.length ? 'directory' : 'file')
+          }
+          return [...found]
+            .map(([name, kind]) => ({ name, path: prefix + name, kind, ignored: false }))
+            .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+        }),
+      read: (_worktreeId, path) =>
+        reply(() => ({ kind: 'text' as const, text: files.get(path) ?? missing(path), version: version(path), readOnly: false })),
+      write: (worktreeId, path, text, expected) =>
+        reply(() => {
+          const matches = expected === null ? !files.has(path) : files.has(path) && expected === version(path)
+          if (!matches) throw new HiveError('conflict', `${path} changed on disk.`)
+          files.set(path, text)
+          versions.set(path, (versions.get(path) ?? 0) + 1)
+          emit('files.changed', { worktreeId, paths: [path] })
+          return { version: version(path) }
+        }),
+      createFolder: (worktreeId, path) =>
+        reply(() => {
+          folders.add(path)
+          emit('files.changed', { worktreeId, paths: [path] })
+        }),
+      rename: (worktreeId, from, to) =>
+        reply(() => {
+          const moved = [...files].filter(([key]) => key === from || key.startsWith(`${from}/`))
+          if (!moved.length && !folders.has(from)) missing(from)
+          for (const [key, text] of moved) {
+            files.delete(key)
+            files.set(to + key.slice(from.length), text)
+          }
+          if (folders.delete(from)) folders.add(to)
+          emit('files.changed', { worktreeId, paths: [from, to] })
+        }),
+      trash: (worktreeId, path) =>
+        reply(() => {
+          for (const key of [...files.keys()]) if (key === path || key.startsWith(`${path}/`)) files.delete(key)
+          folders.delete(path)
+          emit('files.changed', { worktreeId, paths: [path] })
+        }),
+      find: (_worktreeId, query, limit) =>
+        reply(() => {
+          const fuzzy = (path: string) => {
+            let at = -1
+            return [...query.toLowerCase()].every((char) => (at = path.toLowerCase().indexOf(char, at + 1)) >= 0)
+          }
+          return [...files.keys()].filter(fuzzy).slice(0, limit)
+        }),
+      search: (_worktreeId, { text, caseSensitive, regex, limit }) =>
+        reply(() => {
+          if (!text) return { matches: [], truncated: false }
+          let pattern: RegExp
+          try {
+            pattern = new RegExp(regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi')
+          } catch {
+            throw new HiveError('invalid', 'The regular expression is not valid.')
+          }
+          const matches = [...files].flatMap(([path, body]) =>
+            body.split('\n').flatMap((preview, i) =>
+              [...preview.matchAll(pattern)].filter((m) => m[0]).map((m) => ({ path, line: i + 1, column: m.index + 1, length: m[0].length, preview }))
+            )
+          )
+          return { matches: matches.slice(0, limit), truncated: matches.length > limit }
+        })
+    },
+    git: {
+      status: (id) => reply(() => ({ ...status, branch: findWorktree(id).branch })),
+      diff: (_id, path) =>
+        reply(() => {
+          const after = files.get(path) ?? ''
+          return { path, binary: false, before: after ? after.replace(/^.*\n/, '// previous first line\n') : 'export const removed = true\n', after }
+        }),
+      stage: (id, paths) => reply(() => (move(status.unstaged, status.staged, paths), changed(id))),
+      unstage: (id, paths) => reply(() => (move(status.staged, status.unstaged, paths), changed(id))),
+      discard: (id, paths) => reply(() => (move(status.unstaged, [], paths), changed(id))),
+      commit: (id, message, { amend }) =>
+        reply(() => {
+          if (!message.trim()) throw new HiveError('invalid', 'Write a commit message first.')
+          if (!status.staged.length && !amend) throw new HiveError('invalid', 'There is nothing staged.')
+          const [subject = '', ...body] = message.split('\n')
+          const previous = log[0]
+          const hash = (nextId++).toString(16).padStart(40, 'c')
+          if (previous) previous.refs = previous.refs.filter((ref) => ref !== 'main')
+          const commit = {
+            hash, shortHash: hash.slice(-7), subject, body: body.join('\n').trim(), author: 'Dev', authoredAt: now(), refs: ['main'],
+            parents: amend ? (previous?.parents ?? []) : previous ? [previous.hash] : []
+          }
+          if (amend) log.shift()
+          else status.ahead += 1
+          log.unshift(commit)
+          status.staged = []
+          changed(id)
+          return commit
+        }),
+      suggestMessage: () => reply(() => 'Round totals after tax\n\nApply the rate to the net sum instead of each line.'),
+      branches: () => reply(() => branches),
+      checkout: (id, name) =>
+        reply(() => {
+          const branch = branches.find((b) => b.name === name) ?? missing('Branch')
+          if (branch.worktreeId && branch.worktreeId !== id) throw new HiveError('conflict', `${name} is checked out in another worktree.`)
+          for (const b of branches) {
+            b.isCurrent = b === branch
+            if (b.worktreeId === id) b.worktreeId = null
+          }
+          branch.worktreeId = id
+          findWorktree(id).branch = name
+          changed(id)
+        }),
+      createBranch: (id, name) =>
+        reply(() => {
+          if (branches.some((b) => b.name === name)) throw new HiveError('conflict', `${name} already exists.`)
+          branches.push({ name, isRemote: false, isCurrent: false, upstream: null, worktreeId: null, lastCommitAt: now() })
+          emit('git.changed', { worktreeId: id })
+        }),
+      deleteBranch: (id, name) =>
+        reply(() => {
+          if (branches.find((b) => b.name === name)?.worktreeId) throw new HiveError('conflict', `${name} is checked out.`)
+          branches = branches.filter((b) => b.name !== name)
+          emit('git.changed', { worktreeId: id })
+        }),
+      log: (_id, { limit, skip }) => reply(() => log.slice(skip, skip + limit)),
+      commitFiles: () => reply(() => fakeGitStatus().staged),
+      fetch: (id) => reply(() => emit('git.changed', { worktreeId: id })),
+      pull: (id) => reply(() => ((status.behind = 0), changed(id))),
+      push: (id) => reply(() => ((status.ahead = 0), changed(id)))
+    },
+    settings: {
+      get: () => reply(() => settings),
+      update: (patch) =>
+        reply(() => {
+          settings = applySettingsPatch(settings, patch)
+          emit('settings.changed', settings)
+          return settings
+        }),
+      reset: (name) =>
+        reply(() => {
+          settings = { ...settings, [name]: DEFAULT_SETTINGS[name] }
+          emit('settings.changed', settings)
+          return settings
+        })
+    },
+    on: (event, listener) => {
+      const set = listeners.get(event) ?? new Set()
+      listeners.set(event, set)
+      set.add(listener as (payload: never) => void)
+      return () => void set.delete(listener as (payload: never) => void)
+    }
+  }
+}

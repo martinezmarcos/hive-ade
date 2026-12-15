@@ -1,0 +1,61 @@
+import type { HiveApi, HiveErrorCode, HiveEventName } from './api'
+
+export type Namespace = Exclude<keyof HiveApi, 'on'>
+
+type MethodTable = { [N in Namespace]: { [M in keyof HiveApi[N]]: true } }
+
+/** Every callable method. The type makes a missing or extra entry a compile error. */
+export const METHODS: MethodTable = {
+  system: { info: true, pickFolder: true, openExternal: true, readClipboard: true, writeClipboard: true, window: true },
+  ui: { get: true, save: true },
+  projects: { list: true, add: true, remove: true, update: true, reorder: true },
+  worktrees: { create: true, remove: true, getLayout: true, saveLayout: true },
+  terminals: {
+    list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, close: true
+  },
+  agents: { list: true, refresh: true },
+  accounts: { list: true, setActive: true, rename: true, remove: true, startSignIn: true, cancelSignIn: true },
+  usage: { list: true, refresh: true },
+  files: {
+    list: true, read: true, write: true, createFolder: true, rename: true, trash: true, find: true, search: true
+  },
+  git: {
+    status: true, diff: true, stage: true, unstage: true, discard: true, commit: true, suggestMessage: true,
+    branches: true, checkout: true, createBranch: true, deleteBranch: true, log: true, commitFiles: true,
+    fetch: true, pull: true, push: true
+  },
+  settings: { get: true, update: true, reset: true }
+}
+
+const EVENTS: Record<HiveEventName, true> = {
+  'projects.changed': true,
+  'terminal.data': true,
+  'terminal.changed': true,
+  'terminal.closed': true,
+  'agents.changed': true,
+  'accounts.changed': true,
+  'accounts.signIn': true,
+  'usage.changed': true,
+  'files.changed': true,
+  'git.changed': true,
+  'settings.changed': true
+}
+export const EVENT_NAMES = Object.keys(EVENTS) as HiveEventName[]
+
+export const CALL_CHANNEL = 'hive:call'
+export const eventChannel = (event: HiveEventName): string => `hive:event:${event}`
+
+/** Electron drops custom error fields, so results travel in an envelope. */
+export type CallResult = { ok: true; value: unknown } | { ok: false; code: HiveErrorCode; message: string }
+
+/** What the preload exposes as `window.hiveBridge`. */
+export type HiveBridge = {
+  call(namespace: string, method: string, args: unknown[]): Promise<CallResult>
+  on(event: string, listener: (payload: unknown) => void): () => void
+}
+
+export const isMethod = (namespace: unknown, method: unknown): boolean =>
+  typeof namespace === 'string' &&
+  typeof method === 'string' &&
+  Object.hasOwn(METHODS, namespace) &&
+  Object.hasOwn(METHODS[namespace as Namespace], method)

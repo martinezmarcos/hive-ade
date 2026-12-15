@@ -1,0 +1,216 @@
+/** Domain models that cross the main/renderer boundary. Everything here must be structured-cloneable. */
+
+// Agents and accounts
+
+export const PROVIDER_IDS = ['claude', 'codex', 'antigravity'] as const
+/** Providers with managed accounts and usage. */
+export type ProviderId = (typeof PROVIDER_IDS)[number]
+
+export const AGENT_IDS = ['claude', 'codex', 'antigravity', 'opencode'] as const
+/** CLIs Hive can launch. Not every agent has managed accounts. */
+export type AgentId = (typeof AGENT_IDS)[number]
+
+export type AgentInfo = {
+  id: AgentId
+  name: string
+  /** Null when the CLI is not on PATH. */
+  binaryPath: string | null
+  version: string | null
+  installHint: string
+}
+
+/** `needs-input` covers permission prompts and questions. `exited` means the process is gone. */
+export type AgentState = 'starting' | 'working' | 'needs-input' | 'done' | 'idle' | 'exited'
+
+export type Account = {
+  id: string
+  provider: ProviderId
+  /** User-given name, else the email. */
+  label: string
+  email: string | null
+  plan: string | null
+  /** `system` is the CLI's own login, which Hive reads but never removes. */
+  kind: 'system' | 'managed'
+  active: boolean
+  status: 'signed-in' | 'signed-out'
+}
+
+/** A sign-in runs the provider's own CLI login; Hive never sees the password. */
+export type SignInState =
+  | { phase: 'starting' }
+  | { phase: 'waiting-browser'; url: string | null; code: string | null }
+  | { phase: 'done'; accountId: string }
+  | { phase: 'failed'; message: string }
+  | { phase: 'cancelled' }
+
+export type UsageWindow = {
+  id: string
+  /** Short label such as "5h", "Week" or "Week (Gemini)". */
+  label: string
+  /** 0 to 100. */
+  usedPercent: number
+  /** Unix ms, null when the provider does not say. */
+  resetsAt: number | null
+}
+
+export type AccountUsage = {
+  accountId: string
+  provider: ProviderId
+  status: 'ok' | 'loading' | 'error' | 'unavailable'
+  windows: UsageWindow[]
+  /** Unix ms of the last good reading. Windows stay filled with it after an error. */
+  updatedAt: number | null
+  message: string | null
+}
+
+// Projects and worktrees
+
+export type Project = {
+  id: string
+  name: string
+  path: string
+  /** Plain folders have a single worktree entry and no Git panel. */
+  isGitRepo: boolean
+  color: string | null
+  collapsed: boolean
+  worktrees: Worktree[]
+}
+
+export type Worktree = {
+  id: string
+  projectId: string
+  name: string
+  path: string
+  /** Null for a plain folder or a detached HEAD. */
+  branch: string | null
+  /** The project's own checkout. It cannot be removed as a worktree. */
+  isPrimary: boolean
+  changes: { files: number; additions: number; deletions: number } | null
+}
+
+// Terminals
+
+export type TerminalInfo = {
+  id: string
+  worktreeId: string
+  title: string
+  cwd: string
+  cols: number
+  rows: number
+  /** Null while it runs. */
+  exitCode: number | null
+  /** Null for a plain shell. */
+  agent: { id: AgentId; state: AgentState; accountId: string | null; since: number } | null
+}
+
+/** Enough to repaint a terminal. Then apply only `terminal.data` events with `seq` above this one. */
+export type TerminalSnapshot = { info: TerminalInfo; data: string; seq: number }
+
+// Layout: one tab strip per worktree, and each tab is a tree of panes.
+
+export type PaneContent =
+  | { kind: 'terminal'; terminalId: string }
+  | { kind: 'file'; path: string }
+  | { kind: 'diff'; path: string; source: DiffSource }
+
+export type PaneNode =
+  | { type: 'leaf'; id: string; content: PaneContent }
+  | {
+      type: 'split'
+      id: string
+      /** `row` puts panes side by side, `column` stacks them. */
+      direction: 'row' | 'column'
+      /** Share of the first child, 0 to 1. */
+      ratio: number
+      children: [PaneNode, PaneNode]
+    }
+
+export type Tab = {
+  id: string
+  /** Set by the user. Null shows the active pane's own title. */
+  customTitle: string | null
+  pinned: boolean
+  activePaneId: string
+  root: PaneNode
+}
+
+export type WorktreeLayout = { tabs: Tab[]; activeTabId: string | null }
+
+export type UiState = {
+  activeWorktreeId: string | null
+  leftSidebar: { open: boolean; width: number }
+  rightSidebar: { open: boolean; width: number; view: 'explorer' | 'search' | 'git' }
+  zoom: number
+}
+
+// Files. Every path is relative to the worktree root and uses "/".
+
+export type FileEntry = {
+  name: string
+  path: string
+  kind: 'file' | 'directory' | 'symlink'
+  ignored: boolean
+}
+
+export type FileContent =
+  | { kind: 'text'; text: string; version: string; readOnly: boolean }
+  | { kind: 'binary'; size: number }
+  | { kind: 'too-large'; size: number }
+
+export type SearchMatch = { path: string; line: number; column: number; length: number; preview: string }
+
+// Git
+
+export type FileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted'
+
+export type GitChange = {
+  path: string
+  /** Only for renames. */
+  previousPath: string | null
+  status: FileStatus
+  additions: number
+  deletions: number
+}
+
+export type GitStatus = {
+  branch: string | null
+  upstream: string | null
+  ahead: number
+  behind: number
+  /** A partly staged file is in both lists. */
+  staged: GitChange[]
+  unstaged: GitChange[]
+  operation: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null
+}
+
+export type GitBranch = {
+  name: string
+  isRemote: boolean
+  isCurrent: boolean
+  upstream: string | null
+  /** Worktree that has it checked out, if any. */
+  worktreeId: string | null
+  lastCommitAt: number
+}
+
+export type GitCommit = {
+  hash: string
+  shortHash: string
+  parents: string[]
+  subject: string
+  body: string
+  author: string
+  authoredAt: number
+  /** Branch and tag names pointing here. */
+  refs: string[]
+}
+
+export type DiffSource = { type: 'unstaged' } | { type: 'staged' } | { type: 'commit'; hash: string }
+
+export type FileDiff = {
+  path: string
+  binary: boolean
+  /** Full sides, so the editor can render inline or side by side. */
+  before: string
+  after: string
+}

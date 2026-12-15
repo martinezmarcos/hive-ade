@@ -1,0 +1,26 @@
+# Plan de Hive
+
+Electron + React + TypeScript. La v1 es solo terminal: sin chat UI.
+
+| Build | Back (Claude) | Front (Astra) |
+|---|---|---|
+| 0 | Scaffold, contrato tipado, backend falso | Nada |
+| 1 | Terminales en proceso aparte, proyectos, persistencia | Diseño glass, layout, sidebar, tabs, splits |
+| 2 | Archivos, Git, worktrees | Explorer, editor, diffs, panel Git |
+| 3 | Cuentas, usage, estado de agentes | Barra de usage, cuentas, notificaciones |
+| 4 | Settings y shortcuts | Pantalla de settings, editor de shortcuts, `Ctrl+K` |
+| 5 | Empaquetado y pruebas | Pulido visual |
+
+Al cerrar cada build, Claude revisa el código del front, integra y prueba la app real.
+
+## Decisiones
+
+- Las cuentas usan el login de cada CLI. Hive nunca ve la contraseña.
+- Los permisos de los agentes arrancan en `ask`. `full-access` es opcional, por agente.
+- Los shortcuts siguen los de Orca en cada sistema y todos se pueden cambiar.
+- En Linux el blur detrás de la ventana lo pone el compositor. `solid` es el respaldo.
+
+## Fuera de la v1
+
+Chat UI, bots, mobile, SSH y VMs, browser, voz, plugins, Jira y Linear, automations, mascotas y
+telemetría.
