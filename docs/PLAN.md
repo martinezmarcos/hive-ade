@@ -22,5 +22,5 @@ Al cerrar cada build, Claude revisa el código del front, integra y prueba la ap
 
 ## Fuera de la v1
 
-Chat UI, bots, mobile, SSH y VMs, browser, voz, plugins, Jira y Linear, automations, mascotas y
+Chat UI, bots, mobile, SSH y VMs, browser, voz, plugins, mascotas y
 telemetría.
