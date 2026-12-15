@@ -39,7 +39,8 @@ export const settingsSchema = section({
     panelOpacity: num(0, 1, 0.4),
     /** Blur of popovers and dialogs in px. Blur behind the window belongs to the compositor. */
     blur: num(0, 64, 24),
-    uiFont: text('Geist'),
+    /** Geist was the default until it stopped being bundled, and settings files store defaults. */
+    uiFont: text('SF Pro Text').transform((font) => (font === 'Geist' ? 'SF Pro Text' : font)),
     uiFontSize: num(11, 18, 13),
     density: pick(['compact', 'comfortable'], 'comfortable'),
     reduceEffects: bool(false)

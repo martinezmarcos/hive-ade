@@ -1,20 +1,5 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/outfit/wght.css';
-
-/* The default interface font, under the name the setting uses. */
-@font-face {
-  font-family: 'Geist';
-  font-weight: 100 900;
-  font-display: block;
-  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Geist';
-  font-weight: 100 900;
-  font-display: block;
-  src: url('@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF;
-}
+@import '@fontsource-variable/inter/wght.css';
 
 * {
   box-sizing: border-box;
@@ -59,6 +44,8 @@ body,
   color-scheme: dark;
   color: var(--ink);
   font: var(--size, 13px)/1.4 var(--ui-font, system-ui);
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
   background: hsl(var(--hue) var(--sat) var(--shell-l) / var(--surface-alpha));
   user-select: none;
 }
@@ -187,7 +174,7 @@ p {
 .window-buttons svg {
   width: 13px;
 }
-.window-buttons button:last-child:hover {
+.window-buttons [aria-label='Close window']:hover {
   background: #99443e;
   color: white;
 }
@@ -383,8 +370,7 @@ p {
   gap: 5px;
   padding: 0 2px 4px 22px;
   color: var(--faint);
-  font-family: ui-monospace, monospace;
-  font-size: 0.77em;
+  font-size: 0.86em;
 }
 .counts {
   flex: none;
@@ -898,17 +884,20 @@ button.danger {
 
 /* Name */
 .wordmark {
-  font-family: 'Outfit Variable', var(--ui-font, system-ui);
-  font-weight: 300;
-  letter-spacing: 0.01em;
-}
-.brand {
-  font-size: 1.5em;
-  line-height: 1;
+  display: block;
+  overflow: visible;
 }
 .app.empty > .wordmark {
-  font-size: 2em;
   animation: breathe 1.8s ease-in-out infinite;
+}
+.home .wordmark-line {
+  stroke-dasharray: 1;
+  animation: draw 0.7s var(--ease);
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
 }
 
 /* Shared motion */
@@ -1850,4 +1839,33 @@ mark {
 }
 .tree-row:is(:hover, :focus-within) .tree-select small {
   opacity: 0;
+}
+
+/* Hints, on UI SDK's tooltip */
+[data-slot='tooltip-content'] {
+  margin: 0;
+  padding: 4px 8px;
+  max-width: 280px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: hsl(var(--hue) var(--sat) var(--modal-l) / max(var(--modal-alpha), 0.94));
+  color: var(--ink);
+  box-shadow: 0 4px 14px #0003;
+  font: 12px/1.35 var(--ui-font, system-ui);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 0.15s,
+    scale 0.15s var(--ease);
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    scale: 0.96;
+  }
+  &[data-instant] {
+    transition: none;
+  }
+  & kbd {
+    margin-left: 7px;
+    font: inherit;
+    color: var(--faint);
+  }
 }
