@@ -14,6 +14,12 @@ import type { State, TerminalRecord } from './state'
 const QUIET_MS = 3_000
 const MAX_HOST_SCROLLBACK = 10_000
 
+/** Exit code for a process that went away with the host. */
+const HOST_LOST = -1
+
+const isFinished = ({ agent, exitCode }: TerminalInfo): boolean =>
+  exitCode !== null && exitCode !== HOST_LOST && (!agent || exitCode === 0)
+
 type Live = {
   info: TerminalInfo
   renamed: boolean
@@ -61,7 +67,10 @@ export class Terminals {
       const session = running.get(record.id)
       running.delete(record.id)
       if (!session && !restoreAll) continue
-      this.add(record, session ?? null)
+      const { info } = this.add(record, session ?? null)
+      if (!isFinished(info)) continue
+      this.live.delete(info.id)
+      await this.deps.host.call('kill', { id: info.id })
     }
     // Nothing on screen could ever reach these.
     for (const id of running.keys()) await this.deps.host.call('kill', { id })
@@ -165,13 +174,15 @@ export class Terminals {
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.info.exitCode = exitCode
     if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'exited', since: Date.now() }
-    this.changed(entry)
+    // Leaving a shell, or an agent that ended well, closes its pane. A failure stays on screen to be read.
+    if (isFinished(entry.info)) void this.api.close(entry.info.id)
+    else this.changed(entry)
   }
 
   /** The host died, and every process with it. */
   onHostLost(): void {
     for (const entry of this.live.values()) {
-      if (!entry.dormant && entry.info.exitCode === null) this.exited(entry, 1)
+      if (!entry.dormant && entry.info.exitCode === null) this.exited(entry, HOST_LOST)
     }
   }
 

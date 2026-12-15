@@ -98,8 +98,10 @@ export interface HiveApi {
     commit(worktreeId: string, message: string, options: { amend: boolean }): Promise<GitCommit>
     suggestMessage(worktreeId: string): Promise<string>
     branches(worktreeId: string): Promise<GitBranch[]>
+    /** A remote branch gets a local one that tracks it. Rejects with `dirty` when changes are in the way. */
     checkout(worktreeId: string, branch: string): Promise<void>
     createBranch(worktreeId: string, name: string, from: string | null): Promise<void>
+    /** Rejects with `dirty` when it has commits found nowhere else and `force` is false. */
     deleteBranch(worktreeId: string, name: string, options: { force: boolean }): Promise<void>
     log(worktreeId: string, options: { limit: number; skip: number }): Promise<GitCommit[]>
     commitFiles(worktreeId: string, hash: string): Promise<GitStatus['staged']>

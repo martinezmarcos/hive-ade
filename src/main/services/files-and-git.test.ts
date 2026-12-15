@@ -1,0 +1,225 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_SETTINGS } from '@shared/contract'
+import type { Agents } from './agents'
+import { decodeText, Files, fuzzyScore } from './files'
+import { cleanMessage, parseNumstat, parseStatus, SourceControl } from './source-control'
+import { cleanEnv } from './shell-env'
+
+let dir: string
+let root: string
+let files: Files
+let git: SourceControl
+const emit = vi.fn()
+const trash = vi.fn(async (path: string) => rmSync(path, { recursive: true }))
+
+const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...identity } })
+const identity = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' }
+const put = (path: string, text: string | Buffer) => {
+  mkdirSync(join(root, path, '..'), { recursive: true })
+  writeFileSync(join(root, path), text)
+}
+const read = (path: string) => readFileSync(join(root, path), 'utf8')
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'hive-files-')))
+  root = join(dir, 'shop')
+  mkdirSync(root)
+  sh(root, 'init', '-q', '-b', 'main')
+  put('.gitignore', 'build/\n')
+  put('src/app.ts', 'one\ntwo\nthree\n')
+  sh(root, 'add', '.')
+  sh(root, 'commit', '-qm', 'first')
+  emit.mockClear()
+  trash.mockClear()
+  const shared = { env: Promise.resolve({ ...cleanEnv(process.env), ...identity }), emit, trash, locate: () => ({ path: root, isGitRepo: true }) }
+  files = new Files({ ...shared, touched: () => {} })
+  git = new SourceControl({ ...shared, settings: () => DEFAULT_SETTINGS, agents: {} as Agents, worktreeIdAt: () => null, refresh: async () => {} })
+})
+afterEach(() => {
+  files.dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('files', () => {
+  it('lists folders first and marks what Git ignores', async () => {
+    put('build/out.js', '')
+    expect(await files.api.list('w', '')).toMatchObject([
+      { name: 'build', kind: 'directory', ignored: true },
+      { name: 'src', kind: 'directory', ignored: false },
+      { name: '.gitignore', kind: 'file', ignored: false }
+    ])
+  })
+
+  it('never leaves the worktree', async () => {
+    writeFileSync(join(dir, 'secret'), 'x')
+    symlinkSync(dir, join(root, 'out'))
+    symlinkSync(join(dir, 'missing'), join(root, 'dangling'))
+    for (const path of ['../secret', '/etc/passwd', 'src/../../secret', 'out/secret', '.git/config']) {
+      await expect(files.api.read('w', path)).rejects.toMatchObject({ code: 'invalid' })
+    }
+    await expect(files.api.write('w', 'dangling', 'x', null)).rejects.toMatchObject({ code: 'invalid' })
+    await expect(files.api.write('w', 'out/new', 'x', null)).rejects.toMatchObject({ code: 'invalid' })
+    // Deleting a link removes the link and not its target.
+    await files.api.trash('w', 'out')
+    expect(trash).toHaveBeenCalledWith(join(root, 'out'))
+  })
+
+  it('refuses to save over a file that changed, and keeps its mode', async () => {
+    execFileSync('chmod', ['755', join(root, 'src/app.ts')])
+    const opened = await files.api.read('w', 'src/app.ts')
+    if (opened.kind !== 'text') throw new Error('expected text')
+    const { version } = await files.api.write('w', 'src/app.ts', 'mine\n', opened.version)
+    expect(statSync(join(root, 'src/app.ts')).mode & 0o777).toBe(0o755)
+    put('src/app.ts', 'an agent wrote this\n')
+    await expect(files.api.write('w', 'src/app.ts', 'mine again\n', version)).rejects.toMatchObject({ code: 'conflict' })
+    expect(read('src/app.ts')).toBe('an agent wrote this\n')
+    await expect(files.api.write('w', 'src/app.ts', '', null)).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('does not overwrite on rename', async () => {
+    put('b.txt', 'b')
+    await expect(files.api.rename('w', 'b.txt', 'src/app.ts')).rejects.toMatchObject({ code: 'conflict' })
+    await expect(files.api.rename('w', 'src', 'src/inner')).rejects.toMatchObject({ code: 'invalid' })
+    await files.api.rename('w', 'b.txt', 'docs/b.txt')
+    expect(read('docs/b.txt')).toBe('b')
+  })
+
+  it('tells when an open folder changes', async () => {
+    await files.api.list('w', 'src')
+    put('src/new.ts', '')
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('files.changed', { worktreeId: 'w', paths: ['src/new.ts'] }))
+  })
+
+  it('searches text, stops at the limit and finds names', async () => {
+    put('src/long.js', `${'x'.repeat(5000)}needle${'y'.repeat(5000)}`)
+    put('a:b.txt', 'a (needle)\n')
+    const query = { text: 'NEEDLE', regex: false, caseSensitive: false, limit: 10 }
+    const { matches } = await files.api.search('w', query)
+    expect(matches.map((m) => [m.path, m.line, m.column])).toEqual([['a:b.txt', 1, 4], ['src/long.js', 1, 5001]])
+    for (const m of matches) expect(m.preview.slice(m.column - 1 - m.previewStart).startsWith('needle')).toBe(true)
+    expect(await files.api.search('w', { ...query, limit: 1 })).toMatchObject({ matches: [{}], truncated: true })
+    expect((await files.api.search('w', { ...query, caseSensitive: true })).matches).toEqual([])
+    await expect(files.api.search('w', { ...query, text: '(', regex: true })).rejects.toMatchObject({ code: 'invalid' })
+    expect(await files.api.find('w', 'app', 5)).toEqual(['src/app.ts'])
+  })
+
+  it('treats bytes it could not save back as binary', () => {
+    expect(decodeText(Buffer.from([0x63, 0x61, 0xe9]))).toBeNull()
+    expect(decodeText(Buffer.from('café'))).toBe('café')
+    expect(fuzzyScore('tabs', 'src/Tabs.tsx')!).toBeGreaterThan(fuzzyScore('tabs', 'test/a/b/s.ts')!)
+  })
+})
+
+describe('source control', () => {
+  it('stages, commits and shows both sides of a partly staged file', async () => {
+    put('src/app.ts', 'one\nTWO\nthree\n')
+    await git.api.stage('w', ['src/app.ts'])
+    put('src/app.ts', 'one\nTWO\nthree\nfour\n')
+    put('new file.txt', 'a\nb\n')
+    expect(await git.api.status('w')).toMatchObject({
+      branch: 'main', upstream: null, operation: null,
+      staged: [{ path: 'src/app.ts', status: 'modified', additions: 1, deletions: 1 }],
+      unstaged: [{ path: 'src/app.ts', additions: 1, deletions: 0 }, { path: 'new file.txt', status: 'untracked', additions: 2 }]
+    })
+    expect(await git.api.diff('w', 'src/app.ts', { type: 'staged' })).toMatchObject({ before: 'one\ntwo\nthree\n', after: 'one\nTWO\nthree\n' })
+    expect(await git.api.diff('w', 'src/app.ts', { type: 'unstaged' })).toMatchObject({ before: 'one\nTWO\nthree\n' })
+    const commit = await git.api.commit('w', 'second\n\n# kept', { amend: false })
+    expect(commit).toMatchObject({ subject: 'second', body: '# kept', refs: ['main'] })
+    expect(await git.api.commitFiles('w', commit.hash)).toMatchObject([{ path: 'src/app.ts', additions: 1, deletions: 1 }])
+    expect((await git.api.diff('w', 'src/app.ts', { type: 'commit', hash: commit.hash })).before).toBe('one\ntwo\nthree\n')
+    const [, first] = await git.api.log('w', { limit: 10, skip: 0 })
+    expect(await git.api.commitFiles('w', first!.hash)).toHaveLength(2)
+    await expect(git.api.commit('w', 'nothing', { amend: false })).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('discards only what was asked, and sends new files to the trash', async () => {
+    put('src/app.ts', 'changed\n')
+    put('*', 'star')
+    put('keep.txt', 'keep')
+    await git.api.discard('w', ['*'])
+    expect(read('src/app.ts')).toBe('changed\n')
+    expect(existsSync(join(root, 'keep.txt'))).toBe(true)
+    expect(trash.mock.calls).toEqual([[join(root, '*')]])
+    await git.api.discard('w', ['src/app.ts'])
+    expect(read('src/app.ts')).toBe('one\ntwo\nthree\n')
+  })
+
+  it('follows a rename', async () => {
+    sh(root, 'mv', 'src/app.ts', 'src/main file.ts')
+    const { staged } = await git.api.status('w')
+    expect(staged).toMatchObject([{ path: 'src/main file.ts', previousPath: 'src/app.ts', status: 'renamed' }])
+    expect((await git.api.diff('w', 'src/main file.ts', { type: 'staged' })).before).toBe('one\ntwo\nthree\n')
+  })
+
+  it('switches branches without losing work', async () => {
+    await git.api.createBranch('w', 'feature', null)
+    await git.api.checkout('w', 'feature')
+    put('src/app.ts', 'feature\n')
+    await git.api.stage('w', ['src/app.ts'])
+    await git.api.commit('w', 'on feature', { amend: false })
+    put('src/app.ts', 'unsaved\n')
+    await expect(git.api.checkout('w', 'main')).rejects.toMatchObject({ code: 'dirty' })
+    expect(read('src/app.ts')).toBe('unsaved\n')
+    await git.api.discard('w', ['src/app.ts'])
+    await git.api.checkout('w', 'main')
+    await expect(git.api.deleteBranch('w', 'feature', { force: false })).rejects.toMatchObject({ code: 'dirty' })
+    await git.api.deleteBranch('w', 'feature', { force: true })
+    expect((await git.api.branches('w')).map((b) => [b.name, b.isCurrent])).toEqual([['main', true]])
+    await expect(git.api.createBranch('w', '--force', null)).rejects.toMatchObject({ code: 'invalid' })
+    await expect(git.api.createBranch('w', 'a b', null)).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('publishes, pulls and refuses to overwrite the remote', async () => {
+    await expect(git.api.push('w')).rejects.toMatchObject({ code: 'invalid' })
+    sh(dir, 'init', '-q', '--bare', '-b', 'main', 'remote.git')
+    sh(root, 'remote', 'add', 'origin', join(dir, 'remote.git'))
+    await git.api.push('w')
+    expect(await git.api.status('w')).toMatchObject({ upstream: 'origin/main', ahead: 0, behind: 0 })
+    sh(dir, 'clone', '-q', 'remote.git', 'other')
+    writeFileSync(join(dir, 'other/x'), 'x')
+    sh(join(dir, 'other'), 'add', '.')
+    sh(join(dir, 'other'), 'commit', '-qm', 'theirs')
+    sh(join(dir, 'other'), 'push', '-q')
+    await git.api.fetch('w')
+    expect(await git.api.status('w')).toMatchObject({ behind: 1 })
+    sh(root, 'commit', '-q', '--allow-empty', '-m', 'mine')
+    await expect(git.api.push('w')).rejects.toMatchObject({ code: 'conflict' })
+    await expect(git.api.pull('w')).rejects.toMatchObject({ code: 'conflict' })
+    sh(root, 'reset', '-q', '--hard', 'HEAD~1')
+    await git.api.pull('w')
+    expect(read('x')).toBe('x')
+  })
+
+  it('shows a conflict and the merge in progress', async () => {
+    sh(root, 'switch', '-qc', 'side')
+    put('src/app.ts', 'side\n')
+    sh(root, 'commit', '-qam', 'side')
+    sh(root, 'switch', '-q', 'main')
+    put('src/app.ts', 'main\n')
+    sh(root, 'commit', '-qam', 'main')
+    expect(() => sh(root, 'merge', '-q', 'side')).toThrow()
+    expect(await git.api.status('w')).toMatchObject({ operation: 'merge', staged: [], unstaged: [{ path: 'src/app.ts', status: 'conflicted' }] })
+    expect((await git.api.diff('w', 'src/app.ts', { type: 'unstaged' })).before).toBe('main\n')
+    await expect(git.api.discard('w', ['src/app.ts'])).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('works before the first commit', async () => {
+    rmSync(join(root, '.git'), { recursive: true })
+    sh(root, 'init', '-q', '-b', 'main')
+    expect(await git.api.log('w', { limit: 5, skip: 0 })).toEqual([])
+    await git.api.stage('w', ['src/app.ts'])
+    expect((await git.api.status('w')).staged).toMatchObject([{ path: 'src/app.ts', status: 'added', additions: 3 }])
+    await git.api.unstage('w', ['src/app.ts'])
+    expect((await git.api.status('w')).staged).toEqual([])
+  })
+
+  it('reads odd names and tidies an agent answer', () => {
+    expect(parseNumstat('1\t2\t\0old\0new\0-\t-\timg.png\0')).toEqual(new Map([['new', { additions: 1, deletions: 2 }], ['img.png', { additions: 0, deletions: 0 }]]))
+    expect(parseStatus('# branch.head (detached)\0? a b\0')).toMatchObject({ branch: null, unstaged: [{ path: 'a b' }] })
+    expect(cleanMessage('```\nAdd x\n```')).toBe('Add x')
+  })
+})

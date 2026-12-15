@@ -135,14 +135,16 @@ describe('terminals on a real PTY', () => {
     await app.terminals.api.close(id)
   }, 30_000)
 
-  it('reports the exit code and ends background children on close', async () => {
+  it('closes a shell that exits and ends background children on close', async () => {
     await startHost()
     const app = await start()
     const project = await app.projects.projectsApi.add(repo())
     const worktreeId = project.worktrees[0]!.id
+    const closed = vi.fn()
+    app.on('terminal.closed', closed)
     const done = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command: 'exit 3' })
-    await vi.waitFor(async () => expect((await app.terminals.api.list())[0]!.exitCode).toBe(3), 4000)
-    await app.terminals.api.close(done.id)
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledWith({ terminalId: done.id }), 4000)
+    expect(await app.terminals.api.list()).toEqual([])
     const busy = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command: `sh -c 'echo $$ > ${dir}/pid; exec sleep 300'` })
     await vi.waitFor(() => expect(readFileSync(join(dir, 'pid'), 'utf8')).toMatch(/\d+\n/), 4000)
     const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
