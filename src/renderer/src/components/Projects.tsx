@@ -73,7 +73,7 @@ export function Projects({ active }: { active?: string }) {
                   <Icon name="chevron" size={13} />
                 </span>
                 <span style={{ color: p.color ?? 'var(--muted)' }}>
-                  <Icon name="folder" />
+                  <Icon name={p.collapsed ? 'folder' : 'folderOpen'} />
                 </span>
                 <strong>{p.name}</strong>
                 <small>{p.worktrees.length}</small>
