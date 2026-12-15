@@ -106,7 +106,7 @@ export function App() {
       style={{ ...style, zoom: ui.zoom }}
     >
       <header className={'titlebar ' + system.platform}>
-        <div className="title-rail" style={{ width: ui.leftSidebar.open ? ui.leftSidebar.width : undefined }}>
+        <div className="title-rail" style={{ width: ui.leftSidebar.open ? ui.leftSidebar.width : 'auto' }}>
           <div className="brand wordmark">hive</div>
           <span className="rail" />
           <Tool
