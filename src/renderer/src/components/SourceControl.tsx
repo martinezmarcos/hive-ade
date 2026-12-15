@@ -7,6 +7,7 @@ import { STATUS_LETTER, useGit } from '../state/git'
 import { openContent } from '../state/layout'
 import { ask } from './Dialogs'
 import { baseName, dirName, FileMark } from './FileMark'
+import { useGlide } from './glide'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
 import { openPalette } from './Palette'
@@ -36,7 +37,7 @@ function Change({
 }) {
   const show = (keep: boolean) => run(openContent(id, { kind: 'diff', path: change.path, source }, { keep }))
   return (
-    <div className={'change ' + change.status}>
+    <div className={'change ' + change.status} data-glide={source.type === 'commit' ? undefined : source.type + change.path}>
       <button
         className="file-row"
         title={(change.previousPath ? change.previousPath + ' → ' : '') + change.path + ' · ' + change.status}
@@ -141,6 +142,8 @@ export function SourceControl({ w }: { w: Worktree }) {
   const agentName = useData((s) => s.agents.find((a) => a.id === agent && a.binaryPath)?.name)
   const message = useDrafts((s) => s[id] ?? '')
   const [busy, setBusy] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  useGlide(list, status ? id : '')
   if (!isRepo)
     return (
       <div className="inspect-message">
@@ -269,10 +272,10 @@ export function SourceControl({ w }: { w: Worktree }) {
           </button>
         </div>
       </form>
-      <ScrollArea className="panel-scroll">
+      <ScrollArea className="panel-scroll" containerRef={list}>
         {!!staged.length && (
           <section>
-            <header className="section-head">
+            <header className="section-head" data-glide="staged">
               <strong>Staged</strong>
               <small>{staged.length}</small>
               <span className="spacer" />
@@ -286,7 +289,7 @@ export function SourceControl({ w }: { w: Worktree }) {
           </section>
         )}
         <section>
-          <header className="section-head">
+          <header className="section-head" data-glide="changes">
             <strong>Changes</strong>
             <small>{unstaged.length}</small>
             <span className="spacer" />
@@ -305,7 +308,9 @@ export function SourceControl({ w }: { w: Worktree }) {
             </Change>
           ))}
         </section>
-        <Log id={id} />
+        <div data-glide="log">
+          <Log id={id} />
+        </div>
       </ScrollArea>
     </div>
   )

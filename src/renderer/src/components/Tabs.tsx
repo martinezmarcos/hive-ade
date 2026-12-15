@@ -7,6 +7,7 @@ import { activate, addTerminal, canReopen, editTab, keepTab, setLayout, useLayou
 import { leaves, reorder } from '../state/tree'
 import { AgentMark } from './AgentMark'
 import { baseName, FileMark } from './FileMark'
+import { useGlide } from './glide'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
 import { Command, PaneCommands } from './Pane'
@@ -18,13 +19,15 @@ export function Tabs({ worktree }: { worktree: string }) {
   const docs = useDocs()
   const list = useRef<HTMLDivElement>(null)
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
+  useGlide(list, worktree)
   useEffect(() => {
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [worktree, tab?.id])
   if (!layout) return null
   return (
-    <div className="tabs">
-      <ScrollArea horizontal className="tab-scroll" role="tablist" label="Worktree tabs" containerRef={list}>
+    <div className="tabs" ref={list}>
+      <ScrollArea horizontal className="tab-scroll" role="tablist" label="Worktree tabs">
+        <i className="glider" />
         {layout.tabs.map((item, index) => {
           const content = leaves(item.root).find((p) => p.id === item.activePaneId)?.content
           const term =
@@ -47,6 +50,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           return (
             <div
               key={item.id}
+              data-glide={item.id}
               className={'tab-item ' + (chosen ? 'chosen ' : '') + (item.id === preview ? 'preview ' : '') + (unsaved ? 'dirty' : '')}
               draggable
               onDragStart={(e) => e.dataTransfer.setData('application/hive-tab', item.id)}
@@ -102,7 +106,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           )
         })}
       </ScrollArea>
-      <div className="new-session">
+      <div className="new-session" data-glide="new">
         <Tool icon="add" title={hint('tab.newTerminal')} onClick={() => action('tab.newTerminal')} />
         <Menu title="Choose session type" icon="down">
           {agents.map((a) => (
@@ -123,6 +127,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           ))}
         </Menu>
       </div>
+      <span data-glide="menu">
       <Menu title="Tab actions">
         {tab && (
           <>
@@ -157,6 +162,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           </>
         )}
       </Menu>
+      </span>
     </div>
   )
 }

@@ -20,6 +20,7 @@ export function Inspector({ view, w }: { view: UiState['rightSidebar']['view']; 
   return (
     <aside className="inspector" aria-label="Worktree inspector">
       <div className="view-switch" data-view={view}>
+        <i className="glider" />
         {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
           <span key={v}>
             <Tool
