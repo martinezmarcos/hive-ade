@@ -10,7 +10,6 @@ import { closeDeleted, openContent, renameInTabs, useLayouts } from '../state/la
 import { leaves } from '../state/tree'
 import { ask } from './Dialogs'
 import { baseName, dirName, FileMark } from './FileMark'
-import { useGlide } from './glide'
 import { Icon, Tool } from './Icons'
 import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
@@ -98,8 +97,6 @@ export function Explorer({ w }: { w: Worktree }) {
   const showIgnored = useData((s) => s.settings.general.showIgnoredFiles)
   const marks = useMemo(() => pathStatuses(status), [status])
   const list = useRef<HTMLDivElement>(null)
-  // The first folder to arrive shows at once. Later changes move.
-  useGlide(list, tree.folders[''] ? id : '')
   const active = useLayouts((s) => {
     const layout = s.byId[id]
     const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
@@ -218,7 +215,6 @@ export function Explorer({ w }: { w: Worktree }) {
               <button
                 key={entry.path}
                 data-path={entry.path}
-                data-glide={entry.path}
                 role="treeitem"
                 aria-level={depth + 1}
                 aria-expanded={folder ? isOpen : undefined}

@@ -1,5 +1,5 @@
 import { ScrollArea } from './ScrollArea'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AgentMark } from './AgentMark'
 import { hive } from '../api'
 import { action, hint } from '../state/actions'
@@ -17,7 +17,6 @@ import {
 } from '../state/projects'
 import { useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
-import { useGlide } from './glide'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
 function elapsed(ms: number) {
@@ -39,8 +38,6 @@ export function Projects({ active }: { active?: string }) {
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
   const activeTerminal = content?.kind === 'terminal' ? content.terminalId : null
-  const list = useRef<HTMLDivElement>(null)
-  useGlide(list, 'projects')
   return (
     <aside className="projects" aria-label="Projects">
       <header className="side-heading">
@@ -52,7 +49,7 @@ export function Projects({ active }: { active?: string }) {
           onClick={() => action('projects.toggleCollapse')}
         />
       </header>
-      <ScrollArea className="project-list" containerRef={list}>
+      <ScrollArea className="project-list">
         {projects.map((p, index) => (
           <section key={p.id} className="project-group">
             <div
@@ -112,7 +109,7 @@ export function Projects({ active }: { active?: string }) {
                 const sessions = terminals
                   .filter((t) => t.worktreeId === w.id)
                 return (
-                  <div key={w.id} data-grow={w.id} className={'tree-group ' + (active === w.id ? 'current' : '')}>
+                  <div key={w.id} className={'tree-group ' + (active === w.id ? 'current' : '')}>
                     <div className="tree-row">
                       <button
                         className="tree-select"
@@ -150,7 +147,6 @@ export function Projects({ active }: { active?: string }) {
                     {sessions.map((t) => (
                       <button
                         key={t.id}
-                        data-glide={t.id}
                         className={'session-link ' + (t.agent?.state ?? '')}
                         aria-current={t.id === activeTerminal}
                         title={t.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? 'Shell'))}
