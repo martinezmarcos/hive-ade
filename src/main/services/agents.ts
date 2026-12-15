@@ -1,0 +1,83 @@
+import { execFile } from 'node:child_process'
+import { access, constants } from 'node:fs/promises'
+import { delimiter, isAbsolute, join } from 'node:path'
+import { HiveError, type AgentId, type AgentInfo, type HiveApi, type Settings } from '@shared/contract'
+import type { Emit } from './events'
+import type { Env } from './shell-env'
+
+type Definition = { name: string; binary: string; installHint: string; fullAccess: string[] }
+
+const AGENTS: Record<AgentId, Definition> = {
+  claude: {
+    name: 'Claude Code', binary: 'claude', fullAccess: ['--dangerously-skip-permissions'],
+    installHint: 'npm install -g @anthropic-ai/claude-code'
+  },
+  codex: {
+    name: 'Codex', binary: 'codex', fullAccess: ['--dangerously-bypass-approvals-and-sandbox'],
+    installHint: 'npm install -g @openai/codex'
+  },
+  antigravity: {
+    name: 'Antigravity', binary: 'agy', fullAccess: ['--dangerously-skip-permissions'],
+    installHint: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  },
+  // OpenCode has no launch flag for this. Its own config decides.
+  opencode: { name: 'OpenCode', binary: 'opencode', fullAccess: [], installHint: 'npm install -g opencode-ai' }
+}
+
+export async function which(command: string, path: string): Promise<string | null> {
+  const candidates = isAbsolute(command) ? [command] : command.includes('/') ? [] : path.split(delimiter).filter(isAbsolute).map((dir) => join(dir, command))
+  for (const candidate of candidates) {
+    if (await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate
+  }
+  return null
+}
+
+const readVersion = (file: string, env: Env): Promise<string | null> =>
+  new Promise((resolve) => {
+    const child = execFile(file, ['--version'], { env, timeout: 10_000, killSignal: 'SIGKILL' }, (error, stdout) =>
+      resolve(error ? null : (/\d+\.\d+[\w.-]*/.exec(stdout)?.[0] ?? null))
+    )
+    child.stdin?.end()
+  })
+
+export class Agents {
+  private known: Promise<AgentInfo[]> | null = null
+
+  constructor(private readonly deps: { env: Promise<Env>; settings: () => Settings; emit: Emit }) {}
+
+  private async detect(): Promise<AgentInfo[]> {
+    const env = await this.deps.env
+    const settings = this.deps.settings()
+    return Promise.all(
+      (Object.keys(AGENTS) as AgentId[]).map(async (id) => {
+        const { name, binary, installHint } = AGENTS[id]
+        const binaryPath = await which(settings.agents[id].command.trim() || binary, env['PATH'] ?? '')
+        return { id, name, installHint, binaryPath, version: binaryPath && (await readVersion(binaryPath, env)) }
+      })
+    )
+  }
+
+  /** Looks the binary up again each time, so a CLI installed a minute ago just works. */
+  async launch(id: AgentId): Promise<{ name: string; file: string; args: string[]; env: Env }> {
+    const agent = Object.hasOwn(AGENTS, id) ? AGENTS[id] : null
+    if (!agent) throw new HiveError('invalid', 'Unknown agent.')
+    const own = this.deps.settings().agents[id]
+    if (!own.enabled) throw new HiveError('invalid', `${agent.name} is turned off in settings.`)
+    const env = { ...(await this.deps.env), ...own.env }
+    const file = await which(own.command.trim() || agent.binary, env['PATH'] ?? '')
+    if (!file) throw new HiveError('not-installed', `${agent.name} is not installed. Install it with: ${agent.installHint}`)
+    return { name: agent.name, file, args: [...(own.permissions === 'full-access' ? agent.fullAccess : []), ...own.args], env }
+  }
+
+  nameOf = (id: AgentId): string => AGENTS[id].name
+
+  readonly api: HiveApi['agents'] = {
+    list: () => (this.known ??= this.detect()),
+    refresh: async () => {
+      this.known = this.detect()
+      const agents = await this.known
+      this.deps.emit('agents.changed', agents)
+      return agents
+    }
+  }
+}

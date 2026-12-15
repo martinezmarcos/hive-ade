@@ -9,9 +9,10 @@ export const METHODS: MethodTable = {
   system: { info: true, pickFolder: true, openExternal: true, readClipboard: true, writeClipboard: true, window: true },
   ui: { get: true, save: true },
   projects: { list: true, add: true, remove: true, update: true, reorder: true },
-  worktrees: { create: true, remove: true, getLayout: true, saveLayout: true },
+  worktrees: { create: true, rename: true, remove: true, getLayout: true, saveLayout: true },
   terminals: {
-    list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, close: true
+    list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, clear: true,
+    close: true
   },
   agents: { list: true, refresh: true },
   accounts: { list: true, setActive: true, rename: true, remove: true, startSignIn: true, cancelSignIn: true },

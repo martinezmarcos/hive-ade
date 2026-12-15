@@ -1,0 +1,92 @@
+import { z } from 'zod'
+import { AGENT_IDS, HiveError, type PaneNode, type UiState, type WorktreeLayout } from '@shared/contract'
+
+/** Everything Hive remembers apart from settings. */
+
+const id = z.string().min(1).max(200)
+const content = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('terminal'), terminalId: id }),
+  z.object({ kind: z.literal('file'), path: z.string() }),
+  z.object({
+    kind: z.literal('diff'),
+    path: z.string(),
+    source: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('unstaged') }),
+      z.object({ type: z.literal('staged') }),
+      z.object({ type: z.literal('commit'), hash: z.string() })
+    ])
+  })
+])
+const pane: z.ZodType<PaneNode> = z.lazy(() =>
+  z.discriminatedUnion('type', [
+    z.object({ type: z.literal('leaf'), id, content }),
+    z.object({
+      type: z.literal('split'), id, direction: z.enum(['row', 'column']), ratio: z.number().min(0).max(1),
+      children: z.tuple([pane, pane])
+    })
+  ])
+)
+const layoutSchema: z.ZodType<WorktreeLayout> = z.object({
+  tabs: z
+    .array(z.object({ id, customTitle: z.string().nullable(), pinned: z.boolean(), activePaneId: id, root: pane }))
+    .max(500),
+  activeTabId: id.nullable()
+})
+
+const DEFAULT_UI: UiState = {
+  activeWorktreeId: null,
+  leftSidebar: { open: true, width: 260 },
+  rightSidebar: { open: false, width: 300, view: 'explorer' },
+  zoom: 1
+}
+const width = z.number().min(100).max(2000)
+const uiSchema: z.ZodType<UiState> = z.object({
+  activeWorktreeId: id.nullable(),
+  leftSidebar: z.object({ open: z.boolean(), width }),
+  rightSidebar: z.object({ open: z.boolean(), width, view: z.enum(['explorer', 'search', 'git']) }),
+  zoom: z.number().min(0.5).max(3)
+})
+
+const projectSchema = z.object({
+  id, name: z.string().min(1), path: z.string().min(1),
+  color: z.string().nullable().catch(null), collapsed: z.boolean().catch(false)
+})
+export type ProjectRecord = z.infer<typeof projectSchema>
+
+const terminalSchema = z.object({
+  id, worktreeId: id, cwd: z.string(), agentId: z.enum(AGENT_IDS).nullable(),
+  title: z.string(), renamed: z.boolean(), cols: z.number().int(), rows: z.number().int()
+})
+export type TerminalRecord = z.infer<typeof terminalSchema>
+
+/** Drops broken entries one by one, so a single bad record never takes the rest with it. */
+const listOf = <T>(schema: z.ZodType<T>) =>
+  z.array(z.unknown()).catch([]).transform((items) => items.flatMap((item) => schema.safeParse(item).data ?? []))
+const mapOf = <T>(schema: z.ZodType<T>) =>
+  z.record(z.string(), z.unknown()).catch({}).transform((map) =>
+    Object.fromEntries(
+      Object.entries(map).flatMap(([key, value]) => {
+        const parsed = schema.safeParse(value)
+        return parsed.success ? [[key, parsed.data]] : []
+      })
+    ) as Record<string, T>
+  )
+
+const stateSchema = z.object({
+  projects: listOf(projectSchema),
+  terminals: listOf(terminalSchema),
+  layouts: mapOf(layoutSchema),
+  worktreeNames: mapOf(z.string()),
+  ui: uiSchema.catch(DEFAULT_UI)
+})
+export type State = z.infer<typeof stateSchema>
+
+export const parseState = (raw: unknown): State => stateSchema.parse(raw && typeof raw === 'object' ? raw : {})
+
+function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) throw new HiveError('invalid', `The ${what} is not valid.`)
+  return parsed.data
+}
+export const checkLayout = (value: unknown) => check(layoutSchema, value, 'layout')
+export const checkUi = (value: unknown) => check(uiSchema, value, 'window state')

@@ -8,7 +8,10 @@ const shared = { '@shared': resolve('src/shared') }
 export default defineConfig({
   main: {
     resolve: { alias: shared },
-    build: { rollupOptions: { input: resolve('src/main/index.ts') } }
+    build: {
+      // The PTY host runs as its own process, so it needs its own entry file.
+      rollupOptions: { input: { index: resolve('src/main/index.ts'), 'pty-host': resolve('src/pty-host/index.ts') } }
+    }
   },
   preload: {
     resolve: { alias: shared },
