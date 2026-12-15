@@ -5,7 +5,6 @@ import { hive } from '../api'
 import { run, useData } from '../state/data'
 import { projectFor, promptFor, startWork, useInbox } from '../state/inbox'
 import { AgentMark } from './AgentMark'
-import { Stage } from './Art'
 import { Choice } from './Choice'
 import { Icon, Tool } from './Icons'
 import { Prose } from './Prose'
@@ -69,9 +68,7 @@ export function Inbox() {
         )}
       </header>
       {connecting ? (
-        <Stage art="horse">
-          <Connections connections={connections} />
-        </Stage>
+        <Connections connections={connections} />
       ) : (
         <div className="view-body">
           <ScrollArea className="inbox-list">
@@ -106,13 +103,7 @@ export function Inbox() {
               </p>
             )}
           </ScrollArea>
-          {open ? (
-            <Detail key={open.id} item={open} />
-          ) : (
-            <Stage art="horse">
-              <p className="view-note inbox-none">{items.length ? 'Choose an item to read it.' : ''}</p>
-            </Stage>
-          )}
+          {open ? <Detail key={open.id} item={open} /> : <p className="view-note inbox-none">{items.length ? 'Choose an item to read it.' : ''}</p>}
         </div>
       )}
     </main>

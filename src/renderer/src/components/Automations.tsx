@@ -7,7 +7,6 @@ import { useInbox } from '../state/inbox'
 import { showSession } from '../state/projects'
 import { showView } from '../state/view'
 import { AgentMark } from './AgentMark'
-import { Stage } from './Art'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
@@ -47,60 +46,58 @@ export function Automations() {
           </button>
         )}
       </header>
-      <Stage art="helmet">
-        <ScrollArea className="view-scroll">
-          <div className="view-column">
-            {!projects.length ? (
-              <p className="view-lead">Add a project first. Automations run an agent in it.</p>
-            ) : editing ? (
-              <Editor key={editing.id ?? 'new'} id={editing.id} initial={editing.draft} done={() => setEditing(null)} />
-            ) : (
-              <>
-                <p className="view-lead">Agents that start by themselves, at a time or when something new reaches your inbox. They run while Hive is open.</p>
-                {!!automations.length && (
-                  <ul className="connections automations">
-                    {automations.map((a) => {
-                      const last = runs.find((r) => r.automationId === a.id)
-                      const project = projects.find((p) => p.id === a.projectId)
-                      return (
-                        <li key={a.id} className={a.enabled ? '' : 'paused'}>
-                          <div className="connection">
-                            <AgentMark agent={a.agentId} size={17} />
-                            <button
-                              className="automation-name"
-                              onClick={() => {
-                                const { id, nextRunAt: _next, ...draft } = a
-                                setEditing({ id, draft })
-                              }}
-                            >
-                              <strong>{a.name}</strong>
-                              <small>
-                                {describeTrigger(a.trigger)} · {project?.name ?? 'Project removed'}
-                              </small>
-                              {last && <small className={last.status}>{lastRun(last)}</small>}
-                            </button>
-                            <Toggle label={'Turn on ' + a.name} on={a.enabled} onChange={(on) => toggle(a, on)} />
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-                <h2 className="view-section">Start from an example</h2>
-                <div className="templates">
-                  {TEMPLATES.map((t) => (
-                    <button key={t.name} onClick={() => setEditing({ id: null, draft: newDraft(t) })}>
-                      <strong>{t.name}</strong>
-                      <span>{t.about}</span>
-                      <small>{describeTrigger(t.trigger)}</small>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </ScrollArea>
-      </Stage>
+      <ScrollArea className="view-scroll">
+        <div className="view-column">
+          {!projects.length ? (
+            <p className="view-lead">Add a project first. Automations run an agent in it.</p>
+          ) : editing ? (
+            <Editor key={editing.id ?? 'new'} id={editing.id} initial={editing.draft} done={() => setEditing(null)} />
+          ) : (
+            <>
+              <p className="view-lead">Agents that start by themselves, at a time or when something new reaches your inbox. They run while Hive is open.</p>
+              {!!automations.length && (
+                <ul className="connections automations">
+                  {automations.map((a) => {
+                    const last = runs.find((r) => r.automationId === a.id)
+                    const project = projects.find((p) => p.id === a.projectId)
+                    return (
+                      <li key={a.id} className={a.enabled ? '' : 'paused'}>
+                        <div className="connection">
+                          <AgentMark agent={a.agentId} size={17} />
+                          <button
+                            className="automation-name"
+                            onClick={() => {
+                              const { id, nextRunAt: _next, ...draft } = a
+                              setEditing({ id, draft })
+                            }}
+                          >
+                            <strong>{a.name}</strong>
+                            <small>
+                              {describeTrigger(a.trigger)} · {project?.name ?? 'Project removed'}
+                            </small>
+                            {last && <small className={last.status}>{lastRun(last)}</small>}
+                          </button>
+                          <Toggle label={'Turn on ' + a.name} on={a.enabled} onChange={(on) => toggle(a, on)} />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              <h2 className="view-section">Start from an example</h2>
+              <div className="templates">
+                {TEMPLATES.map((t) => (
+                  <button key={t.name} onClick={() => setEditing({ id: null, draft: newDraft(t) })}>
+                    <strong>{t.name}</strong>
+                    <span>{t.about}</span>
+                    <small>{describeTrigger(t.trigger)}</small>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </ScrollArea>
     </main>
   )
 }
