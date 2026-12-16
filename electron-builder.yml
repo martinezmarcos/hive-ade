@@ -11,6 +11,7 @@ files:
   - '!node_modules/node-addon-api/**'
 extraResources:
   - NOTICE
+  - LICENSE
 # node-pty uses Node-API, so the binary npm built works in any Electron.
 npmRebuild: false
 publish: null
