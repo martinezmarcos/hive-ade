@@ -5,6 +5,7 @@ import { hive } from '../api'
 import { action } from '../state/actions'
 import { data, report, run, useData } from '../state/data'
 import { addTerminal, openContent } from '../state/layout'
+import { showView } from '../state/view'
 import { addProject, select, selected, showSession, worktrees } from '../state/projects'
 import { AgentMark } from './AgentMark'
 import { ask } from './Dialogs'
@@ -18,7 +19,7 @@ export const openPalette = (mode: Mode) => usePalette.setState({ mode })
 const close = () => usePalette.setState({ mode: null })
 
 const COMMANDS: ActionId[] = [
-  'inbox.open', 'automations.open', 'accounts.open',
+  'app.settings', 'inbox.open', 'automations.open', 'accounts.open',
   'worktree.create', 'worktree.rename', 'tab.reopen', 'tab.rename', 'terminal.splitRight', 'terminal.splitDown',
   'sidebar.explorer', 'sidebar.search', 'sidebar.git', 'sidebar.left', 'sidebar.right', 'explorer.toggleHidden',
   'zoom.in', 'zoom.out', 'zoom.reset'
@@ -79,6 +80,17 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
       icon: <AgentMark agent={a.id} />,
       note: a.id === settings.agents.default ? keyNote('tab.newAgent') : undefined,
       run: start(a)
+    })),
+    ...settings.general.quickCommands.map((entry, index) => ({
+      id: `quick:${index}:${entry.id}`,
+      label: entry.name,
+      group: 'Quick commands',
+      icon: <AgentMark />,
+      run: () => {
+        after?.()
+        showView('work')
+        run(addTerminal(worktreeId, null, { command: entry.command }))
+      }
     }))
   ]
 }
@@ -91,6 +103,11 @@ function Everything({ filesOnly }: { filesOnly: boolean }) {
   const items: Item[] = []
   if (!filesOnly) {
     if (w) items.push(...sessionItems(w.id, close).filter((i) => includes('new ' + i.label, query)))
+    if (w) data().settings.general.openIn.forEach((entry, index) => {
+      const label = 'Open in ' + entry.name
+      if (includes(label, query)) items.push({ id: 'open-in:' + index, label, group: 'Worktree', icon: <Icon name="link" />,
+        run: () => { close(); run(hive.worktrees.openIn(w.id, entry.name)) } })
+    })
     for (const tree of worktrees()) {
       const project = projects.find((p) => p.id === tree.projectId)!.name
       if (includes(project + ' ' + tree.name + ' ' + tree.branch, query))

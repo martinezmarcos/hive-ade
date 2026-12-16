@@ -34,7 +34,7 @@ export function Projects({ active }: { active?: string }) {
     const timer = setInterval(() => setNow(Date.now()), 15000)
     return () => clearInterval(timer)
   }, [])
-  const { projects, terminals } = useData()
+  const { projects, terminals, settings } = useData()
   const view = useView((s) => s.view)
   const unread = useInbox((s) => s.items.filter((i) => i.unread).length)
   const treeIds = projects.flatMap((p) => p.worktrees.map((w) => w.id))
@@ -146,6 +146,7 @@ export function Projects({ active }: { active?: string }) {
                         <button title={hint('worktree.rename')} onClick={() => run(renameTree(w))}>
                           Rename worktree
                         </button>
+                        {settings.general.openIn.map((entry, i) => <button key={i} onClick={() => run(hive.worktrees.openIn(w.id, entry.name))}>Open in {entry.name}</button>)}
                         {!w.isPrimary && (
                           <button title={hint('worktree.delete')} onClick={() => run(removeTree(w))}>
                             Remove worktree
@@ -192,10 +193,12 @@ export function Projects({ active }: { active?: string }) {
           </section>
         ))}
       </ScrollArea>
-      <button className="add-project" title="Add project folder" onClick={() => run(addProject())}>
+      <div className="project-footer"><button className="add-project" title="Add project folder" onClick={() => run(addProject())}>
         <Icon name="add" />
         Add project
       </button>
+        <Tool icon="settings" title={hint('app.settings')} aria-pressed={view === 'settings'} onClick={() => showView('settings')} />
+      </div>
     </aside>
   )
 }

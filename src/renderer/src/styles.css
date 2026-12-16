@@ -2600,3 +2600,49 @@ button.link {
     display: none;
   }
 }
+
+.project-footer { display: flex; align-items: center; border-top: 1px solid var(--line); margin-top: 5px }
+.project-footer .add-project { flex: 1; margin: 0; border: 0 }
+.settings { container-type: inline-size; animation-duration: var(--t); animation-timing-function: var(--ease) }
+.settings-search { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }
+.settings .settings-search input { width: min(180px, 32cqw); margin: 0 }
+.settings-nav { width: 148px; flex: none; border-right: 1px solid var(--line) }
+.settings-nav nav { padding: 16px 8px }
+.settings-nav button { width: 100%; justify-content: flex-start; padding: 6px 10px; color: var(--muted) }
+.settings-nav button[aria-current=true] { background: var(--wash); color: var(--ink); font-weight: 550 }
+.settings .view-scroll { min-width: 0 }
+.settings-column { width: min(720px,100%); padding-top: 18px }
+.settings-section:not(:has(.setting-row)), .setting-group:not(:has(.setting-row)), .settings-column:has(.setting-row) .settings-empty { display: none }
+.settings-list .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; min-height: 44px }
+.setting-label { min-width: 0; overflow-wrap: anywhere }
+.settings small { display: block; color: var(--muted); font-size: .88em; margin-top: 3px }
+.settings .form-error { color: var(--red) }
+.setting-control { justify-content: flex-end; min-width: 0; max-width: 62%; gap: 5px }
+.settings .setting-control input { width: min(162px,100%); min-width: 0; margin: 0 }
+.settings .setting-control input[type=range] { width: 96px; height: 20px; padding: 0; accent-color: var(--accent) }
+.settings .setting-control input[type=color] { width: 38px; padding: 3px }
+.setting-control output { font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; color: var(--muted) }
+.setting-control button:not(.tool,.toggle,.choice) { padding: 4px 7px; background: var(--wash); border: 1px solid var(--line) }
+.setting-control .chord { gap: 5px }
+.chord span { color: var(--muted) }
+.settings-list .setting-group { padding: 14px 0 0; border: none }
+.setting-group h3 { font-weight: 550; margin: 4px 0 7px }
+.settings-list:has(.setting-group) { border: 0 }
+.settings-list:has(.setting-group) > .setting-row { border: 1px solid var(--line); border-radius: 9px }
+.command-list, .command-entry { display: grid; gap: 6px; min-width: 0 }
+.command-entry { padding-bottom: 6px }
+.change-children { padding-left: 12px }
+.changes-tree .file-row small { display: none }
+@container (max-width: 620px) {
+  .settings-nav { width: 108px }
+  .settings-nav nav { padding: 10px 4px }
+  .settings-column { padding: 11px 10px 28px }
+  .settings-list .setting-row { flex-wrap: wrap; gap: 5px 10px; padding: 9px }
+  .setting-control { max-width: 100%; margin-left: auto }
+}
+.env-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.env-entry > span { overflow-wrap: anywhere }
+.env-entry textarea { width: min(160px,100%); min-width: 0; resize: vertical }
+.settings .command-list form { padding: 0; display: flex; flex-wrap: wrap; gap: 6px }
+
+.settings .setting-warning { color: var(--amber) }

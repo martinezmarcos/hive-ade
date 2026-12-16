@@ -1,3 +1,4 @@
+import { settingsQueue } from './settingsQueue'
 import { create } from 'zustand'
 import {
   DEFAULT_SETTINGS,
@@ -38,6 +39,8 @@ export function run(task: Promise<unknown>) {
   void task.catch(report)
 }
 
+export const settingsWrites = settingsQueue(hive.settings, (settings) => useData.setState({ settings }), report)
+
 let uiWrite = Promise.resolve()
 export function updateUi(patch: Partial<UiState>) {
   const ui = { ...data().ui!, ...patch }
@@ -69,7 +72,10 @@ export function connect() {
   const off = [
     hive.on('projects.changed', (v) => changed('projects', v)),
     hive.on('agents.changed', (v) => changed('agents', v)),
-    hive.on('settings.changed', (v) => changed('settings', v)),
+    hive.on('settings.changed', (v) => {
+      seen.add('settings')
+      settingsWrites.receive(v)
+    }),
     hive.on('terminal.changed', (t) => terminals((items) =>
         items.some((i) => i.id === t.id) ? items.map((i) => (i.id === t.id ? t : i)) : [...items, t]
       )),
@@ -87,6 +93,7 @@ export function connect() {
       .then(([projects, agents, settings, initial, system, ui]) => {
         if (!live) return
         listed = true
+        if (!seen.has('settings')) settingsWrites.receive(settings)
         const current = data()
         useData.setState({
           ready: true,
@@ -94,8 +101,7 @@ export function connect() {
           ui,
           terminals: pending.reduce((items, edit) => edit(items), initial),
           projects: seen.has('projects') ? current.projects : projects,
-          agents: seen.has('agents') ? current.agents : agents,
-          settings: seen.has('settings') ? current.settings : settings
+          agents: seen.has('agents') ? current.agents : agents
         })
       })
       .catch((error) => {
