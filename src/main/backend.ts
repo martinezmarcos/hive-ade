@@ -20,7 +20,7 @@ import { Terminals } from './services/terminals'
 
 const ACTIVE_REFRESH_MS = 3_000
 
-export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; dispose: () => void }
+export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; shuttingDown: () => void; dispose: () => void }
 
 export async function createBackend(window: () => BrowserWindow | null): Promise<Backend> {
   const dataDir = app.getPath('userData')
@@ -48,7 +48,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const signals = new AgentSignals(join(dataDir, 'signals'))
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
-  const terminals: Terminals = new Terminals({ store, closedStore, env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
+  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
 
   const locate = (id: string) => projects.locate(id)
   const trash = (path: string) => shell.trashItem(path)
@@ -227,6 +227,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     api,
     transparentWindow,
     refresh: () => void projects.refresh(),
+    shuttingDown: () => terminals.hold(),
     dispose: () => {
       clearInterval(timer)
       files.dispose()

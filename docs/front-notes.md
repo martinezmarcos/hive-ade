@@ -50,6 +50,8 @@ Main decides when to run (`src/main/services/automations.ts`) and opens the agen
 
 **Closing** a tab keeps its process for a minute, for Reopen. After that a shell comes back with its old text and a new process, and an agent with its conversation. Quitting Hive ends the process of what was closed, but the tab can still be reopened the next time, with its text or conversation (`closed.json`, up to 1,000 lines of each shell).
 
+**Restarting the computer.** The PTY host writes the screen and the folder of every open terminal to `screens/`, at most 3 s after new output and at once on SIGTERM. A shell starts again there, under its old text. An agent goes on with its conversation, and one whose conversation is not known gets its old text. While the system shuts down, or when a signal ended a shell, its pane is not taken for closed.
+
 Open: there is no screen yet for the notification, usage and `onSwitch` settings (build 4).
 
 # Build 4

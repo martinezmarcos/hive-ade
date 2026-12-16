@@ -1,7 +1,9 @@
+import { mkdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import headless from '@xterm/headless'
 import { spawn, type IPty } from 'node-pty'
-import type { HostEvent, SessionState, SpawnSpec } from './protocol'
+import type { HostEvent, SavedScreen, SessionState, SpawnSpec } from './protocol'
 import { STATUS_REPLY, StatusBoard } from './status'
 
 /** Output is merged for this long, so a busy agent costs a few messages per frame and not hundreds. */
@@ -12,10 +14,12 @@ const LOW_WATER = 200_000
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
 
-/** A process plus a headless copy of its screen, which is what lets a window reattach later. */
-/** Snapshots are kept on disk, one for each closed terminal. */
+/** Snapshots are kept on disk, one for each terminal. */
 const SNAPSHOT_LINES = 1000
+/** The most that a power cut can take. */
+const SAVE_EVERY_MS = 3_000
 
+/** A process plus a headless copy of its screen, which is what lets a window reattach later. */
 export class Session {
   readonly state: SessionState
   private readonly pty: IPty
@@ -32,9 +36,11 @@ export class Session {
   private paused = false
   private lastActivity = 0
   private readonly board = new StatusBoard()
+  private saveTimer: NodeJS.Timeout | null = null
+  private cwd: string | null = null
 
   constructor(
-    spec: SpawnSpec,
+    private readonly spec: SpawnSpec,
     private readonly emit: (event: HostEvent) => void
   ) {
     this.screen = new headless.Terminal({
@@ -83,7 +89,8 @@ export class Session {
     this.pty.onExit(({ exitCode, signal }) => {
       this.flush()
       this.state.exitCode = signal ? 128 + signal : exitCode
-      this.emit({ event: 'exit', id: spec.id, exitCode: this.state.exitCode })
+      this.save()
+      this.emit({ event: 'exit', id: spec.id, exitCode: this.state.exitCode, ...(signal ? { killed: true } : {}) })
     })
   }
 
@@ -103,6 +110,7 @@ export class Session {
       this.unconfirmed.push({ seq: this.seq, size: data.length })
       this.emit({ event: 'data', id: this.state.id, data, seq: this.seq })
     }
+    this.saveSoon()
     const now = Date.now()
     if (!this.attached && now - this.lastActivity > ACTIVITY_EVERY_MS) {
       this.lastActivity = now
@@ -140,9 +148,40 @@ export class Session {
   /** Only the normal screen: what a full-screen program drew means nothing once it is gone. */
   snapshot(): Promise<string> {
     this.flush()
-    return new Promise((resolve) =>
-      this.screen.write('', () => resolve(this.serializer.serialize({ scrollback: SNAPSHOT_LINES, excludeAltBuffer: true, excludeModes: true })))
-    )
+    return new Promise((resolve) => this.screen.write('', () => resolve(this.text())))
+  }
+
+  private text = (): string => this.serializer.serialize({ scrollback: SNAPSHOT_LINES, excludeAltBuffer: true, excludeModes: true })
+
+  private saveSoon(): void {
+    if (this.spec.saveTo) this.saveTimer ??= setTimeout(() => this.save(), SAVE_EVERY_MS)
+  }
+
+  /** At once, because the computer may be shutting down. */
+  save(): void {
+    const { saveTo } = this.spec
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = null
+    if (!saveTo) return
+    try {
+      if (process.platform === 'linux' && this.state.exitCode === null) this.cwd = readlinkSync(`/proc/${this.pty.pid}/cwd`)
+    } catch {
+      // It just ended. The last folder still counts.
+    }
+    try {
+      mkdirSync(dirname(saveTo), { recursive: true, mode: 0o700 })
+      writeFileSync(`${saveTo}.tmp`, JSON.stringify({ screen: this.text(), cwd: this.cwd } satisfies SavedScreen), { mode: 0o600 })
+      renameSync(`${saveTo}.tmp`, saveTo)
+    } catch (error) {
+      console.error(new Date().toISOString(), 'could not save a screen', error)
+    }
+  }
+
+  /** For a terminal that was closed on purpose. */
+  forget(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = null
+    if (this.spec.saveTo) rmSync(this.spec.saveTo, { force: true })
   }
 
   detach(): void {
@@ -170,7 +209,10 @@ export class Session {
 
   clear(): void {
     this.flush()
-    this.screen.write('', () => this.screen.clear())
+    this.screen.write('', () => {
+      this.screen.clear()
+      this.saveSoon()
+    })
   }
 
   /** Resolves when the process is gone. */
