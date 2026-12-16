@@ -209,7 +209,7 @@ export class Projects {
     }
   }
 
-  readonly worktreesApi: HiveApi['worktrees'] = {
+  readonly worktreesApi: Omit<HiveApi['worktrees'], 'openIn'> = {
     create: async ({ projectId, name, branch, baseRef }) => {
       const project = this.list().find((p) => p.id === this.record(projectId).id)!
       if (!project.isGitRepo) throw new HiveError('invalid', 'Only a Git project can have worktrees.')

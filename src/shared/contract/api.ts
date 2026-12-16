@@ -19,6 +19,12 @@ export interface HiveApi {
     readClipboard(): Promise<string>
     writeClipboard(text: string): Promise<void>
     window(action: 'minimize' | 'toggle-maximize' | 'close'): Promise<void>
+    /** Installed font families. Empty where the system cannot list them, so always allow typing a name. */
+    fonts(): Promise<FontFamily[]>
+    /** Shows one now, whatever the settings and the focus say. Rejects when the system has none. The desktop may still hide it. */
+    testNotification(): Promise<void>
+    /** Closes Hive and opens it again. Terminals keep running. Save what is pending first. */
+    restart(): Promise<void>
   }
   ui: {
     get(): Promise<UiState>
@@ -38,6 +44,8 @@ export interface HiveApi {
     rename(worktreeId: string, name: string): Promise<void>
     /** Rejects with `dirty` when there are uncommitted changes and `force` is false. Keeps the branch. */
     remove(worktreeId: string, options: { force: boolean }): Promise<void>
+    /** Runs one of `general.openIn`, by name, with the worktree's folder as its last argument. */
+    openIn(worktreeId: string, name: string): Promise<void>
     getLayout(worktreeId: string): Promise<WorktreeLayout>
     saveLayout(worktreeId: string, layout: WorktreeLayout): Promise<void>
   }
@@ -146,6 +154,8 @@ export type SystemInfo = {
   /** Whether this window was created transparent. */
   transparentWindow: boolean
 }
+
+export type FontFamily = { name: string; monospace: boolean }
 
 export type CreateTerminal = {
   worktreeId: string

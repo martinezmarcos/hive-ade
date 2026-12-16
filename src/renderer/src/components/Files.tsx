@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view'
 import type { DiffSource, FileDiff } from '@shared/contract'
 import { hive } from '../api'
 import { viewerExtensions } from '../editor/setup'
-import { run, useData } from '../state/data'
+import { settingsWrites, run, useData } from '../state/data'
 import { attachView, docAt, docKey, openDoc, reloadDoc, saveDoc, useDocs } from '../state/docs'
 import { keepTab, openContent } from '../state/layout'
 import { FileMark } from './FileMark'
@@ -193,7 +193,7 @@ export function DiffPane({
         <Tool
           icon={sideBySide ? 'column' : 'row'}
           title={sideBySide ? 'Show inline' : 'Show side by side'}
-          onClick={() => run(hive.settings.update({ git: { diffView: sideBySide ? 'inline' : 'side-by-side' } }))}
+          onClick={() => run(settingsWrites.update({ git: { diffView: sideBySide ? 'inline' : 'side-by-side' } }))}
         />
         <Tool
           icon="file"

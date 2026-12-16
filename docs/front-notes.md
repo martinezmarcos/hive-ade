@@ -49,3 +49,9 @@ Main decides when to run (`src/main/services/automations.ts`) and opens the agen
 **Restarting** swaps the terminal inside its pane (`restartAgent`). Claude Code goes on with the same conversation, Codex begins a new one.
 
 Open: there is no screen yet for the notification, usage and `onSwitch` settings (build 4).
+
+# Build 4
+
+Settings opens from the sidebar gear, the palette, or the configured Open settings shortcut. All eight sections support search and confirmed resets. Slider edits preview immediately and share the renderer’s settings write queue. Shortcut conflicts stay editable. General supplies the palette and menus with quick commands and Open in applications. Source Control can fold changes by folder and stage or unstage its descendants.
+
+Chromium verification on the fake backend covered every section at 1440×900 and 760×480 in dark glass, light glass and solid. Interaction checks covered recording, conflicts, argument and environment editing, command ordering and launch, section resets, unsaved-file restart confirmation and folder staging. Checked in Electron too: installed fonts, opening a folder in another application, quick commands, sending the test notification, staging folders in a real repository, and restarting with a terminal still running. No new contract requests.

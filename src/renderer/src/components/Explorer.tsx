@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { HiveError, type FileEntry, type Worktree } from '@shared/contract'
 import { hive } from '../api'
 import { hint } from '../state/actions'
-import { run, useData } from '../state/data'
+import { settingsWrites, run, useData } from '../state/data'
 import { isDirty } from '../state/docs'
 import { pathStatuses, STATUS_LETTER, useGit } from '../state/git'
 import { closeDeleted, openContent, renameInTabs, useLayouts } from '../state/layout'
@@ -174,7 +174,7 @@ export function Explorer({ w }: { w: Worktree }) {
           icon="eye"
           title={hint('explorer.toggleHidden')}
           aria-pressed={showIgnored}
-          onClick={() => run(hive.settings.update({ general: { showIgnoredFiles: !showIgnored } }))}
+          onClick={() => run(settingsWrites.update({ general: { showIgnoredFiles: !showIgnored } }))}
         />
       </header>
       {tree.error && <p className="panel-note">{tree.error}</p>}

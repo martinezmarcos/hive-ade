@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { matchKey } from '@shared/contract'
 import { hive } from './api'
+import { SettingsView } from './components/settings/Settings'
 import { Projects } from './components/Projects'
 import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
@@ -16,7 +17,7 @@ import { Wordmark } from './components/Wordmark'
 import { Slide } from './components/Slide'
 import { Tool, Icon } from './components/Icons'
 import { action, hint } from './state/actions'
-import { connect, data, flushUi, run, updateUi, useData } from './state/data'
+import { connect, data, flushUi, run, settingsWrites, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts, useLayouts } from './state/layout'
 import { selected } from './state/projects'
@@ -49,6 +50,25 @@ function guardUnsaved(e: BeforeUnloadEvent) {
   )
 }
 
+async function restart() {
+  if (anyDirty()) {
+    const confirmed = await ask({
+      title: 'Restart with unsaved files?',
+      message: 'Restarting discards your unsaved edits.',
+      submit: 'Discard and restart',
+      danger: true
+    })
+    if (!confirmed) return
+  }
+  await Promise.all([settingsWrites.flush(), flushLayouts(), flushUi()])
+  leaving = true
+  try {
+    await hive.system.restart()
+  } finally {
+    leaving = false
+  }
+}
+
 export function App() {
   const { ready, error, settings, system, ui, terminals } = useData()
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
@@ -67,6 +87,7 @@ export function App() {
   }, [terminals])
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-recording="true"]')) return
       if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open:not([role=tooltip])')) return
       const match = matchKey(e, {
         platform: data().system!.platform,
@@ -152,7 +173,7 @@ export function App() {
                 onClick={() =>
                   run(
                     v === 'close'
-                      ? Promise.all([flushLayouts(), flushUi()]).then(() => hive.system.window(v))
+                      ? Promise.all([settingsWrites.flush(), flushLayouts(), flushUi()]).then(() => hive.system.window(v))
                       : hive.system.window(v)
                   )
                 }
@@ -167,7 +188,7 @@ export function App() {
         </Slide>
         {ui.leftSidebar.open && side(true)}
         <div className="card">
-          {view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
+          {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
           {inspecting && side(false)}
           <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />

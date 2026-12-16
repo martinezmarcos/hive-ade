@@ -13,6 +13,8 @@ import { Menu } from './Menu'
 import { openPalette } from './Palette'
 import { ScrollArea } from './ScrollArea'
 
+import { ChangeFolders } from './ChangeFolders'
+
 const PAGE = 40
 /** Half-written messages, per worktree. */
 const useDrafts = create<Record<string, string>>(() => ({}))
@@ -138,6 +140,7 @@ export function SourceControl({ w }: { w: Worktree }) {
   const id = w.id
   const { status, error } = useGit((s) => s[id]) ?? { status: null, error: '' }
   const isRepo = useData((s) => s.projects.find((p) => p.id === w.projectId)?.isGitRepo)
+  const tree = useData(s => s.settings.git.changesView === 'tree')
   const agent = useData((s) => s.settings.git.commitMessageAgent)
   const agentName = useData((s) => s.agents.find((a) => a.id === agent && a.binaryPath)?.name)
   const message = useDrafts((s) => s[id] ?? '')
@@ -281,11 +284,11 @@ export function SourceControl({ w }: { w: Worktree }) {
               <span className="spacer" />
               <Tool icon="minimize" title="Unstage all" onClick={() => run(hive.git.unstage(id, staged.flatMap(bothPaths)))} />
             </header>
-            {staged.map((c) => (
+            <ChangeFolders key={id} tree={tree} changes={staged} staged={true} apply={paths => run(hive.git.unstage(id, paths))} render={c => (
               <Change key={c.path} id={id} change={c} source={{ type: 'staged' }}>
                 <Tool icon="minimize" title={'Unstage ' + c.path} onClick={() => run(hive.git.unstage(id, bothPaths(c)))} />
               </Change>
-            ))}
+            )} />
           </section>
         )}
         <section>
@@ -301,12 +304,12 @@ export function SourceControl({ w }: { w: Worktree }) {
             )}
           </header>
           {!unstaged.length && <p className="panel-note">{staged.length ? 'Everything is staged.' : 'No changes.'}</p>}
-          {unstaged.map((c) => (
+          <ChangeFolders key={id} tree={tree} changes={unstaged} staged={false} apply={paths => run(hive.git.stage(id, paths))} render={c => (
             <Change key={c.path} id={id} change={c} source={{ type: 'unstaged' }}>
               {c.status !== 'conflicted' && <Tool icon="undo" title={'Discard ' + c.path} onClick={() => run(discard([c]))} />}
               <Tool icon="add" title={(c.status === 'conflicted' ? 'Mark as resolved: ' : 'Stage ') + c.path} onClick={() => run(hive.git.stage(id, [c.path]))} />
             </Change>
-          ))}
+          )} />
         </section>
         <div data-glide="log">
           <Log id={id} />

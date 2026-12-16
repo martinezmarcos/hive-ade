@@ -62,5 +62,5 @@ export async function startWork(
     if (project.collapsed) await hive.projects.update(project.id, { collapsed: false })
   }
   select(target)
-  await addTerminal(target, agentId, undefined, prompt)
+  await addTerminal(target, agentId, { prompt })
 }
