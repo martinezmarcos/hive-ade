@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { HiveError } from '@shared/contract'
 import {
   PROTOCOL, readFrames, send,
@@ -41,6 +41,24 @@ export function detachedCommand(file: string, args: string[]): [string, string[]
   if (process.platform === 'win32') return [file, args]
   const bash = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash'].find((path) => existsSync(path))
   return bash ? [bash, ['--norc', '--noprofile', '-c', CLOSE_INHERITED, 'hive', file, ...args]] : [file, args]
+}
+
+/** The AppImage Hive runs from. Another one may have started Hive, and left its own variables behind. */
+export function ownAppImage(env = process.env, execPath = process.execPath): string | null {
+  const { APPIMAGE: file, APPDIR: folder } = env
+  return file && folder && execPath.startsWith(`${folder}/`) ? file : null
+}
+
+/**
+ * An AppImage is a disk that goes away when the window closes, and the host would lose its files. So
+ * the host starts the AppImage again, and gets a disk that lasts as long as it does.
+ */
+export function hostCommand(entry: string, args: string[], appImage = ownAppImage()): [string, string[]] {
+  if (!appImage) return [process.execPath, [entry, ...args]]
+  const inside = JSON.stringify(relative(process.resourcesPath, entry))
+  const load = `const { join, dirname } = require('path'); process.argv.splice(1, 0, 'pty-host'); import(require('url').pathToFileURL(join(dirname(process.execPath), 'resources', ${inside})).href)`
+  // Its launcher puts this flag first when it is missing and the system needs it, where Node would refuse it.
+  return [appImage, ['-e', load, ...args, '--no-sandbox']]
 }
 
 type Options = {
@@ -88,7 +106,7 @@ export class HostClient {
   }
 
   private async connect(): Promise<SessionState[]> {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       let socket = await open(this.path)
       if (!socket) {
         this.start()
@@ -99,7 +117,14 @@ export class HostClient {
       }
       if (!socket) break
       this.adopt(socket)
-      const hello = await this.request('hello', {})
+      const hello = await this.request('hello', {}).catch(() => null)
+      if (!hello) {
+        // It was on its way out, as when the computer restarts. The next one takes over.
+        if (this.socket === socket) this.socket = null
+        socket.destroy()
+        await wait(100)
+        continue
+      }
       // An idle host from an older build is replaced. One with live sessions speaks the same protocol, so keep it.
       if (hello.build === this.build || hello.sessions.length) return hello.sessions
       await this.request('retire', {})
@@ -133,7 +158,7 @@ export class HostClient {
   private start(): void {
     mkdirSync(this.options.dataDir, { recursive: true })
     const log = openSync(join(this.options.dataDir, 'pty-host.log'), 'a', 0o600)
-    const child = spawn(...detachedCommand(process.execPath, [this.options.entry, this.path, this.build]), {
+    const child = spawn(...detachedCommand(...hostCommand(this.options.entry, [this.path, this.build])), {
       detached: true,
       windowsHide: true,
       stdio: ['ignore', log, log],

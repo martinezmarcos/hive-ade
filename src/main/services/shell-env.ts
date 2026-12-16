@@ -7,12 +7,21 @@ export type Env = Record<string, string>
  * Variables that describe the process Hive was started from. Passing them on would make an agent
  * believe it runs inside another agent, another terminal app, or Electron itself.
  */
-const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|CHROME_DESKTOP$|ORIGINAL_XDG_CURRENT_DESKTOP$|SHLVL$|_$)/
+const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|CHROME_DESKTOP$|ORIGINAL_XDG_CURRENT_DESKTOP$|APPIMAGE$|APPDIR$|ARGV0$|OWD$|SHLVL$|_$)/
+
+/** An AppImage puts its own folders first in PATH, LD_LIBRARY_PATH and others. Null when nothing else was there. */
+function withoutAppImage(value: string): string | null {
+  const folder = process.env['APPDIR']
+  if (!folder || !value.includes(folder)) return value
+  return value.split(':').filter((part) => part && part !== folder && !part.startsWith(`${folder}/`)).join(':') || null
+}
 
 export function cleanEnv(env: NodeJS.ProcessEnv): Env {
   return Object.fromEntries(
     Object.entries(env)
       .filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED.test(entry[0]))
+      .map(([name, value]) => [name, withoutAppImage(value)] as const)
+      .filter((entry): entry is [string, string] => entry[1] !== null)
       // Windows writes it `Path` and ignores case. A plain object does not.
       .map(([name, value]) => [process.platform === 'win32' && /^path$/i.test(name) ? 'PATH' : name, value])
   )
