@@ -128,8 +128,11 @@ it('reopens a tab that was closed before Hive quit', async () => {
   await app.close()
   await launch()
   expect(await terminals()).toEqual([])
-  await page.keyboard.press('Control+Shift+t')
-  await page.locator('.xterm').waitFor()
+  // The shortcut does nothing until the layout has loaded.
+  await expect.poll(async () => {
+    await page.keyboard.press('Control+Shift+t')
+    return page.locator('.xterm').count()
+  }, { timeout: 10_000, interval: 300 }).toBe(1)
   expect((await terminals()).map((t) => t.id)).toEqual([before!.id])
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data, { timeout: 15_000 }).toContain('<still-here>')
 })
