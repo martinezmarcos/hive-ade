@@ -64,8 +64,10 @@ jobs:
           HIVE_APP: dist/win-unpacked/Hive.exe
           HIVE_AGENTS: '1'
       - uses: actions/upload-artifact@v7
-        if: matrix.os == 'windows-2025'
+        if: always()
         with:
-          name: windows
-          path: dist/Hive-Setup-*.exe
+          name: ${{ matrix.os }}
+          path: |
+            dist/e2e-*.png
+            ${{ matrix.os == 'windows-2025' && 'dist/Hive-Setup-*.exe' || '' }}
           retention-days: 7

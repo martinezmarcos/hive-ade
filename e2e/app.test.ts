@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
@@ -82,11 +82,31 @@ beforeAll(async () => {
   await launch()
 })
 
+// A failure on another system can only be understood with what was on screen.
+afterEach(async ({ task }) => {
+  if (task.result?.state !== 'fail') return
+  const log = (() => {
+    try {
+      return readFileSync(join(root, 'data', 'pty-host.log'), 'utf8').slice(-2_000)
+    } catch {
+      return 'none'
+    }
+  })()
+  const about = await Promise.race([
+    Promise.all([terminals(), page.locator('body').innerText()]).catch(String),
+    new Promise((resolve) => setTimeout(resolve, 3_000, 'no answer'))
+  ])
+  console.error(task.name, JSON.stringify({ about, problems, log }, null, 1))
+  await page.screenshot({ path: `dist/e2e-${Date.now()}.png`, timeout: 5_000 }).catch(() => {})
+})
+
 afterAll(async () => {
   // Closing every terminal lets the PTY host leave by itself.
   for (const { id } of await terminals().catch(() => [])) await call('terminals', 'close', id)
+  if (windows && page) await page.screenshot({ path: 'dist/e2e-end.png' }).catch(() => {})
   if (app) await quit()
-  // Windows lets go of files a moment after their process ends.
+  // It stays for a while, and Windows deletes no folder that a process is in.
+  if (windows) stopHost()
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 })
 
