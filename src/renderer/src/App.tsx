@@ -21,7 +21,7 @@ import { selected } from './state/projects'
 import { connectAccounts } from './state/accounts'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
-import { useView } from './state/view'
+import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
@@ -33,6 +33,20 @@ const SettingsView = lazy(() => import('./components/settings/Settings').then(m 
 const focusOf = (target: EventTarget | null) => {
   const at = (selector: string) => (target as HTMLElement | null)?.closest?.(selector)
   return at('.xterm') ? 'terminal' : at('.cm-editor') ? 'editor' : at('.file-tree') ? 'explorer' : 'app'
+}
+/** Escape dismisses, like in a dialog, so it is not a shortcut to reassign. */
+function leaveSettings(e: KeyboardEvent) {
+  if (currentView() !== 'settings' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false
+  // An open list closes first, and a search is cleared first. Closed lists stay in the page, hidden.
+  if (document.querySelector('[role=listbox]:not([hidden])')) return false
+  const field = document.activeElement
+  if (field instanceof HTMLInputElement && field.type === 'search' && field.value) return false
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  // Fields save when they lose the focus, which removing them does not count as.
+  if (field instanceof HTMLElement) field.blur()
+  showView('work')
+  return true
 }
 let leaving = false
 /** Any way of closing the window passes here, also the ones the compositor offers. */
@@ -100,6 +114,7 @@ export function App() {
     const press = (e: KeyboardEvent) => {
       if (document.querySelector('[data-recording="true"]')) return
       if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open:not([role=tooltip])')) return
+      if (e.key === 'Escape' && leaveSettings(e)) return
       const match = matchKey(e, {
         platform: data().system!.platform,
         focus: focusOf(e.target),
