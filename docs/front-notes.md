@@ -73,3 +73,5 @@ Started by Astra, which ran out of quota, and finished by Claude.
 **Transparency belongs to the user.** Do not put a backing behind text to reach a contrast ratio: it turns the glass solid. At low opacity over a bright wallpaper some text falls below 4.5:1, and that is accepted.
 
 Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checked.
+
+**Windows.** Terminals use the console that comes with node-pty (`useConptyDll`), so Windows 10 and 11 get the same one. The PTY host listens on a named pipe. A new terminal is PowerShell 7, or Windows PowerShell, and Hive wraps its prompt to learn the folder (OSC 9;9), because Windows does not say where another process is. `command.ts` starts what npm installs as `.cmd` without cmd.exe, which would cut and expand the arguments. Claude Code runs Hive's hooks with the Bash of Git for Windows. The conversation of Codex is the one started in that folder since the terminal was, and is left alone when there are several. The window is solid there. An update of Hive ends the running terminals, which come back like after a restart of the computer.

@@ -24,7 +24,7 @@ export function useAppearance(s: Settings, transparent: boolean) {
       '--blur': (solid ? 0 : a.blur) + 'px',
       '--ui-font': '"' + a.uiFont + '", "SF Pro Text", -apple-system, "Inter Variable", system-ui, sans-serif',
       '--size': a.uiFontSize + 'px',
-      '--mono': '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, monospace',
+      '--mono': '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, "Cascadia Mono", Consolas, monospace',
       '--mono-size': t.fontSize - 1 + 'px',
       '--mono-line': Math.max(1.35, t.lineHeight + 0.25),
       '--pad': t.padding + 'px',

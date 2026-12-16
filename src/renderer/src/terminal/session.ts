@@ -53,7 +53,9 @@ function clearDefaultBackground(gpu: WebglAddon) {
 }
 
 export function mountTerminal(id: string, host: HTMLDivElement) {
-  const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 } })
+  const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 },
+    // The same console the PTY host uses there.
+    ...(data().system?.platform === 'win32' ? { windowsPty: { backend: 'conpty', buildNumber: 26100 } as const } : {}) })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(host)
@@ -76,7 +78,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
     light ||= t.theme === 'hive-light'
     const reduced = s.appearance.reduceEffects || matchMedia('(prefers-reduced-motion: reduce)').matches
     term.options = {
-      fontFamily: '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, monospace',
+      fontFamily: '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, "Cascadia Mono", Consolas, monospace',
       fontSize: t.fontSize,
       lineHeight: t.lineHeight,
       scrollback: t.scrollback,

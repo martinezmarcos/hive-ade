@@ -26,7 +26,7 @@ export function git(env: Env, cwd: string, args: string[], options: GitOptions =
       'git',
       args,
       {
-        cwd, timeout, maxBuffer: 64 * 1024 * 1024,
+        cwd, timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024,
         // File names are data here, so `*` and `:(top)` in one must not act as a pattern.
         env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: options.magic ? '0' : '1', GIT_PAGER: 'cat', ...(options.hooks ? {} : { LC_ALL: 'C' }) }
       },

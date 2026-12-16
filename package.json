@@ -3,6 +3,7 @@
   "productName": "Hive",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Agentic development environment: projects, terminals and coding agents in one window",
   "homepage": "https://github.com/martinezmarcos/hive-ade",
@@ -17,6 +18,7 @@
     "test": "vitest run",
     "e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
     "package": "npm run build && electron-builder --linux",
+    "package:win": "npm run build && electron-builder --win",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

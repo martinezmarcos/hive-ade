@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process'
 import { HiveError, type InboxCredentials, type InboxDetail, type InboxItem, type InboxProvider } from '@shared/contract'
 import type { Env } from '../shell-env'
-import { which } from '../agents'
+import { runCommand, which } from '../command'
 import { adfToText, basic, htmlToText, json, siteOf, textToAdf, time, type Fetch, type Json } from './http'
 
 /** What is stored, sealed. */
@@ -39,7 +38,7 @@ async function gh({ env: shell }: Tools, args: string[], body?: unknown): Promis
   const file = await which('gh', env['PATH'] ?? '')
   if (!file) throw new HiveError('not-installed', 'Install the GitHub CLI (gh) and run "gh auth login".')
   return new Promise((resolve, reject) => {
-    const child = execFile(
+    const child = runCommand(
       file, ['api', ...args, ...(body === undefined ? [] : ['--input', '-'])],
       { env: { ...env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' }, timeout: 30_000, maxBuffer: 20_000_000 },
       (error, stdout, stderr) => {

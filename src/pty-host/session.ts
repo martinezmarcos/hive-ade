@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { mkdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { SerializeAddon } from '@xterm/addon-serialize'
@@ -13,6 +14,10 @@ const HIGH_WATER = 1_000_000
 const LOW_WATER = 200_000
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
+
+const windows = process.platform === 'win32'
+/** The console that comes with node-pty, so Windows 10 gets the same one as Windows 11. */
+const CONSOLE = { backend: 'conpty', buildNumber: 26100 } as const
 
 /** Snapshots are kept on disk, one for each terminal. */
 const SNAPSHOT_LINES = 1000
@@ -44,12 +49,14 @@ export class Session {
     private readonly emit: (event: HostEvent) => void
   ) {
     this.screen = new headless.Terminal({
-      cols: spec.cols, rows: spec.rows, scrollback: spec.scrollback, allowProposedApi: true
+      cols: spec.cols, rows: spec.rows, scrollback: spec.scrollback, allowProposedApi: true, ...(windows ? { windowsPty: CONSOLE } : {})
     })
     this.screen.loadAddon(this.serializer as never)
     if (spec.screen) this.screen.write(`${spec.screen}\x1b[0m\r\n`)
     this.pty = spawn(spec.file, spec.args, {
-      name: 'xterm-256color', cols: spec.cols, rows: spec.rows, cwd: spec.cwd, env: spec.env
+      name: 'xterm-256color', cols: spec.cols, rows: spec.rows, cwd: spec.cwd, env: spec.env,
+      // Without the cursor of the old text, the console would start by clearing it.
+      ...(windows ? { useConptyDll: true, conptyInheritCursor: !!spec.screen } : {})
     })
     this.state = { id: spec.id, pid: this.pty.pid, cols: spec.cols, rows: spec.rows, title: '', exitCode: null }
 
@@ -59,7 +66,8 @@ export class Session {
     })
     this.screen.parser.registerOscHandler(9, (text) => {
       // `4;` is a progress bar, which shares the number.
-      if (!text.startsWith('4;')) this.emit({ event: 'notice', id: spec.id, text: text.slice(0, 500) })
+      if (text.startsWith('9;')) this.cwd = text.slice(2).replace(/^"(.*)"$/, '$1')
+      else if (!text.startsWith('4;')) this.emit({ event: 'notice', id: spec.id, text: text.slice(0, 500) })
       return true
     })
     this.screen.parser.registerOscHandler(7501, (text) => {
@@ -148,7 +156,11 @@ export class Session {
   /** Only the normal screen: what a full-screen program drew means nothing once it is gone. */
   snapshot(): Promise<string> {
     this.flush()
-    return new Promise((resolve) => this.screen.write('', () => resolve(this.text())))
+    return new Promise((resolve) => this.screen.write('', () => {
+      // With it goes the folder.
+      this.save()
+      resolve(this.text())
+    }))
   }
 
   private text = (): string => this.serializer.serialize({ scrollback: SNAPSHOT_LINES, excludeAltBuffer: true, excludeModes: true })
@@ -204,7 +216,12 @@ export class Session {
     this.flush()
     Object.assign(this.state, { cols, rows })
     this.screen.resize(cols, rows)
-    if (this.state.exitCode === null) this.pty.resize(cols, rows)
+    if (this.state.exitCode !== null) return
+    try {
+      this.pty.resize(cols, rows)
+    } catch {
+      // Windows tells about the end of a process a moment after it.
+    }
   }
 
   clear(): void {
@@ -219,10 +236,23 @@ export class Session {
   async kill(): Promise<void> {
     if (this.state.exitCode !== null) return
     const gone = new Promise<void>((resolve) => this.pty.onExit(() => resolve()))
+    if (windows) return this.killTree(gone)
     this.signal('SIGHUP')
     const force = setTimeout(() => this.signal('SIGKILL'), KILL_GRACE_MS)
     await gone
     clearTimeout(force)
+  }
+
+  /** Windows has no signals nor process groups. The tree has to go from the top, while it can still be followed. */
+  private async killTree(gone: Promise<void>): Promise<void> {
+    await new Promise<void>((resolve) => execFile('taskkill', ['/PID', String(this.pty.pid), '/T', '/F'], { windowsHide: true }, () => resolve()))
+    const late = new Promise<void>((resolve) => setTimeout(resolve, KILL_GRACE_MS))
+    await Promise.race([gone, late])
+    try {
+      this.pty.kill()
+    } catch {
+      // Already gone.
+    }
   }
 
   private signal(name: 'SIGHUP' | 'SIGKILL'): void {

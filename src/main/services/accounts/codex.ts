@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { UsageWindow } from '@shared/contract'
+import { startCommand } from '../command'
 import { planName, type Driver, type Tool } from './driver'
 import { share } from './share'
 
@@ -19,7 +19,7 @@ type Server = {
 
 /** `codex app-server`: JSON messages, one per line. */
 async function connect({ file, env, cwd }: Tool): Promise<Server> {
-  const child = spawn(file, ['app-server'], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = startCommand(file, ['app-server'], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'] })
   const waiting = new Map<number, { resolve: (value: never) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>()
   const listeners = new Map<string, (params: Record<string, unknown>) => void>()
   let next = 1

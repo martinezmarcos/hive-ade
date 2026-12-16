@@ -1,8 +1,8 @@
-import { execFile, spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { UsageWindow } from '@shared/contract'
+import { runCommand, startCommand } from '../command'
 import { planName, type Driver, type Tool } from './driver'
 import { share } from './share'
 
@@ -10,7 +10,7 @@ const SHARED = ['settings.json', 'CLAUDE.md', 'agents', 'commands', 'hooks', 'ke
 
 const run = ({ file, env, cwd }: Tool, args: string[]): Promise<{ stdout: string; failed: boolean }> =>
   new Promise((resolve) => {
-    const child = execFile(file, args, { env, cwd, timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) =>
+    const child = runCommand(file, args, { env, cwd, timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) =>
       resolve({ stdout, failed: !!error })
     )
     child.stdin?.end()
@@ -94,7 +94,7 @@ const BARE = ['--no-session-persistence', '--setting-sources', '', '--strict-mcp
 /** Asks the way the Agent SDK does, with no message, so no model runs. Null when this version does not answer it. */
 function askUsage({ file, env, cwd }: Tool): Promise<{ rate_limits_available?: boolean; rate_limits?: Limits | null } | null> {
   return new Promise((resolve) => {
-    const child = spawn(file, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...BARE], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = startCommand(file, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...BARE], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'] })
     const finish = (value: Parameters<typeof resolve>[0]) => {
       clearTimeout(timer)
       child.kill()
@@ -161,7 +161,7 @@ export const claude: Driver = {
   },
 
   signIn({ file, env, cwd }, on) {
-    const child = spawn(file, ['auth', 'login', '--claudeai'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = startCommand(file, ['auth', 'login', '--claudeai'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] })
     let seen = ''
     let announced = false
     const read = (chunk: Buffer) => {
