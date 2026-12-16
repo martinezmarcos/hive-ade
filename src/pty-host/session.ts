@@ -13,6 +13,9 @@ const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
 
 /** A process plus a headless copy of its screen, which is what lets a window reattach later. */
+/** Snapshots are kept on disk, one for each closed terminal. */
+const SNAPSHOT_LINES = 1000
+
 export class Session {
   readonly state: SessionState
   private readonly pty: IPty
@@ -138,7 +141,7 @@ export class Session {
   snapshot(): Promise<string> {
     this.flush()
     return new Promise((resolve) =>
-      this.screen.write('', () => resolve(this.serializer.serialize({ excludeAltBuffer: true, excludeModes: true })))
+      this.screen.write('', () => resolve(this.serializer.serialize({ scrollback: SNAPSHOT_LINES, excludeAltBuffer: true, excludeModes: true })))
     )
   }
 

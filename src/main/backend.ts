@@ -15,7 +15,7 @@ import { JsonFile } from './services/json-file'
 import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
 import { SourceControl } from './services/source-control'
-import { checkUi, parseState } from './services/state'
+import { checkUi, parseClosed, parseState } from './services/state'
 import { Terminals } from './services/terminals'
 
 const ACTIVE_REFRESH_MS = 3_000
@@ -47,7 +47,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   })
   const signals = new AgentSignals(join(dataDir, 'signals'))
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
-  const terminals: Terminals = new Terminals({ store, env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
+  const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
+  const terminals: Terminals = new Terminals({ store, closedStore, env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
 
   const locate = (id: string) => projects.locate(id)
   const trash = (path: string) => shell.trashItem(path)
@@ -234,6 +235,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       accounts.dispose()
       signals.dispose()
       terminals.dispose()
+      closedStore.flush()
       accountStore.flush()
       automationStore.flush()
       inboxStore.flush()

@@ -11,7 +11,7 @@ import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { JsonFile } from './json-file'
 import { loginShell, type Env } from './shell-env'
-import type { State, TerminalRecord } from './state'
+import type { ClosedTerminals, State, TerminalRecord } from './state'
 
 /** An agent with no output for this long is considered to be waiting for the user. */
 const QUIET_MS = 3_000
@@ -24,7 +24,7 @@ const RESUME_FAILED_MS = 10_000
 const MAX_HOST_SCROLLBACK = 10_000
 /** Long enough to undo a slip, short enough that a closed server soon frees its port. */
 const KEEP_MS = 60_000
-const MAX_CLOSED = 30
+const MAX_CLOSED = 50
 
 /** Exit code for a process that went away with the host. */
 const HOST_LOST = -1
@@ -54,10 +54,12 @@ type Live = {
   screen: string | null
 }
 /** Closed by the user, and still here in case they want it back. */
-type Closed = { entry: Live; timer: NodeJS.Timeout; ending: Promise<void> | null }
+type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
 
 type Deps = {
   store: JsonFile<State>
+  /** What was closed and can come back. Without it, that ends with Hive. */
+  closedStore?: JsonFile<ClosedTerminals>
   env: Promise<Env>
   settings: () => Settings
   emit: Emit
@@ -83,6 +85,12 @@ export const shellTitle = (title: string): string => {
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
 
+const recordOf = ({ info, renamed, sessionId }: Live): TerminalRecord => ({
+  id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
+  title: info.title, renamed, cols: info.cols, rows: info.rows,
+  accountId: info.agent?.accountId ?? null, sessionId
+})
+
 export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
@@ -102,14 +110,26 @@ export class Terminals {
       this.live.delete(info.id)
       await this.deps.host.call('kill', { id: info.id })
     }
-    // Nothing on screen could ever reach these.
-    for (const id of running.keys()) await this.deps.host.call('kill', { id })
+    for (const { terminal, screen } of this.deps.closedStore?.value ?? []) {
+      if (this.live.has(terminal.id)) continue
+      const entry = { ...this.build(terminal, null), screen }
+      this.closed.set(terminal.id, { entry, timer: null, ending: null })
+    }
+    // Nothing on screen could ever reach these. The last window may have been ending them already.
+    for (const id of running.keys()) await this.deps.host.call('kill', { id }).catch(() => {})
     this.save()
     this.deps.signals?.watch([...this.live.keys()], (signal) => this.onSignal(signal))
   }
 
   private add(record: TerminalRecord, session: SessionState | null): Live {
-    const entry: Live = {
+    const entry = this.build(record, session)
+    this.live.set(record.id, entry)
+    if (session?.status && session.exitCode === null) this.onStatus(entry, session.status)
+    return entry
+  }
+
+  private build(record: TerminalRecord, session: SessionState | null): Live {
+    return {
       info: {
         id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
         cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
@@ -119,19 +139,15 @@ export class Terminals {
       lastOutput: 0, sessionId: record.sessionId, resumedAt: 0,
       pid: session?.pid ?? null, reports: false, interrupted: false, screen: null
     }
-    this.live.set(record.id, entry)
-    if (session?.status && session.exitCode === null) this.onStatus(entry, session.status)
-    return entry
   }
 
   private save(): void {
     const { store } = this.deps
-    const terminals = [...this.live.values()].map(({ info, renamed, sessionId }) => ({
-      id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
-      title: info.title, renamed, cols: info.cols, rows: info.rows,
-      accountId: info.agent?.accountId ?? null, sessionId
-    }))
-    store.set({ ...store.value, terminals })
+    store.set({ ...store.value, terminals: [...this.live.values()].map(recordOf) })
+  }
+
+  private saveClosed(): void {
+    this.deps.closedStore?.set([...this.closed.values()].map(({ entry }) => ({ terminal: recordOf(entry), screen: entry.screen })))
   }
 
   private find(id: string): Live {
@@ -320,12 +336,24 @@ export class Terminals {
   /** Keeps a closed terminal for `reopen`. */
   private keep(entry: Live): void {
     const { id } = entry.info
-    const timer = setTimeout(() => void this.end(id), this.deps.keepMs ?? KEEP_MS)
+    const running = !entry.dormant && entry.info.exitCode === null
+    const timer = running ? setTimeout(() => void this.end(id), this.deps.keepMs ?? KEEP_MS) : null
     this.closed.set(id, { entry, timer, ending: null })
     if (this.closed.size > MAX_CLOSED) void this.discard(this.closed.keys().next().value!)
-    if (entry.dormant) clearTimeout(timer)
-    else if (entry.info.exitCode !== null) void this.end(id)
-    else void this.deps.host.call('detach', { id }).catch(() => {})
+    this.saveClosed()
+    if (!running) return void this.end(id)
+    void this.deps.host.call('detach', { id }).catch(() => {})
+    // Right away, because Hive can quit at any moment.
+    void this.capture(entry).then(() => this.saveClosed())
+  }
+
+  private async capture(entry: Live): Promise<void> {
+    const { id } = entry.info
+    await this.learnConversation(entry)
+    if (entry.info.agent) return
+    const screen = await this.deps.host.call('snapshot', { id }).catch(() => null)
+    // It may have been reopened meanwhile.
+    if (screen !== null && this.closed.get(id)?.entry === entry) entry.screen = screen
   }
 
   /** Ends the process of a closed terminal, and keeps what a new one needs to look and go on like it. */
@@ -333,11 +361,10 @@ export class Terminals {
     const closed = this.closed.get(id)
     if (!closed) return Promise.resolve()
     const { entry } = closed
-    clearTimeout(closed.timer)
+    if (closed.timer) clearTimeout(closed.timer)
     return (closed.ending ??= (async () => {
       if (entry.dormant) return
-      await this.learnConversation(entry)
-      if (!entry.info.agent) entry.screen = await this.deps.host.call('snapshot', { id }).catch(() => null)
+      await this.capture(entry)
       await this.deps.host.call('kill', { id }).catch(() => {})
       if (entry.quiet) clearTimeout(entry.quiet)
       this.deps.signals?.forget(id)
@@ -345,20 +372,24 @@ export class Terminals {
       entry.pid = null
       entry.info.exitCode = null
       if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'idle', since: Date.now() }
+      this.saveClosed()
     })())
   }
 
   private async discard(id: string): Promise<void> {
     await this.end(id)
     this.closed.delete(id)
+    this.saveClosed()
   }
 
-  /** Without this, closed processes would go on with no window to bring them back to. */
+  /** Open terminals go on without Hive. Closed ones only leave what they need to come back. */
   dispose(): void {
+    this.saveClosed()
     for (const { entry, timer } of this.closed.values()) {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       if (!entry.dormant) void this.deps.host.call('kill', { id: entry.info.id }).catch(() => {})
     }
+    this.closed.clear()
   }
 
   readonly api: HiveApi['terminals'] = {
@@ -460,9 +491,11 @@ export class Terminals {
       const closed = this.closed.get(id)
       if (!closed) throw new HiveError('not-found', 'That terminal is gone.')
       this.deps.worktree(closed.entry.info.worktreeId)
-      clearTimeout(closed.timer)
+      if (closed.timer) clearTimeout(closed.timer)
       await closed.ending
       if (!this.closed.delete(id)) throw new HiveError('not-found', 'That terminal is gone.')
+      if (!closed.entry.dormant) closed.entry.screen = null
+      this.saveClosed()
       // The user is looking at it again, so that it finished is no longer news.
       const { agent } = closed.entry.info
       if (agent?.state === 'done') closed.entry.info.agent = { ...agent, state: 'idle', since: Date.now() }

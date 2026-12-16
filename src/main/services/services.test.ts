@@ -12,7 +12,7 @@ import { buildId, detachedCommand, HostClient, socketPath } from './host-client'
 import { JsonFile } from './json-file'
 import { Projects } from './projects'
 import { cleanEnv, readShellEnv } from './shell-env'
-import { parseState } from './state'
+import { parseClosed, parseState } from './state'
 import { cleanTitle, shellTitle, Terminals } from './terminals'
 
 let dir: string
@@ -44,6 +44,7 @@ function repo(name = 'shop'): string {
 async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
   const dataDir = join(dir, 'data')
   const store = new JsonFile(join(dataDir, 'state.json'), parseState)
+  const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const { emit, on } = createEvents()
   const env = Promise.resolve(cleanEnv(process.env))
   const agents = { ...DEFAULT_SETTINGS.agents }
@@ -57,12 +58,14 @@ async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Pa
   })
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
-    store, env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
+    store, closedStore, env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
     ...(keepMs === undefined ? {} : { keepMs })
   })
   await terminals.restore()
   await projects.refresh()
   const stop = () => {
+    terminals.dispose()
+    closedStore.flush()
     host.disconnect()
     store.flush()
   }
@@ -241,9 +244,41 @@ describe('closing and reopening', () => {
     expect(() => process.kill(one.pid, 0)).toThrow()
     await expect(app.terminals.api.reopen(one.id)).rejects.toMatchObject({ code: 'not-found' })
     const two = await run('two')
-    app.terminals.dispose()
     app.stop()
     await vi.waitFor(() => expect(() => process.kill(two.pid, 0)).toThrow(), 4000)
+  })
+})
+
+describe('after Hive quits', () => {
+  it('reopens what was closed before: the text of a shell and the conversation of an agent', async () => {
+    await startHost()
+    const opencode = fakeAgent('opencode', '2.5.1')
+    const first = await start({ commands: { opencode } })
+    const project = await first.projects.projectsApi.add(repo())
+    const worktreeId = project.worktrees[0]!.id
+    const shell = await first.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command: 'echo said-$((40+2))' })
+    const agent = await first.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'opencode' })
+    const out = collect(first.on)
+    const snap = await first.terminals.api.attach(shell.id)
+    await vi.waitFor(() => expect(snap.data + out.text()).toContain('said-42'), 4000)
+    await first.terminals.api.attach(agent.id)
+    await vi.waitFor(() => expect(startedWith(opencode)).toHaveLength(1), 4000)
+    await first.terminals.api.close(shell.id, { keep: true })
+    await first.terminals.api.close(agent.id, { keep: true })
+    await vi.waitFor(() => expect(readFileSync(join(dir, 'data', 'closed.json'), 'utf8')).toContain('said-42'), 4000)
+    first.stop()
+
+    const second = await start({ commands: { opencode } })
+    expect(await second.terminals.api.list()).toEqual([])
+    await second.terminals.api.reopen(shell.id)
+    expect((await second.terminals.api.attach(shell.id)).data).toContain('said-42')
+    await second.terminals.api.reopen(agent.id)
+    await second.terminals.api.attach(agent.id)
+    await vi.waitFor(() => expect(startedWith(opencode)).toHaveLength(2), 4000)
+    expect(startedWith(opencode)[1]).toBe(startedWith(opencode)[0])
+    await second.terminals.closeFor([worktreeId])
+    second.stop()
+    expect(readFileSync(join(dir, 'data', 'closed.json'), 'utf8')).toBe('[]')
   })
 })
 
@@ -365,12 +400,12 @@ describe('projects', () => {
     const { id, worktrees } = await first.projects.projectsApi.add(path)
     const tree = worktrees[0]!.id
     await first.projects.worktreesApi.rename(tree, 'Storefront')
-    await first.projects.worktreesApi.saveLayout(tree, { tabs: [], activeTabId: 'x' })
+    await first.projects.worktreesApi.saveLayout(tree, { tabs: [], activeTabId: 'x', closed: [{ tab: { id: 'c', customTitle: null, pinned: false, activePaneId: 'p', root: { type: 'leaf', id: 'p', content: { kind: 'terminal', terminalId: 't' } } }, terminals: [{ id: 't', agentId: null, title: 'Server' }] }] })
     await expect(first.projects.worktreesApi.saveLayout(tree, { tabs: [{}] } as never)).rejects.toMatchObject({ code: 'invalid' })
     first.stop()
     const second = await start()
     expect(second.projects.list()[0]!.worktrees[0]!.name).toBe('Storefront')
-    expect((await second.projects.worktreesApi.getLayout(tree)).activeTabId).toBe('x')
+    expect(await second.projects.worktreesApi.getLayout(tree)).toMatchObject({ activeTabId: 'x', closed: [{ terminals: [{ title: 'Server' }] }] })
     await second.projects.projectsApi.remove(id)
     expect(second.store.value).toMatchObject({ projects: [], layouts: {}, worktreeNames: {} })
     expect(existsSync(join(path, 'a.txt'))).toBe(true)
