@@ -7,7 +7,7 @@ directories:
 files:
   - out/**
   - '!**/*.map'
-  - '!node_modules/node-pty/{prebuilds,deps,third_party,src,scripts,node-addon-api}/**'
+  - '!node_modules/node-pty/{deps,third_party,src,scripts,node-addon-api}/**'
   - '!node_modules/node-addon-api/**'
 extraResources:
   - NOTICE
@@ -15,10 +15,25 @@ extraResources:
 npmRebuild: false
 publish: null
 electronLanguages: [en-US]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icons/512x512.png
+  files:
+    - '!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**'
+    - '!**/*.pdb'
+nsis:
+  # Installs for one user, so it asks for no administrator.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Hive-Setup-${version}.${ext}
 linux:
   # No AppImage: terminals outlive the window, and its files go away when the window closes.
   target: pacman
   executableName: hive-ade
+  files: ['!node_modules/node-pty/prebuilds/**']
   syncDesktopName: true
   category: Development
   icon: build/icons

@@ -25,13 +25,17 @@ function isServed(path: string): Promise<boolean> {
  */
 export async function serve(options: { path: string; build: string; idleMs: number; exit: () => void }): Promise<{ /** Writes every screen to disk now. */ save: () => void }> {
   const { path, build, idleMs, exit } = options
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  chmodSync(dirname(path), 0o700)
+  // A named pipe of Windows is not a file, and goes away with its process.
+  const isFile = process.platform !== 'win32'
+  if (isFile) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    chmodSync(dirname(path), 0o700)
+  }
   if (await isServed(path)) {
     exit()
     return { save: () => {} }
   }
-  rmSync(path, { force: true })
+  if (isFile) rmSync(path, { force: true })
 
   const sessions = new Map<string, Session>()
   let client: Socket | null = null

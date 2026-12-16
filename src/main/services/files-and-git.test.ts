@@ -17,7 +17,8 @@ const emit = vi.fn()
 const trash = vi.fn(async (path: string) => rmSync(path, { recursive: true }))
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...identity } })
-const identity = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' }
+const identity = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const windows = process.platform === 'win32'
 const put = (path: string, text: string | Buffer) => {
   mkdirSync(join(root, path, '..'), { recursive: true })
   writeFileSync(join(root, path), text)
@@ -25,7 +26,7 @@ const put = (path: string, text: string | Buffer) => {
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'hive-files-')))
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-files-')))
   root = join(dir, 'shop')
   mkdirSync(root)
   sh(root, 'init', '-q', '-b', 'main')
@@ -68,12 +69,18 @@ describe('files', () => {
     expect(trash).toHaveBeenCalledWith(join(root, 'out'))
   })
 
+  it.runIf(windows)('refuses the other ways Windows has to write a path', async () => {
+    for (const path of ['src\\..\\..\\secret', 'C:secret', '.GIT/config', '.git./config', '.git::$INDEX_ALLOCATION/config', 'git~1/config', 'src/app.ts:hidden', '.. /secret']) {
+      await expect(files.api.read('w', path)).rejects.toMatchObject({ code: 'invalid' })
+    }
+  })
+
   it('refuses to save over a file that changed, and keeps its mode', async () => {
-    execFileSync('chmod', ['755', join(root, 'src/app.ts')])
+    chmodSync(join(root, 'src/app.ts'), 0o755)
     const opened = await files.api.read('w', 'src/app.ts')
     if (opened.kind !== 'text') throw new Error('expected text')
     const { version } = await files.api.write('w', 'src/app.ts', 'mine\n', opened.version)
-    expect(statSync(join(root, 'src/app.ts')).mode & 0o777).toBe(0o755)
+    if (!windows) expect(statSync(join(root, 'src/app.ts')).mode & 0o777).toBe(0o755)
     put('src/app.ts', 'an agent wrote this\n')
     await expect(files.api.write('w', 'src/app.ts', 'mine again\n', version)).rejects.toMatchObject({ code: 'conflict' })
     expect(read('src/app.ts')).toBe('an agent wrote this\n')
@@ -96,10 +103,11 @@ describe('files', () => {
 
   it('searches text, stops at the limit and finds names', async () => {
     put('src/long.js', `${'x'.repeat(5000)}needle${'y'.repeat(5000)}`)
-    put('a:b.txt', 'a (needle)\n')
+    const odd = windows ? 'a b.txt' : 'a:b.txt'
+    put(odd, 'a (needle)\n')
     const query = { text: 'NEEDLE', regex: false, caseSensitive: false, limit: 10 }
     const { matches } = await files.api.search('w', query)
-    expect(matches.map((m) => [m.path, m.line, m.column])).toEqual([['a:b.txt', 1, 4], ['src/long.js', 1, 5001]])
+    expect(matches.map((m) => [m.path, m.line, m.column])).toEqual([[odd, 1, 4], ['src/long.js', 1, 5001]])
     for (const m of matches) expect(m.preview.slice(m.column - 1 - m.previewStart).startsWith('needle')).toBe(true)
     expect(await files.api.search('w', { ...query, limit: 1 })).toMatchObject({ matches: [{}], truncated: true })
     expect((await files.api.search('w', { ...query, caseSensitive: true })).matches).toEqual([])
@@ -136,7 +144,7 @@ describe('source control', () => {
     await expect(git.api.commit('w', 'nothing', { amend: false })).rejects.toMatchObject({ code: 'invalid' })
   })
 
-  it('discards only what was asked, and sends new files to the trash', async () => {
+  it.skipIf(windows)('discards only what was asked, and sends new files to the trash', async () => {
     put('src/app.ts', 'changed\n')
     put('*', 'star')
     put('keep.txt', 'keep')
@@ -148,7 +156,7 @@ describe('source control', () => {
     expect(read('src/app.ts')).toBe('one\ntwo\nthree\n')
   })
 
-  it('describes new and renamed files without staging them', async () => {
+  it.skipIf(windows)('describes new and renamed files without staging them', async () => {
     writeFileSync(join(dir, 'agent'), '#!/bin/sh\ncat\n')
     chmodSync(join(dir, 'agent'), 0o755)
     sh(root, 'mv', 'src/app.ts', 'src/moved.ts')

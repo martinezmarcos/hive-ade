@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { readdir, readFile, readlink, rm, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { HiveError, type AgentId, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { HostEvent, SavedScreen, SessionState, SpawnSpec } from '../../pty-host/protocol'
 import type { Status } from '../../pty-host/status'
 import type { AgentSignals, Signal } from './agent-signals'
 import type { Agents } from './agents'
-import { codexConversation, newOpenCodeSession } from './conversations'
+import { resolveCommand, shellCommand } from './command'
+import { codexConversation, newestCodexConversation, newOpenCodeSession } from './conversations'
 import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { JsonFile } from './json-file'
@@ -46,6 +48,8 @@ type Live = {
   sessionId: string | null
   resumedAt: number
   pid: number | null
+  /** Where Codex keeps its conversations, and since when this one can be among them. */
+  codex: { home: string; since: number } | null
   /** It speaks the status protocol, so nothing has to be guessed from its output. */
   reports: boolean
   /** The user pressed Escape or Ctrl+C in this turn. */
@@ -83,8 +87,16 @@ const size = (value: number, fallback: number) =>
 export const cleanTitle = (title: string): string =>
   title.replace(/[\p{Cc}]/gu, '').replace(/^[^\p{L}\p{N}~/.([{<"']+/u, '').trim().slice(0, 200)
 
+/** Windows names a console after its program until something sets a title: `C:\\…\\cmd.exe - npm run dev`. */
+export const programIn = (title: string): string | null => {
+  const match = /^(?:[\p{L} ]+: +)?[a-z]:\\(?:[^\\]+\\)*([^\\]+?)\.(?:exe|cmd|bat|com)(?: +- +(.+))?$/iu.exec(title.trim())
+  return match && (match[2] ?? match[1]!)
+}
+
 /** Shells usually announce `user@host:/long/path`. The folder is the part that tells tabs apart. */
 export const shellTitle = (title: string): string => {
+  const program = programIn(title)
+  if (program !== null) return program
   const path = /^[^\s@]+@[^\s:]+:\s*(.+)$/.exec(title)?.[1]
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
@@ -155,7 +167,7 @@ export class Terminals {
       },
       renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, resumedAt: 0,
-      pid: session?.pid ?? null, reports: false, interrupted: false, screen: null, folder: null
+      pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null
     }
   }
 
@@ -167,6 +179,8 @@ export class Terminals {
   private saveClosed(): void {
     this.deps.closedStore?.set([...this.closed.values()].map(({ entry }) => ({ terminal: recordOf(entry), screen: entry.screen, folder: entry.folder })))
   }
+
+  private shell = (env: Env) => shellCommand(this.deps.settings().terminal.shell.trim(), loginShell(), env)
 
   private find(id: string): Live {
     const entry = this.live.get(id)
@@ -244,7 +258,10 @@ export class Terminals {
 
   private async learnConversation(entry: Live): Promise<void> {
     if (entry.info.agent?.id !== 'codex' || entry.pid === null || entry.dormant) return
-    const id = await codexConversation(entry.pid).catch(() => null)
+    const taken = new Set(this.all().filter((other) => other !== entry).map((other) => other.sessionId))
+    const id = process.platform === 'linux'
+      ? await codexConversation(entry.pid).catch(() => null)
+      : entry.codex && !entry.sessionId ? await newestCodexConversation(entry.codex.home, entry.info.cwd, entry.codex.since, taken).catch(() => null) : null
     if (!id || id === entry.sessionId) return
     entry.sessionId = id
     this.save()
@@ -278,8 +295,8 @@ export class Terminals {
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
-    const shell = settings.terminal.shell.trim() || loginShell()
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { file: shell, args: ['-l'], env: await this.deps.env, accountId: null }
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: await this.deps.env, accountId: null }
+    const program = resolveCommand(launch.file, launch.args, launch.env)
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
     const saveTo = this.deps.screens && join(this.deps.screens, `${info.id}.json`)
@@ -288,7 +305,7 @@ export class Terminals {
     // An agent that goes on with its conversation draws it again by itself.
     const screen = info.agent && entry.sessionId ? null : saved.screen
     const spec: SpawnSpec = {
-      id: info.id, file: launch.file, args: launch.args, cwd, cols: info.cols, rows: info.rows,
+      id: info.id, file: program.file, args: program.verbatim ? program.args.join(' ') : program.args, cwd, cols: info.cols, rows: info.rows,
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
       env: {
         ...launch.env, PWD: cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
@@ -299,6 +316,7 @@ export class Terminals {
       ...(saveTo ? { saveTo } : {})
     }
     entry.reports = false
+    entry.codex = info.agent?.id === 'codex' ? { home: launch.env['CODEX_HOME'] || join(homedir(), '.codex'), since: Date.now() } : null
     entry.pid = (await this.deps.host.call('spawn', spec)).pid
     entry.screen = null
     entry.folder = null
@@ -316,6 +334,7 @@ export class Terminals {
     } else if (event.event === 'activity') this.noteOutput(entry)
     else if (event.event === 'title') {
       const cleaned = cleanTitle(event.title)
+      if (entry.info.agent && programIn(cleaned) !== null) return
       const title = entry.info.agent ? cleaned : shellTitle(cleaned)
       if (entry.renamed || !title || title === entry.info.title) return
       entry.info.title = title
@@ -325,6 +344,7 @@ export class Terminals {
     else if (event.event === 'notice') {
       const state = !entry.reports && entry.info.agent && this.deps.signals?.fromNotice(entry.info.agent.id, event.text)
       if (state) this.onSignal({ terminalId: event.id, state, sessionId: null })
+      void this.learnConversation(entry)
     } else this.exited(entry, event.exitCode, event.killed)
   }
 
@@ -378,8 +398,9 @@ export class Terminals {
     const { id } = entry.info
     await this.learnConversation(entry)
     if (entry.info.agent && entry.sessionId) return
-    const folder = entry.pid === null ? null : await readlink(`/proc/${entry.pid}/cwd`).catch(() => null)
     const screen = await this.deps.host.call('snapshot', { id }).catch(() => null)
+    // The host just saved it, where a shell can be asked or tells.
+    const folder = this.deps.screens ? (await readScreen(join(this.deps.screens, `${id}.json`))).cwd : null
     // It may have been reopened meanwhile.
     if (screen !== null && this.closed.get(id)?.entry === entry) Object.assign(entry, { screen, folder })
   }
@@ -432,8 +453,7 @@ export class Terminals {
       const before = continueFrom ? this.find(continueFrom) : null
       if (before) await this.learnConversation(before)
       const worktree = this.deps.worktree(worktreeId)
-      const shell = this.deps.settings().terminal.shell.trim() || loginShell()
-      const title = agentId ? (await this.deps.agents.launch(agentId)).name : basename(shell)
+      const title = agentId ? (await this.deps.agents.launch(agentId)).name : this.shell(await this.deps.env).name
       const entry = this.add(
         {
           id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,

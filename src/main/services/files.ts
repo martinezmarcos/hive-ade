@@ -16,6 +16,9 @@ const PREVIEW_CHARS = 240
 /** Skipped when a plain folder has no Git to say what to ignore. */
 const HEAVY = new Set(['node_modules', '.git', '.venv', '__pycache__', 'target', 'dist', '.cache'])
 
+/** On Windows: a disk, another separator, a stream of a file, and the other names of `.git`. */
+const FOREIGN = /[\\:]|^\.git[. ]*$|^git~\d+$|^\.{2,}[. ]*$/i
+
 type Deps = {
   env: Promise<Env>
   emit: Emit
@@ -79,7 +82,7 @@ export class Files {
     const invalid = new HiveError('invalid', 'That path is not inside the worktree.')
     if (typeof path !== 'string' || path.includes('\0') || isAbsolute(path)) throw invalid
     const parts = path.split('/').filter(Boolean)
-    if (parts.some((part) => part === '..' || part === '.' || part === '.git')) throw invalid
+    if (parts.some((part) => part === '..' || part === '.' || part === '.git' || (process.platform === 'win32' && FOREIGN.test(part)))) throw invalid
     const root = await realpath(this.deps.locate(worktreeId).path)
     const full = join(root, ...parts)
     const inside = (target: string) => target === root || target.startsWith(root + sep)
@@ -141,6 +144,15 @@ export class Files {
       }
     } catch {
       // Out of watches. The list still refreshes when the user acts on it.
+    }
+  }
+
+  /** Windows does not delete a folder that is being watched. */
+  release(worktreeIds: string[]): void {
+    for (const [key, watcher] of this.watchers) {
+      if (!worktreeIds.includes(key.split('\0')[0]!)) continue
+      watcher.close()
+      this.watchers.delete(key)
     }
   }
 
@@ -241,7 +253,7 @@ export class Files {
           await rename(temporary, real)
         } catch (error) {
           await rm(temporary, { force: true })
-          if (codeOf(error) === 'EACCES') throw new HiveError('invalid', `You cannot write to ${path}.`)
+          if (codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM') throw new HiveError('invalid', `You cannot write to ${path}.`)
           throw error
         }
       }
@@ -310,7 +322,7 @@ export class Files {
   private async grep(args: string[], cwd: string, pattern: RegExp, limit: number): Promise<{ matches: SearchMatch[]; truncated: boolean }> {
     const env = await this.deps.env
     return new Promise((resolve, reject) => {
-      const child = spawn('git', args, { cwd, env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn('git', args, { cwd, env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
       const matches: SearchMatch[] = []
       let truncated = false
       let rest = ''

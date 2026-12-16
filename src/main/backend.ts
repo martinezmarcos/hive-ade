@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
 import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
 import { Accounts, parseAccounts } from './services/accounts/accounts'
@@ -30,7 +30,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const env = readShellEnv()
   const current = () => settings.value
   // The window is created once with this, so a change applies on the next start.
-  const transparentWindow = current().appearance.material === 'glass'
+  // Windows would draw the desktop behind it without any blur, and break resizing.
+  const transparentWindow = current().appearance.material === 'glass' && process.platform !== 'win32'
 
   const host = new HostClient({
     dataDir,
@@ -46,7 +47,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     inUse: (id) => terminals.usesAccount(id)
   })
   const signals = new AgentSignals(join(dataDir, 'signals'))
-  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
+  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), terminals.closeFor(ids)) })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
 
@@ -64,7 +65,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const sourceControl = new SourceControl({
     env, settings: current, emit, agents, locate, trash,
     worktreeIdAt: (path) => {
-      const id = worktreeId(path)
+      const id = worktreeId(normalize(path))
       return projects.list().some((p) => p.worktrees.some((w) => w.id === id)) ? id : null
     },
     refresh: (id) => projects.refreshWorktree(id)
