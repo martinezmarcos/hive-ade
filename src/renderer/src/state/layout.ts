@@ -1,15 +1,16 @@
 import { create } from 'zustand'
-import type { AgentId, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
+import type { AgentId, ClosedTab, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
+import { HiveError } from '@shared/contract'
 import { hive } from '../api'
-import { data, report } from './data'
+import { data, report, useData } from './data'
 import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
 import { arrangeTabs, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
 
-type Closed = { tab: Tab; sessions: Map<string, { agentId: AgentId | null; title: string }> }
+type VisibleLayout = Omit<WorktreeLayout, 'closed'>
 export const useLayouts = create<{
-  byId: Record<string, WorktreeLayout>
+  byId: Record<string, VisibleLayout>
   expanded: string | null
-  closed: Record<string, Closed[]>
+  closed: Record<string, ClosedTab[]>
   /** Tab per worktree that the next single click in a list may reuse. */
   preview: Record<string, string | null>
 }>(() => ({
@@ -26,7 +27,7 @@ export const layoutFor = (id: string) => useLayouts.getState().byId[id]
 function persist(id: string) {
   clearTimeout(timers.get(id))
   timers.delete(id)
-  const snapshot = layoutFor(id)!
+  const snapshot = { ...layoutFor(id)!, closed: useLayouts.getState().closed[id] ?? [] }
   const write = (writes.get(id) ?? Promise.resolve())
     .then(() => {
       if (data().projects.some((p) => p.worktrees.some((w) => w.id === id)))
@@ -40,7 +41,11 @@ export function flushLayouts() {
   return Promise.all(writes.values())
 }
 window.addEventListener('pagehide', flushLayouts)
-export function setLayout(id: string, layout: WorktreeLayout) {
+function scheduleSave(id: string) {
+  clearTimeout(timers.get(id))
+  timers.set(id, setTimeout(() => persist(id), 180))
+}
+export function setLayout(id: string, layout: VisibleLayout) {
   const previous = layoutFor(id)
   if (previous === layout) return
   layout = { ...layout, tabs: arrangeTabs(layout.tabs) }
@@ -48,11 +53,7 @@ export function setLayout(id: string, layout: WorktreeLayout) {
     recent.set(id, [previous.activeTabId, ...(recent.get(id) ?? []).filter((t) => t !== previous.activeTabId)])
   }
   useLayouts.setState((s) => ({ byId: { ...s.byId, [id]: layout } }))
-  clearTimeout(timers.get(id))
-  timers.set(
-    id,
-    setTimeout(() => persist(id), 180)
-  )
+  scheduleSave(id)
 }
 export function clean(id: string) {
   const layout = layoutFor(id)
@@ -73,8 +74,11 @@ export function loadLayout(id: string): Promise<void> {
   if (pending) return pending
   const task = hive.worktrees
     .getLayout(id)
-    .then((layout) => {
-      useLayouts.setState((s) => ({ byId: { ...s.byId, [id]: layout } }))
+    .then(({ closed = [], ...layout }) => {
+      useLayouts.setState((s) => ({
+        byId: { ...s.byId, [id]: s.byId[id] ?? layout },
+        closed: { ...s.closed, [id]: [...closed, ...(s.closed[id] ?? [])].slice(-20) }
+      }))
       clean(id)
       const current = layoutFor(id)!
       const shown = new Set(
@@ -241,27 +245,33 @@ export async function restartAgent({ id, worktreeId, agent, cols, rows }: Termin
   await hive.terminals.close(id)
 }
 
-function remember(id: string, entry: Closed) {
+function remember(id: string, entry: ClosedTab) {
   useLayouts.setState((s) => ({ closed: { ...s.closed, [id]: [...(s.closed[id] ?? []).slice(-19), entry] } }))
+  scheduleSave(id)
 }
 export async function closePanes(id: string, tab: Tab, paneId?: string) {
   const panes = leaves(tab.root)
-  const sessions: Closed['sessions'] = new Map()
+  const sessions = new Map<string, ClosedTab['terminals'][number]>()
   for (const pane of panes) {
     if ((paneId && pane.id !== paneId) || pane.content.kind !== 'terminal') continue
     const terminalId = pane.content.terminalId
     const term = data().terminals.find((t) => t.id === terminalId)
-    if (term) sessions.set(term.id, { agentId: term.agent?.id ?? null, title: term.title })
+    if (term) sessions.set(term.id, { id: term.id, agentId: term.agent?.id ?? null, title: term.title })
   }
-  for (const terminal of sessions.keys()) await hive.terminals.close(terminal)
-  const layout = layoutFor(id)!
+  if (!layoutFor(id)) await loadLayout(id)
   const removed = new Set(panes.filter((p) => !paneId || p.id === paneId).map((p) => p.id))
+  const wholeTab = removed.size === panes.length
+  for (const terminal of sessions.keys()) {
+    if (wholeTab) await hive.terminals.close(terminal, { keep: true })
+    else await hive.terminals.close(terminal)
+  }
+  const layout = layoutFor(id)!
   setLayout(
     id,
     prune(layout, (p) => !removed.has(p.id))
   )
   releaseDocs(id, [tab])
-  if (removed.size === panes.length) remember(id, { tab, sessions })
+  if (wholeTab) remember(id, { tab, terminals: [...sessions.values()] })
 }
 export const canReopen = (id: string) => !!useLayouts.getState().closed[id]?.length
 export async function reopen(id: string) {
@@ -269,27 +279,42 @@ export async function reopen(id: string) {
   const entry = stack.at(-1)
   if (!entry) return
   useLayouts.setState((s) => ({ closed: { ...s.closed, [id]: stack.slice(0, -1) } }))
+  scheduleSave(id)
   const tab = structuredClone(entry.tab)
-  const created: string[] = []
+  const rollback: (() => Promise<void>)[] = []
   try {
     for (const pane of leaves(tab.root)) {
       if (pane.content.kind !== 'terminal') continue
-      const previous = entry.sessions.get(pane.content.terminalId)
-      const terminal = await hive.terminals.create({
-        worktreeId: id,
-        agentId: previous?.agentId ?? null,
-        cols: 80,
-        rows: 24
-      })
-      created.push(terminal.id)
-      if (previous && previous.title !== terminal.title) await hive.terminals.rename(terminal.id, previous.title)
+      const oldId = pane.content.terminalId
+      let terminal: TerminalInfo
+      try {
+        terminal = await hive.terminals.reopen(oldId)
+        rollback.push(() => hive.terminals.close(oldId, { keep: true }))
+      } catch (error) {
+        if (!(error instanceof HiveError && error.code === 'not-found')) throw error
+        const previous = entry.terminals.find((t) => t.id === oldId)
+        terminal = await hive.terminals.create({
+          worktreeId: id,
+          agentId: previous?.agentId ?? null,
+          cols: 80,
+          rows: 24
+        })
+        rollback.push(() => hive.terminals.close(terminal.id))
+        if (previous && previous.title !== terminal.title) {
+          await hive.terminals.rename(terminal.id, previous.title)
+          terminal = { ...terminal, title: previous.title }
+        }
+      }
+      // clean may run before terminal.changed arrives. Preserve newer event data if it already arrived.
+      useData.setState((s) => s.terminals.some((t) => t.id === terminal.id)
+        ? s : { terminals: [...s.terminals, terminal] })
       pane.content.terminalId = terminal.id
     }
     const layout = layoutFor(id)!
     setLayout(id, { tabs: [...layout.tabs, tab], activeTabId: tab.id })
   } catch (error) {
+    await Promise.allSettled(rollback.map((close) => close()))
     remember(id, entry)
-    await Promise.allSettled(created.map((t) => hive.terminals.close(t)))
     throw error
   }
 }

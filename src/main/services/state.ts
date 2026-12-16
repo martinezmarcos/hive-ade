@@ -26,11 +26,14 @@ const pane: z.ZodType<PaneNode> = z.lazy(() =>
     })
   ])
 )
+const tab = z.object({ id, customTitle: z.string().nullable(), pinned: z.boolean(), activePaneId: id, root: pane })
 const layoutSchema: z.ZodType<WorktreeLayout> = z.object({
-  tabs: z
-    .array(z.object({ id, customTitle: z.string().nullable(), pinned: z.boolean(), activePaneId: id, root: pane }))
-    .max(500),
-  activeTabId: id.nullable()
+  tabs: z.array(tab).max(500),
+  activeTabId: id.nullable(),
+  closed: z
+    .array(z.object({ tab, terminals: z.array(z.object({ id, agentId: z.enum(AGENT_IDS).nullable(), title: z.string() })) }))
+    .max(20)
+    .optional()
 })
 
 const DEFAULT_UI: UiState = {
@@ -83,6 +86,11 @@ const stateSchema = z.object({
 export type State = z.infer<typeof stateSchema>
 
 export const parseState = (raw: unknown): State => stateSchema.parse(raw && typeof raw === 'object' ? raw : {})
+
+const closedSchema = listOf(z.object({ terminal: terminalSchema, screen: z.string().nullable().catch(null) }))
+/** Terminals that can be reopened, the last one closed last. Apart from the state, because their screens are large. */
+export type ClosedTerminals = z.infer<typeof closedSchema>
+export const parseClosed = (raw: unknown): ClosedTerminals => closedSchema.parse(raw)
 
 function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value)

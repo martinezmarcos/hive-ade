@@ -2,6 +2,7 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import headless from '@xterm/headless'
 import { spawn, type IPty } from 'node-pty'
 import type { HostEvent, SessionState, SpawnSpec } from './protocol'
+import { STATUS_REPLY, StatusBoard } from './status'
 
 /** Output is merged for this long, so a busy agent costs a few messages per frame and not hundreds. */
 const BATCH_MS = 5
@@ -12,6 +13,9 @@ const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
 
 /** A process plus a headless copy of its screen, which is what lets a window reattach later. */
+/** Snapshots are kept on disk, one for each closed terminal. */
+const SNAPSHOT_LINES = 1000
+
 export class Session {
   readonly state: SessionState
   private readonly pty: IPty
@@ -27,6 +31,7 @@ export class Session {
   private unconfirmed: { seq: number; size: number }[] = []
   private paused = false
   private lastActivity = 0
+  private readonly board = new StatusBoard()
 
   constructor(
     spec: SpawnSpec,
@@ -36,6 +41,7 @@ export class Session {
       cols: spec.cols, rows: spec.rows, scrollback: spec.scrollback, allowProposedApi: true
     })
     this.screen.loadAddon(this.serializer as never)
+    if (spec.screen) this.screen.write(`${spec.screen}\x1b[0m\r\n`)
     this.pty = spawn(spec.file, spec.args, {
       name: 'xterm-256color', cols: spec.cols, rows: spec.rows, cwd: spec.cwd, env: spec.env
     })
@@ -48,6 +54,15 @@ export class Session {
     this.screen.parser.registerOscHandler(9, (text) => {
       // `4;` is a progress bar, which shares the number.
       if (!text.startsWith('4;')) this.emit({ event: 'notice', id: spec.id, text: text.slice(0, 500) })
+      return true
+    })
+    this.screen.parser.registerOscHandler(7501, (text) => {
+      // Always answered here: the window does not know this sequence.
+      if (text.startsWith('?')) this.write(STATUS_REPLY)
+      else if (this.board.apply(text)) {
+        this.state.status = this.board.status
+        this.emit({ event: 'status', id: spec.id, status: this.state.status })
+      }
       return true
     })
     // Programs ask the terminal questions (cursor position, colors). With no window, answer here.
@@ -119,6 +134,14 @@ export class Session {
       this.screen.write('', () =>
         resolve({ data: this.serializer.serialize(), seq, cols: this.state.cols, rows: this.state.rows })
       )
+    )
+  }
+
+  /** Only the normal screen: what a full-screen program drew means nothing once it is gone. */
+  snapshot(): Promise<string> {
+    this.flush()
+    return new Promise((resolve) =>
+      this.screen.write('', () => resolve(this.serializer.serialize({ scrollback: SNAPSHOT_LINES, excludeAltBuffer: true, excludeModes: true })))
     )
   }
 

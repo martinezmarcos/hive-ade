@@ -36,6 +36,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   const folders = new Set<string>()
   const versions = new Map<string, number>()
   const terminals = new Map<string, FakeTerminal>()
+  const closed = new Map<string, FakeTerminal>()
   const layouts = new Map<string, WorktreeLayout>()
   const signIns = new Map<string, ReturnType<typeof setTimeout>[]>()
   let nextId = 1
@@ -300,11 +301,20 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           emit('terminal.changed', terminal.info)
         }),
       clear: (id) => reply(() => void (findTerminal(id).buffer = '')),
-      close: (id) =>
+      close: (id, options) =>
         reply(() => {
-          findTerminal(id)
+          const terminal = findTerminal(id)
           terminals.delete(id)
+          if (options?.keep) closed.set(id, terminal)
           emit('terminal.closed', { terminalId: id })
+        }),
+      reopen: (id) =>
+        reply(() => {
+          const terminal = closed.get(id) ?? missing('Terminal')
+          closed.delete(id)
+          terminals.set(id, terminal)
+          emit('terminal.changed', terminal.info)
+          return terminal.info
         })
     },
     agents: {

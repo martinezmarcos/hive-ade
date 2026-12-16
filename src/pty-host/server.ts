@@ -61,6 +61,8 @@ export async function serve(options: { path: string; build: string; idleMs: numb
         return session.attach()
       case 'detach':
         return session.detach()
+      case 'snapshot':
+        return session.snapshot()
       case 'write':
         return session.write(request.input.data)
       case 'ack':
@@ -72,6 +74,8 @@ export async function serve(options: { path: string; build: string; idleMs: numb
       case 'kill':
         await session.kill()
         sessions.delete(request.input.id)
+        // The window may have left while this one was ending.
+        checkIdle()
         return null
     }
   }
