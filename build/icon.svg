@@ -1,0 +1,5 @@
+<!-- The h of the wordmark (src/renderer/src/components/Wordmark.tsx), heavier so it reads at 16 px. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect x="32" y="32" width="448" height="448" rx="104" fill="#1c1d20"/>
+  <path transform="translate(256 256) scale(15) translate(-7.5 -11.5)" d="M3 3v17M3 14.5a4.5 4.5 0 0 1 9 0V20" fill="none" stroke="#f4f4f5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

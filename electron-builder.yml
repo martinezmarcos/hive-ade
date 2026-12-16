@@ -1,0 +1,28 @@
+appId: dev.hive.ade
+productName: Hive
+directories:
+  output: dist
+  buildResources: build
+# Only what electron-vite built. The renderer's packages are already inside it.
+files:
+  - out/**
+  - '!**/*.map'
+  - '!node_modules/node-pty/{prebuilds,deps,third_party,src,scripts,node-addon-api}/**'
+  - '!node_modules/node-addon-api/**'
+extraResources:
+  - NOTICE
+# node-pty uses Node-API, so the binary npm built works in any Electron.
+npmRebuild: false
+publish: null
+electronLanguages: [en-US]
+linux:
+  # No AppImage: terminals outlive the window, and its files go away when the window closes.
+  target: pacman
+  executableName: hive-ade
+  syncDesktopName: true
+  category: Development
+  icon: build/icons
+  synopsis: Coding agents in terminals, by project and worktree
+  maintainer: Hive
+pacman:
+  depends: [gtk3, nss, alsa-lib, libsecret, libnotify, fontconfig, git]

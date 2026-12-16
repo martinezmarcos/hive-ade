@@ -7,7 +7,7 @@ export type Env = Record<string, string>
  * Variables that describe the process Hive was started from. Passing them on would make an agent
  * believe it runs inside another agent, another terminal app, or Electron itself.
  */
-const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|SHLVL$|_$)/
+const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|CHROME_DESKTOP$|ORIGINAL_XDG_CURRENT_DESKTOP$|SHLVL$|_$)/
 
 export function cleanEnv(env: NodeJS.ProcessEnv): Env {
   return Object.fromEntries(
