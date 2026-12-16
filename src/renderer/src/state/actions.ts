@@ -1,17 +1,13 @@
 import { bindingsFor, formatChord, KEYBINDINGS, type ActionId } from '@shared/contract'
-import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge'
-import { openSearchPanel } from '@codemirror/search'
 import { hive } from '../api'
 import { ask } from '../components/Dialogs'
 import { explorerAction } from '../components/Explorer'
 import { baseName } from '../components/FileMark'
-import { diffViews } from '../components/Files'
 import { openPalette } from '../components/Palette'
-import { toggleWrap } from '../editor/setup'
 import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
 import { settingsWrites, data, run, updateUi } from './data'
-import { docAt, docKey, isDirty, saveDoc } from './docs'
+import { diffViews, docAt, docKey, isDirty, saveDoc } from './docs'
 import {
   activate,
   addTerminal,
@@ -218,17 +214,19 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     case 'editor.find':
     case 'editor.replace':
       if (!editor) return false
-      openSearchPanel(editor)
-      if (key === 'editor.replace') editor.dom.querySelector<HTMLInputElement>('[name=replace]')?.focus()
+      run(import('@codemirror/search').then(({ openSearchPanel }) => {
+        openSearchPanel(editor)
+        if (key === 'editor.replace') editor.dom.querySelector<HTMLInputElement>('[name=replace]')?.focus()
+      }))
       break
     case 'editor.toggleWrap':
       if (!editor) return false
-      toggleWrap(editor)
+      run(import('../editor/setup').then(m => m.toggleWrap(editor)))
       break
     case 'editor.nextChange':
     case 'editor.previousChange':
       if (!editor || content?.kind !== 'diff') return false
-      ;(key === 'editor.nextChange' ? goToNextChunk : goToPreviousChunk)(editor)
+      run(import('@codemirror/merge').then(m => (key === 'editor.nextChange' ? m.goToNextChunk : m.goToPreviousChunk)(editor)))
       break
     case 'tab.close':
     case 'terminal.closePane':

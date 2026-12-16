@@ -55,3 +55,17 @@ Open: there is no screen yet for the notification, usage and `onSwitch` settings
 Settings opens from the sidebar gear, the palette, or the configured Open settings shortcut. All eight sections support search and confirmed resets. Slider edits preview immediately and share the renderer’s settings write queue. Shortcut conflicts stay editable. General supplies the palette and menus with quick commands and Open in applications. Source Control can fold changes by folder and stage or unstage its descendants.
 
 Chromium verification on the fake backend covered every section at 1440×900 and 760×480 in dark glass, light glass and solid. Interaction checks covered recording, conflicts, argument and environment editing, command ordering and launch, section resets, unsaved-file restart confirmation and folder staging. Checked in Electron too: installed fonts, opening a folder in another application, quick commands, sending the test notification, staging folders in a real repository, and restarting with a terminal still running. No new contract requests.
+
+# Build 5: polish
+
+Started by Astra, which ran out of quota, and finished by Claude.
+
+**First script.** 2.9 MB became 1.8 MB. The editor, Inbox, Automations and Settings load when first opened. `state/docs.ts` imports only types from CodeMirror: one value import there puts the whole editor back.
+
+**Loading and errors.** `LoadNote` is the line for both, with Retry. Its loading text waits `--t`, so a fast answer never flashes it. A failed refresh keeps what was on screen and adds the line above. `watchSnapshot` is the "subscribe, then fetch" of the stores, and an event beats a read in flight.
+
+**Dialogs** mount as their own component and close in its layout cleanup. If the component stays and only returns null, the element leaves the page before it closes, and the focus goes to the body instead of the terminal.
+
+**Transparency belongs to the user.** Do not put a backing behind text to reach a contrast ratio: it turns the glass solid. At low opacity over a bright wallpaper some text falls below 4.5:1, and that is accepted.
+
+Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checked.

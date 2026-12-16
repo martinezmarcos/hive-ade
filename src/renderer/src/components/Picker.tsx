@@ -106,7 +106,7 @@ export function Picker({
                   <Tool
                     icon={item.extra.icon}
                     title={item.extra.title}
-                    tabIndex={-1}
+                    tabIndex={item === current ? 0 : -1}
                     onClick={(e) => {
                       e.stopPropagation()
                       item.extra!.run()

@@ -1,3 +1,4 @@
+import { watchSnapshot, type LoadFailure } from './snapshot'
 import { create } from 'zustand'
 import type { Account, AccountUsage, ProviderId, SignInState, UsageWindow } from '@shared/contract'
 import { ask } from '../components/Dialogs'
@@ -10,18 +11,21 @@ export type SignIn = { id: string; state: SignInState }
 export const useAccounts = create<{
   accounts: Account[]
   usage: AccountUsage[]
+  failure: LoadFailure | null
   loaded: boolean
   signIns: Partial<Record<ProviderId, SignIn>>
-}>(() => ({ accounts: [], usage: [], loaded: false, signIns: {} }))
+}>(() => ({ accounts: [], usage: [], loaded: false, failure: null, signIns: {} }))
 
 export function connectAccounts() {
   let live = true
-  const seen = { accounts: false, usage: false }
+  const seen = { usage: false }
   const off = [
-    hive.on('accounts.changed', (accounts) => {
-      seen.accounts = true
-      useAccounts.setState({ accounts, loaded: true })
-    }),
+    watchSnapshot<Account[]>(
+      listener => hive.on('accounts.changed', listener),
+      () => hive.accounts.list(),
+      accounts => useAccounts.setState({ accounts, loaded: true, failure: null }),
+      failure => useAccounts.setState({ failure })
+    ),
     hive.on('usage.changed', (usage) => {
       seen.usage = true
       useAccounts.setState({ usage })
@@ -32,9 +36,6 @@ export function connectAccounts() {
     }),
     hive.on('terminal.reveal', ({ worktreeId, terminalId }) => void showSession(worktreeId, terminalId).catch(report))
   ]
-  hive.accounts.list().then((accounts) => {
-    if (live && !seen.accounts) useAccounts.setState({ accounts, loaded: true })
-  }, report)
   hive.usage.list().then((usage) => {
     if (live && !seen.usage) useAccounts.setState({ usage })
   }, report)

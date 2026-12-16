@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { useEffect, useState } from 'react'
 import type { Account, AccountUsage, ProviderId } from '@shared/contract'
 import { hive } from '../api'
@@ -7,7 +8,7 @@ import { showView } from '../state/view'
 import { AgentMark } from './AgentMark'
 import { ask } from './Dialogs'
 import { Icon, Tool } from './Icons'
-import { ago } from './Inbox'
+import { ago } from '../state/time'
 import { Menu } from './Menu'
 import { ScrollArea } from './ScrollArea'
 
@@ -27,7 +28,7 @@ function useNow() {
 }
 
 export function Accounts() {
-  const { accounts, usage, loaded, signIns } = useAccounts()
+  const { accounts, usage, loaded, failure, signIns } = useAccounts()
   const agents = useData((s) => s.agents)
   const now = useNow()
   const loading = usage.some((u) => u.status === 'loading')
@@ -44,6 +45,7 @@ export function Accounts() {
           <p className="view-lead">
             New agents start with the account in use. You sign in through each agent’s own page, so Hive never sees your password or keys.
           </p>
+          {!loaded && <LoadNote failure={failure} loading="Loading accounts…" />}
           {loaded && !shown.length && <p className="view-note">Install Claude Code or Codex to see its accounts here.</p>}
           {shown.map((p) => {
             const own = accounts.filter((a) => a.provider === p.id)

@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import type { SearchMatch } from '@shared/contract'
@@ -20,6 +21,7 @@ export function Search({ worktree }: { worktree: string }) {
   const { text, regex, caseSensitive } = useSearch()
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
+  const [attempt, retry] = useState(0)
   const [busy, setBusy] = useState(false)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const input = useRef<HTMLInputElement>(null)
@@ -55,7 +57,7 @@ export function Search({ worktree }: { worktree: string }) {
       live = false
       clearTimeout(timer)
     }
-  }, [worktree, text, regex, caseSensitive])
+  }, [worktree, text, regex, caseSensitive, attempt])
   const groups = Map.groupBy(result?.matches ?? [], (m) => m.path)
   return (
     <div className="panel search">
@@ -80,12 +82,13 @@ export function Search({ worktree }: { worktree: string }) {
           .*
         </button>
       </div>
-      {(error || result) && (
+      {error && <LoadNote failure={{ message: error, retry: () => retry(n => n + 1) }} />}
+      {busy && !result && <LoadNote loading="Searching…" />}
+      {!error && result && (
         <p className="panel-note" role="status">
-          {error ||
-            (result!.matches.length
+          {result.matches.length
               ? `${result!.matches.length}${result!.truncated ? '+' : ''} results in ${groups.size} files`
-              : 'No results.')}
+              : 'No results.'}
         </p>
       )}
       <ScrollArea className="panel-scroll">

@@ -11,7 +11,8 @@ import { showView } from './view'
 let history: string[] = []
 let position = -1
 export const worktrees = () => data().projects.flatMap((p) => p.worktrees)
-export const selected = () => worktrees().find((w) => w.id === data().ui?.activeWorktreeId) ?? worktrees()[0]
+export const selected = ({ projects, ui } = data()) =>
+  projects.flatMap(p => p.worktrees).find(w => w.id === ui?.activeWorktreeId) ?? projects.find(p => p.worktrees.length)?.worktrees[0]
 export function select(id: string) {
   showView('work')
   const previous = selected()?.id
