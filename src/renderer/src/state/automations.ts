@@ -1,30 +1,24 @@
+import { watchSnapshot, type LoadFailure } from './snapshot'
 import { create } from 'zustand'
 import type { AutomationInput, AutomationsState, AutomationTrigger } from '@shared/contract'
 import { hive } from '../api'
 import { serviceName } from '../components/ServiceMark'
-import { data, report } from './data'
+import { data } from './data'
 import { adoptTerminal } from './layout'
 
-export const useAutomations = create<AutomationsState>(() => ({ automations: [], runs: [] }))
+export const useAutomations = create<AutomationsState & { loaded: boolean; failure: LoadFailure | null }>(() => ({ automations: [], runs: [], loaded: false, failure: null }))
 export function connectAutomations() {
-  let live = true
-  let seen = false
   const take = (state: AutomationsState) => {
-    useAutomations.setState(state)
+    useAutomations.setState({ ...state, loaded: true, failure: null })
     // A run opens its terminal in the main process, so a worktree already on screen has to be told.
     for (const run of state.runs) if (run.worktreeId && run.terminalId) adoptTerminal(run.worktreeId, run.terminalId)
   }
-  const off = hive.on('automations.changed', (state) => {
-    seen = true
-    take(state)
-  })
-  hive.automations.list().then((state) => {
-    if (live && !seen) take(state)
-  }, report)
-  return () => {
-    live = false
-    off()
-  }
+  return watchSnapshot<AutomationsState>(
+    listener => hive.on('automations.changed', listener),
+    () => hive.automations.list(),
+    take,
+    failure => useAutomations.setState({ failure })
+  )
 }
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']

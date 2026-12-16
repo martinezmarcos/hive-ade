@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { UiState, Worktree } from '@shared/contract'
 import { action, hint } from '../state/actions'
 import { useData } from '../state/data'
@@ -13,10 +13,8 @@ export function Inspector({ view, w }: { view: UiState['rightSidebar']['view']; 
   const isRepo = useData((s) => !!s.projects.find((p) => p.id === w?.projectId)?.isGitRepo)
   const id = w?.id
   useEffect(() => (id && isRepo ? watchGit(id) : undefined), [id, isRepo])
-  const count = useGit((s) => {
-    const status = id ? s[id]?.status : null
-    return status ? new Set([...status.staged, ...status.unstaged].map((c) => c.path)).size : 0
-  })
+  const status = useGit(s => id ? s[id]?.status : null)
+  const count = useMemo(() => status ? new Set([...status.staged, ...status.unstaged].map(c => c.path)).size : 0, [status])
   return (
     <aside className="inspector" aria-label="Worktree inspector">
       <div className="view-switch" data-view={view}>

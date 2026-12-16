@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { useState } from 'react'
 import { INBOX_PROVIDERS, nextRunAt, type Automation, type AutomationInput, type AutomationRun, type AutomationTrigger, type InboxProvider } from '@shared/contract'
 import { hive } from '../api'
@@ -10,7 +11,7 @@ import { AgentMark } from './AgentMark'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
-import { ago } from './Inbox'
+import { ago } from '../state/time'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
 
@@ -21,7 +22,7 @@ const when = (at: number) =>
 type Editing = { id: string | null; draft: AutomationInput } | null
 
 export function Automations() {
-  const { automations, runs } = useAutomations()
+  const { automations, runs, loaded, failure } = useAutomations()
   const { projects } = useData()
   const [editing, setEditing] = useState<Editing>(null)
   const toggle = (a: Automation, enabled: boolean) => {
@@ -37,7 +38,7 @@ export function Automations() {
             Automations
           </button>
         )}
-        <h1>{!editing ? 'Automations' : editing.id ? editing.draft.name : 'New automation'}</h1>
+        <h1 title={editing?.draft.name}>{!editing ? 'Automations' : editing.id ? editing.draft.name : 'New automation'}</h1>
         <span className="spacer" />
         {!editing && !!projects.length && (
           <button onClick={() => setEditing({ id: null, draft: newDraft() })}>
@@ -48,7 +49,7 @@ export function Automations() {
       </header>
       <ScrollArea className="view-scroll">
         <div className="view-column">
-          {!projects.length ? (
+          {!loaded ? <LoadNote failure={failure} loading="Loading automations…" /> : !projects.length ? (
             <p className="view-lead">Add a project first. Automations run an agent in it.</p>
           ) : editing ? (
             <Editor key={editing.id ?? 'new'} id={editing.id} initial={editing.draft} done={() => setEditing(null)} />
@@ -66,6 +67,7 @@ export function Automations() {
                           <AgentMark agent={a.agentId} size={17} />
                           <button
                             className="automation-name"
+                            title={a.name}
                             onClick={() => {
                               const { id, nextRunAt: _next, ...draft } = a
                               setEditing({ id, draft })

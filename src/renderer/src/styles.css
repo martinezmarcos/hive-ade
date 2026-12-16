@@ -86,7 +86,7 @@ button {
   border-radius: 5px;
   min-width: 0;
 }
-button:hover {
+button:where(:enabled):hover {
   background: var(--hover);
 }
 button:disabled {
@@ -94,7 +94,8 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+:where(select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--accent-ink);
   outline-offset: -2px;
 }
@@ -317,7 +318,7 @@ p {
 }
 .project-name {
   padding: 0 5px;
-  gap: 8px;
+  gap: 6px;
 }
 .project-name strong,
 .tree-select span,
@@ -600,6 +601,8 @@ p {
   color: var(--faint);
 }
 .empty {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   display: flex;
   align-items: center;
@@ -645,7 +648,8 @@ dialog {
   margin: 0;
   padding: 4px;
   overflow: hidden;
-  min-width: 158px;
+  min-width: min(158px, 90vw);
+  overflow-wrap: anywhere;
 }
 .menu button {
   display: flex;
@@ -665,6 +669,7 @@ dialog {
 }
 dialog form {
   padding: 18px;
+  overflow-wrap: anywhere;
 }
 dialog .scroll-viewport,
 .menu .scroll-viewport {
@@ -674,7 +679,7 @@ dialog::backdrop {
   background: rgb(0 0 0 / 14%);
 }
 dialog h2 {
-  font-size: 1.3em;
+  font-size: 1.1em;
   font-weight: 600;
   margin-bottom: 9px;
 }
@@ -905,9 +910,9 @@ button.danger {
 /* Shared motion */
 button {
   transition:
-    background-color 0.22s,
-    color 0.22s,
-    opacity 0.22s;
+    background-color var(--t) var(--ease),
+    color var(--t) var(--ease),
+    opacity var(--t) var(--ease);
 }
 .chevron {
   flex: none;
@@ -944,9 +949,9 @@ button {
 }
 .session-link {
   transition:
-    opacity 0.22s,
-    translate 0.22s cubic-bezier(0.22, 0.9, 0.3, 1),
-    background-color 0.14s;
+    opacity var(--t) var(--ease),
+    translate var(--t) var(--ease),
+    background-color var(--t) var(--ease);
 }
 @starting-style {
   .session-link {
@@ -954,9 +959,9 @@ button {
     translate: -8px 0;
   }
 }
-/* Opening a folder should feel instant: a short turn and the rows are there. */
+/* Explorer rows and their disclosure state change together. */
 .file-tree .chevron {
-  transition-duration: 0.12s;
+  transition: none;
 }
 .session-link .agent-mark,
 .session-link svg {
@@ -964,9 +969,6 @@ button {
 }
 .tree-group {
   transition: background-color var(--t) var(--ease);
-}
-.project-name {
-  gap: 6px;
 }
 /* Marks the chosen item and travels to the next one. The item names itself as the anchor. */
 .glider {
@@ -1011,7 +1013,7 @@ button {
 }
 .menu,
 dialog {
-  transition: opacity 0.26s var(--ease);
+  transition: opacity var(--t) var(--ease);
 }
 @starting-style {
   .menu:popover-open,
@@ -1020,7 +1022,7 @@ dialog {
   }
 }
 dialog::backdrop {
-  animation: appear 0.26s var(--ease);
+  animation: appear var(--t) var(--ease);
 }
 .error {
   animation: appear var(--t) var(--ease);
@@ -1124,7 +1126,7 @@ textarea::placeholder {
   height: 24px;
   opacity: 0;
 }
-.picker-item[aria-selected='true'] .tool {
+.picker-item:is([aria-selected='true'], :focus-within) .tool {
   opacity: 1;
 }
 .picker-empty {
@@ -1143,13 +1145,14 @@ dialog.palette {
   flex: 1;
   min-height: 0;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 20px;
   overflow: auto;
   scrollbar-width: none;
 }
 .home-inner {
   animation: appear 0.7s var(--ease);
+  min-width: 0;
   width: min(460px, 100%);
   display: flex;
   flex-direction: column;
@@ -1167,6 +1170,18 @@ dialog.palette {
   gap: 6px;
   margin: 8px 0 22px;
   color: var(--muted);
+}
+.home-place,
+.home-place button {
+  max-width: 100%;
+}
+.home-place :is(span, strong),
+.status > button > span,
+.view-head h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .home-place strong {
   color: var(--ink);
@@ -1236,7 +1251,7 @@ dialog.palette {
   font-size: 9px;
   line-height: 14px;
   color: #fff;
-  background: color-mix(in srgb, var(--accent) 78%, #000);
+  background: color-mix(in srgb, var(--accent) 60%, #000);
   pointer-events: none;
 }
 .inspect-body {
@@ -1266,14 +1281,20 @@ dialog.palette {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.panel-head .tool[aria-pressed='false'] {
-  opacity: 0.5;
-}
 .panel-scroll {
   flex: 1;
 }
 .panel-scroll .scroll-content {
   padding: 0 5px 14px;
+}
+/* A fast answer should not flash a message first. */
+.panel-note.waiting {
+  animation: appear var(--t) var(--ease) var(--t) backwards;
+}
+.panel-note button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--ink);
 }
 .panel-note {
   padding: 5px 11px;
@@ -1322,8 +1343,8 @@ dialog.palette {
   flex: none;
   color: var(--muted);
 }
-.file-row.ignored {
-  opacity: 0.5;
+.file-row.ignored > span {
+  color: var(--faint);
 }
 .file-row .letter {
   margin-left: auto;
@@ -1471,7 +1492,7 @@ mark {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--wash);
-  transition: border-color 0.22s;
+  transition: border-color var(--t) var(--ease);
 }
 .commit-box textarea {
   display: block;
@@ -1504,7 +1525,7 @@ mark {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
+  height: var(--row-height);
   margin-top: 4px;
   padding: 0 1px 0 7px;
 }
@@ -1529,7 +1550,7 @@ mark {
   top: 2px;
   display: flex;
   opacity: 0;
-  transition: opacity 0.22s;
+  transition: opacity var(--t) var(--ease);
 }
 .change:is(:hover, :focus-within) .row-tools {
   opacity: 1;
@@ -1539,7 +1560,7 @@ mark {
 }
 .commit-row {
   width: 100%;
-  height: calc(var(--row-height) - 3px);
+  height: calc(var(--row-height) - 4px);
   justify-content: flex-start;
   gap: 6px;
   padding: 0 7px 0 4px;
@@ -1655,7 +1676,7 @@ mark {
   background: var(--hover);
 }
 .empty.quiet {
-  animation: appear var(--t) 0.25s backwards;
+  animation: appear var(--t) var(--ease) var(--t) backwards;
 }
 .code {
   flex: 1;
@@ -1687,7 +1708,7 @@ mark {
   scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
 }
 .code .cm-gutters {
-  color: color-mix(in srgb, var(--ink) 38%, transparent);
+  color: var(--faint);
   background: transparent;
   border: 0;
 }
@@ -1837,7 +1858,7 @@ mark {
   right: 2px;
 }
 .tree-select small {
-  transition: opacity 0.22s;
+  transition: opacity var(--t) var(--ease);
 }
 .tree-row:is(:hover, :focus-within) .tree-select small {
   opacity: 0;
@@ -1895,7 +1916,7 @@ mark {
   min-width: 18px;
   padding: 1px 5px;
   border-radius: 9px;
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 60%, black);
   color: white;
   font-size: 0.78em;
   font-weight: 600;
@@ -1906,7 +1927,7 @@ mark {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  animation: appear 0.15s ease-out;
+  animation: appear var(--t) var(--ease);
 }
 .view-head {
   flex: none;
@@ -1941,6 +1962,7 @@ mark {
 .view-column {
   width: min(640px, 100%);
   margin: 0 auto;
+  overflow-wrap: anywhere;
   padding: 26px 24px 40px;
 }
 .view-lead {
@@ -2078,6 +2100,7 @@ mark {
   margin: auto;
 }
 .inbox-detail {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
   & article {
@@ -2086,7 +2109,7 @@ mark {
   }
   & h2 {
     margin: 6px 0 10px;
-    font-size: 1.5em;
+    font-size: 1.15em;
     font-weight: 600;
     line-height: 1.25;
     user-select: text;
@@ -2113,6 +2136,7 @@ mark {
   }
 }
 .inbox-actions {
+  flex-wrap: wrap;
   display: flex;
   gap: 7px;
 }
@@ -2222,7 +2246,7 @@ mark {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  animation: appear 0.15s ease-out;
+  animation: appear var(--t) var(--ease);
   & > div {
     display: flex;
     flex-wrap: wrap;
@@ -2244,7 +2268,7 @@ mark {
   }
   & form {
     padding-top: 12px;
-    animation: appear 0.15s ease-out;
+    animation: appear var(--t) var(--ease);
   }
   & label {
     display: block;
@@ -2290,7 +2314,7 @@ button.link {
 /* Choices and switches, on UI SDK */
 .choice {
   height: 29px;
-  max-width: 240px;
+  max-width: min(240px, 100%);
   padding: 0 8px 0 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -2309,6 +2333,8 @@ button.link {
   padding: 4px;
   min-width: max(var(--anchor-width), 150px);
   max-height: min(var(--available-height), 320px);
+  max-width: calc(100vw - 12px);
+  overflow-wrap: anywhere;
   overflow-y: auto;
   scrollbar-width: thin;
   border: 1px solid var(--line);
@@ -2387,10 +2413,10 @@ button.link {
 }
 .automations {
   & li {
-    transition: opacity 0.2s;
+    transition: opacity var(--t) var(--ease);
   }
   & .paused :is(.agent-mark, .automation-name) {
-    opacity: 0.55;
+    color: var(--faint);
   }
   & small {
     overflow: hidden;
@@ -2530,7 +2556,7 @@ button.link {
   flex: none;
 }
 .signed-out .connection > :is(span:first-child, em) {
-  opacity: 0.6;
+  color: var(--faint);
 }
 .meters {
   margin: 11px 0 1px;
@@ -2603,7 +2629,7 @@ button.link {
 
 .project-footer { display: flex; align-items: center; border-top: 1px solid var(--line); margin-top: 5px }
 .project-footer .add-project { flex: 1; margin: 0; border: 0 }
-.settings { container-type: inline-size; animation-duration: var(--t); animation-timing-function: var(--ease) }
+.settings { container-type: inline-size }
 .settings-search { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }
 .settings .settings-search input { width: min(180px, 32cqw); margin: 0 }
 .settings-nav { width: 148px; flex: none; border-right: 1px solid var(--line) }
@@ -2646,3 +2672,7 @@ button.link {
 .settings .command-list form { padding: 0; display: flex; flex-wrap: wrap; gap: 6px }
 
 .settings .setting-warning { color: var(--amber) }
+
+:is(.panel-note, .form-error, .error, [data-slot='tooltip-content']) {
+  overflow-wrap: anywhere;
+}
