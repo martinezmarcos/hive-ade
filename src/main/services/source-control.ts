@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
 import { access, copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HiveError, type AgentId, type FileDiff, type FileStatus, type GitChange, type GitCommit, type GitStatus, type HiveApi, type Settings } from '@shared/contract'
 import type { Agents } from './agents'
+import { runCommand } from './command'
 import type { Emit } from './events'
 import { decodeText } from './files'
 import { git, GitError, type GitOptions } from './git'
@@ -301,7 +301,7 @@ export class SourceControl {
         `<diff>\n${diff.slice(0, MAX_PROMPT_CHARS)}\n</diff>`
       ].filter(Boolean).join('\n\n')
       return new Promise<string>((done, fail) => {
-        const child = execFile(file, ONE_SHOT[choice], { env, cwd: this.deps.locate(id).path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+        const child = runCommand(file, ONE_SHOT[choice], { env, cwd: this.deps.locate(id).path, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
           const message = cleanMessage(stdout)
           if (!error && message) return done(message)
           const reason = (stderr || stdout).trim().split('\n').at(-1)?.slice(0, 200)

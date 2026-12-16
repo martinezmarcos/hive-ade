@@ -4,6 +4,8 @@ import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
 app.setName('Hive')
+// Windows shows notifications only for an app it knows from its shortcut.
+if (process.platform === 'win32') app.setAppUserModelId('dev.hive.ade')
 // Development gets its own data, so it runs next to the installed Hive and cannot damage its projects.
 if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'Hive Dev'))
 // Chromium only looks for the keyring on desktops it knows. Others, such as Hyprland, have one too.
@@ -16,7 +18,7 @@ if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow({ api, transparentWindow: transparent, refresh }: Backend): void {
+function createWindow({ api, transparentWindow: transparent, refresh, shuttingDown }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -42,6 +44,8 @@ function createWindow({ api, transparentWindow: transparent, refresh }: Backend)
   created.webContents.on('will-navigate', (event) => event.preventDefault())
   // Branches and changes may have moved while the user was elsewhere.
   created.on('focus', refresh)
+  // Windows tells the window, and not `powerMonitor`.
+  created.on('session-end', shuttingDown)
   created.once('ready-to-show', () => created.show())
   created.once('closed', () => {
     disconnect()

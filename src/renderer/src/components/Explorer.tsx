@@ -10,7 +10,7 @@ import { pathStatuses, STATUS_LETTER, useGit } from '../state/git'
 import { closeDeleted, openContent, renameInTabs, useLayouts } from '../state/layout'
 import { leaves } from '../state/tree'
 import { ask } from './Dialogs'
-import { baseName, dirName, FileMark } from './FileMark'
+import { baseName, dirName, FileMark, fullPath } from './FileMark'
 import { Icon, Tool } from './Icons'
 import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
@@ -90,7 +90,7 @@ export function explorerAction(w: Worktree, key: 'delete' | 'copyPath' | 'copyRe
   const path = treeOf(w.id).cursor
   if (!path) return false
   if (key === 'delete') run(trash(w.id, path))
-  else copy(key === 'copyPath' ? w.path + '/' + path : path)
+  else copy(key === 'copyPath' ? fullPath(w.path, path) : path)
   return true
 }
 
@@ -152,7 +152,7 @@ export function Explorer({ w }: { w: Worktree }) {
         {entry && (
           <>
             <hr />
-            <button title={hint('explorer.copyPath')} onClick={() => copy(w.path + '/' + entry.path)}>
+            <button title={hint('explorer.copyPath')} onClick={() => copy(fullPath(w.path, entry.path))}>
               Copy path
             </button>
             <button title={hint('explorer.copyRelativePath')} onClick={() => copy(entry.path)}>

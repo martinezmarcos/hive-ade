@@ -5,7 +5,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AgentState, type HiveEvents, type Settings } from '@shared/contract'
 import { serve } from '../../pty-host/server'
+import { share } from './accounts/share'
 import { Agents } from './agents'
+import { runCommand } from './command'
+import { listFonts } from './desktop'
 import { createEvents } from './events'
 import { countStatus, parseWorktrees, sumNumstat } from './git'
 import { buildId, detachedCommand, HostClient, socketPath } from './host-client'
@@ -15,10 +18,11 @@ import { cleanEnv, readShellEnv } from './shell-env'
 import { parseClosed, parseState } from './state'
 import { cleanTitle, shellTitle, Terminals } from './terminals'
 
+const windows = process.platform === 'win32'
 let dir: string
 const cleanup: (() => void)[] = []
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'hive-test-')))
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-test-')))
   vi.stubEnv('XDG_RUNTIME_DIR', dir)
   vi.stubEnv('SHELL', '/bin/sh')
 })
@@ -70,7 +74,7 @@ async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Pa
     store.flush()
   }
   cleanup.push(stop)
-  return { store, on, projects, terminals, stop }
+  return { store, closedStore, on, projects, terminals, stop }
 }
 const startHost = () => serve({ path: socketPath(join(dir, 'data')), build: buildId(import.meta.filename), idleMs: 60_000, exit: () => {} })
 
@@ -80,7 +84,7 @@ function collect(on: ReturnType<typeof createEvents>['on']) {
   return { events, text: () => events.map((e) => e.data).join('') }
 }
 
-describe('terminals on a real PTY', () => {
+describe.skipIf(windows)('terminals on a real PTY', () => {
   it('keeps the process and screen across an app restart', async () => {
     await startHost()
     const first = await start()
@@ -191,7 +195,7 @@ while read -r line; do printf '\\033]7501;%s\\033\\\\' "$line"; done
 }
 const startedWith = (path: string) => readFileSync(`${path}.args`, 'utf8').trim().split('\n')
 
-describe('closing and reopening', () => {
+describe.skipIf(windows)('closing and reopening', () => {
   it('brings back the same process and screen', async () => {
     await startHost()
     const app = await start()
@@ -249,7 +253,7 @@ describe('closing and reopening', () => {
   })
 })
 
-describe('after the computer restarts', () => {
+describe.skipIf(windows)('after the computer restarts', () => {
   it('brings an open shell back with its text and in its folder', async () => {
     await startHost()
     const first = await start()
@@ -291,7 +295,7 @@ describe('after the computer restarts', () => {
   })
 })
 
-describe('after Hive quits', () => {
+describe.skipIf(windows)('after Hive quits', () => {
   it('reopens what was closed before: the text of a shell and the conversation of an agent', async () => {
     await startHost()
     const opencode = fakeAgent('opencode', '2.5.1')
@@ -324,7 +328,7 @@ describe('after Hive quits', () => {
   })
 })
 
-describe('agents that report their state', () => {
+describe.skipIf(windows)('agents that report their state', () => {
   it('follows OpenCode, and opens the same session again', async () => {
     await startHost()
     const opencode = fakeAgent('opencode', '2.5.1')
@@ -386,6 +390,97 @@ describe('agents that report their state', () => {
     expect(startedWith(codex)[1]).toMatch(new RegExp(`resume ${own}$`))
     await app.terminals.closeFor([worktreeId])
   })
+})
+
+describe.runIf(windows)('on Windows', () => {
+  const argv = 'process.stdout.write(JSON.stringify(process.argv.slice(2)))'
+  const run = (file: string, args: string[]) =>
+    new Promise<string[]>((done, fail) => runCommand(file, args, { env: cleanEnv(process.env) }, (error, stdout) => (error ? fail(error) : done(JSON.parse(String(stdout)) as string[]))))
+  /** As npm writes it, for a package named `name`. */
+  function npmShim(name: string, script: string): string {
+    mkdirSync(join(dir, 'node_modules', name), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', name, 'cli.js'), script)
+    const path = join(dir, `${name}.cmd`)
+    writeFileSync(path, ['@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '', 'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '', `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\${name}\\cli.js" %*`].join('\r\n'))
+    return path
+  }
+
+  it('starts what npm installed with the arguments untouched', async () => {
+    const args = ['two words', 'a\nb', '%PATH%', '{"a":"b c"}', 'x & echo no', '^caret!', 'back\\slash\\', '']
+    expect(await run(npmShim('tool', argv), args)).toEqual(args)
+    const plain = join(dir, 'plain.cmd')
+    writeFileSync(join(dir, 'plain.js'), argv)
+    writeFileSync(plain, '@node "%~dp0plain.js" %*\r\n')
+    const simple = ['two words', '%PATH%', '{"a":"b c"}', 'x & echo no']
+    expect(await run(plain, simple)).toEqual(simple)
+  })
+  it('runs PowerShell, ends what it started, and reopens it with its text in its folder', async () => {
+    await startHost()
+    const app = await start({ keepMs: 50 })
+    const path = repo()
+    mkdirSync(join(path, 'deep'))
+    const project = await app.projects.projectsApi.add(path)
+    expect(project).toMatchObject({ path, worktrees: [{ branch: 'main', path }] })
+    const { id, title } = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 90, rows: 24, agentId: null })
+    expect(title).toMatch(/^(pwsh|powershell)$/)
+    const out = collect(app.on)
+    await app.terminals.api.attach(id)
+    const pids = join(dir, 'pid')
+    await app.terminals.api.write(id, `cd deep; Start-Process -NoNewWindow ping '-n 300 127.0.0.1' -PassThru | % Id | Set-Content '${pids}'; echo "old-$(40+2)"\r`)
+    await vi.waitFor(() => expect(out.text()).toContain('old-42'), 20_000)
+    const pid = Number(readFileSync(pids, 'utf8'))
+    expect(() => process.kill(pid, 0)).not.toThrow()
+    await app.terminals.api.close(id, { keep: true })
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), 10_000)
+    await vi.waitFor(() => expect(app.closedStore.value[0]).toMatchObject({ folder: join(path, 'deep') }), 10_000)
+    await app.terminals.api.reopen(id)
+    expect((await app.terminals.api.attach(id)).data).toContain('old-42')
+    await app.terminals.api.write(id, 'echo "in-$(Split-Path -Leaf $PWD)"\r')
+    await vi.waitFor(() => expect(out.text()).toContain('in-deep'), 20_000)
+    expect((await app.terminals.api.attach(id)).data).toContain('old-42')
+    await app.terminals.api.close(id)
+  }, 60_000)
+  it('hears what an agent says, and continues the conversation of Codex', async () => {
+    await startHost()
+    const own = '01a2804c-0641-7603-9eef-aeb68f189c53'
+    const now = new Date()
+    const day = join(dir, 'codex', 'sessions', String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'))
+    const path = repo()
+    mkdirSync(day, { recursive: true })
+    vi.stubEnv('CODEX_HOME', join(dir, 'codex'))
+    const codex = npmShim('codex', `
+      const fs = require('fs')
+      if (process.argv[2] === '--version') { console.log('0.178.0'); process.exit() }
+      fs.appendFileSync(${JSON.stringify(join(dir, 'args'))}, process.argv.slice(2).join(' ') + '\\n')
+      fs.writeFileSync(${JSON.stringify(join(day, `rollout-2026-12-16T16-19-55-${own}.jsonl`))}, JSON.stringify({ payload: { cwd: ${JSON.stringify(path)}, thread_source: 'user' } }))
+      process.stdout.write('\\x1b]7501;state=blocked:kind=permission:app=codex\\x07')
+      setInterval(() => {}, 1000)`)
+    const app = await start({ commands: { codex } })
+    const project = await app.projects.projectsApi.add(path)
+    const worktreeId = project.worktrees[0]!.id
+    const { id } = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'codex' })
+    await app.terminals.api.attach(id)
+    await vi.waitFor(async () => expect((await app.terminals.api.list())[0]!.agent!.state).toBe('needs-input'), 15_000)
+    const next = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'codex', continueFrom: id })
+    await app.terminals.api.attach(next.id)
+    await vi.waitFor(() => expect(readFileSync(join(dir, 'args'), 'utf8').trim().split('\n')[1]).toContain(`resume ${own}`), 15_000)
+    await app.terminals.closeFor([worktreeId])
+  }, 60_000)
+  it('shares folders and files without an administrator, and removing the copy leaves them', () => {
+    const from = join(dir, 'from')
+    mkdirSync(join(from, 'sessions'), { recursive: true })
+    writeFileSync(join(from, 'sessions', 'one'), '1')
+    writeFileSync(join(from, 'config.toml'), 'x')
+    share(from, join(dir, 'to'), ['sessions', 'config.toml', 'missing'])
+    expect(readFileSync(join(dir, 'to', 'sessions', 'one'), 'utf8')).toBe('1')
+    expect(readFileSync(join(dir, 'to', 'config.toml'), 'utf8')).toBe('x')
+    rmSync(join(dir, 'to'), { recursive: true })
+    expect(readFileSync(join(from, 'sessions', 'one'), 'utf8')).toBe('1')
+    expect(existsSync(join(from, 'config.toml'))).toBe(true)
+  })
+  it('lists the fonts', async () => {
+    expect(await listFonts(cleanEnv(process.env))).toContainEqual({ name: 'Consolas', monospace: true })
+  }, 20_000)
 })
 
 describe('projects', () => {
@@ -487,7 +582,11 @@ describe('parsing and files', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ n: 2 })
     expect(readdirSync(dir).sort()).toEqual(['s.json', 's.json.corrupt'])
   })
-  it('reads PATH from the shell and hides where Hive was started from', async () => {
+  it('names a Windows console after its program', () => {
+    const path = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+    expect([path, `Administrator: ${path}`, 'C:\\Windows\\cmd.exe - npm run dev', 'C:\\code\\shop'].map(shellTitle)).toEqual(['powershell', 'powershell', 'npm run dev', 'C:\\code\\shop'])
+  })
+  it.skipIf(windows)('reads PATH from the shell and hides where Hive was started from', async () => {
     vi.stubEnv('CLAUDECODE', '1')
     vi.stubEnv('ORCA_PANE', 'x')
     vi.stubEnv('ELECTRON_RUN_AS_NODE', '1')

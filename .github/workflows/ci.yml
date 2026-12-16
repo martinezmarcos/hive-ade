@@ -39,3 +39,33 @@ jobs:
       # Ubuntu keeps unprivileged programs from making the namespaces that Chromium's sandbox needs.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: xvfb-run --auto-servernum npm run e2e
+
+  # Windows 10 and 11 have no runner of their own here. These two servers share their systems: the
+  # first is between them, the second is Windows 11 24H2.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run package:win
+      - run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
+      - run: npx vitest run --config vitest.e2e.config.ts
+        env:
+          HIVE_APP: dist/win-unpacked/Hive.exe
+          HIVE_AGENTS: '1'
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'windows-2025'
+        with:
+          name: windows
+          path: dist/Hive-Setup-*.exe
+          retention-days: 7
