@@ -6,6 +6,7 @@ import { AgentSignals } from './services/agent-signals'
 import { Attention } from './services/attention'
 import { Automations, parseAutomations } from './services/automations'
 import { Agents } from './services/agents'
+import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
@@ -86,6 +87,20 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   let blocker: number | null = null
   // Electron drops a notification nobody holds, and its click with it.
   const shown = new Set<Notification>()
+  const notify = (options: { title: string; body: string; silent: boolean }, click: () => void) => {
+    const notification = new Notification(options)
+    shown.add(notification)
+    notification.on('close', () => shown.delete(notification))
+    notification.on('click', () => {
+      shown.delete(notification)
+      const target = window()
+      if (target?.isMinimized()) target.restore()
+      target?.show()
+      target?.focus()
+      click()
+    })
+    notification.show()
+  }
   const attention = new Attention(
     {
       settings: current,
@@ -94,18 +109,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       placeOf: (id) => projects.list().flatMap((p) => p.worktrees).find((w) => w.id === id)?.name ?? null,
       show: ({ terminalId, worktreeId, title, body, silent }) => {
         if (!Notification.isSupported()) return
-        const notification = new Notification({ title, body, silent })
-        shown.add(notification)
-        notification.on('close', () => shown.delete(notification))
-        notification.on('click', () => {
-          shown.delete(notification)
-          const target = window()
-          if (target?.isMinimized()) target.restore()
-          target?.show()
-          target?.focus()
-          emit('terminal.reveal', { terminalId, worktreeId })
-        })
-        notification.show()
+        notify({ title, body, silent }, () => emit('terminal.reveal', { terminalId, worktreeId }))
       },
       keepAwake: (on) => {
         if (on) blocker = powerSaveBlocker.start('prevent-app-suspension')
@@ -177,6 +181,15 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         else if (action === 'minimize') target.minimize()
         else if (target.isMaximized()) target.unmaximize()
         else target.maximize()
+      },
+      fonts: async () => listFonts(await env),
+      testNotification: async () => {
+        if (!Notification.isSupported()) throw new HiveError('internal', 'This system does not show notifications.')
+        notify({ title: 'Hive', body: 'Notifications work.', silent: !current().notifications.sound }, () => {})
+      },
+      restart: async () => {
+        app.relaunch()
+        app.quit()
       }
     },
     ui: {
@@ -184,7 +197,14 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       save: async (ui) => store.set({ ...store.value, ui: checkUi(ui) })
     },
     projects: projects.projectsApi,
-    worktrees: projects.worktreesApi,
+    worktrees: {
+      ...projects.worktreesApi,
+      openIn: async (id, name) => {
+        const entry = current().general.openIn.find((o) => o.name === name)
+        if (!entry) throw new HiveError('not-found', 'That app is no longer in settings.')
+        await openIn(entry.command, projects.worktree(id).path, await env)
+      }
+    },
     terminals: terminals.api,
     agents: agents.api,
     accounts: accounts.accounts,

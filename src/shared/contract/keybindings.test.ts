@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACTION_IDS, bindingsFor, findConflicts, formatChord, matchKey, parseChord, type KeyInput, type MatchContext } from './keybindings'
+import { ACTION_IDS, bindingsFor, chordOf, findConflicts, formatChord, matchKey, parseChord, type KeyInput, type MatchContext } from './keybindings'
 
 const press = (key: string, code: string, mods = ''): KeyInput => ({
   key, code,
@@ -41,6 +41,18 @@ describe('keybindings', () => {
     const overrides = { 'palette.open': [], 'sidebar.left': ['Mod+P'] }
     expect(matchKey(press('k', 'KeyK', 'C'), context({ overrides }))).toBeNull()
     expect(findConflicts('linux', overrides)).toEqual([{ chord: 'Mod+P', actions: ['file.quickOpen', 'sidebar.left'] }])
+  })
+  it('records what was pressed as a chord that matches the same press', () => {
+    const presses: [KeyInput, string | null][] = [
+      [press('k', 'KeyK', 'C'), 'Mod+K'], [press('D', 'KeyD', 'CS'), 'Mod+Shift+D'], [press('Dead', 'BracketLeft', 'C'), 'Mod+BracketLeft'],
+      [press('#', 'Digit3', 'CA'), 'Mod+Alt+3'], [press('л', 'KeyK', 'C'), 'Mod+K'], [press(' ', 'Space', 'C'), 'Mod+Space'], [press('F7', 'F7', 'S'), 'Shift+F7'],
+      [press('+', 'NumpadAdd', 'C'), 'Mod+NumpadAdd'], [press('Control', 'ControlLeft', 'C'), null], [press('a', 'KeyA'), null], [press('Enter', 'Enter'), null]
+    ]
+    for (const [input, chord] of presses) {
+      expect(chordOf(input, 'linux')).toBe(chord)
+      if (chord) expect(matchKey(input, context({ overrides: Object.fromEntries(ACTION_IDS.map((id) => [id, id === 'zoom.in' ? [chord] : []])) }))?.action).toBe('zoom.in')
+    }
+    expect(chordOf(press('k', 'KeyK', 'MC'), 'darwin')).toBe('Mod+Ctrl+K')
   })
   it('rejects plain typing keys and formats per platform', () => {
     expect(parseChord('A', 'linux')).toBeNull()

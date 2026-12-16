@@ -150,7 +150,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       openExternal: () => reply(() => undefined),
       readClipboard: () => reply(() => 'echo pasted'),
       writeClipboard: () => reply(() => undefined),
-      window: () => reply(() => undefined)
+      window: () => reply(() => undefined),
+      fonts: () => reply(() => [
+        { name: 'Cantarell', monospace: false }, { name: 'Fira Code', monospace: true }, { name: 'JetBrainsMono NF', monospace: true },
+        { name: 'Noto Sans', monospace: false }, { name: 'SF Pro Text', monospace: false }
+      ]),
+      testNotification: () => reply(() => undefined),
+      restart: () => reply(() => undefined)
     },
     ui: {
       get: () => reply(() => ui),
@@ -228,6 +234,10 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           const project = findProject(target.projectId)
           project.worktrees = project.worktrees.filter((w) => w.id !== id)
           emit('projects.changed', projects)
+        }),
+      openIn: (_id, name) =>
+        reply(() => {
+          if (!settings.general.openIn.some((o) => o.name === name)) throw new HiveError('not-found', 'That app is no longer in settings.')
         }),
       getLayout: (id) => reply(() => layouts.get(id) ?? { tabs: [], activeTabId: null }),
       saveLayout: (id, layout) => reply(() => void layouts.set(id, structuredClone(layout)))
