@@ -16,7 +16,7 @@ type Definition = {
 export const KEYBINDINGS = {
   'palette.open': { title: 'Search everything', scope: 'global', keys: ['Mod+K'] },
   'file.quickOpen': { title: 'Go to file', scope: 'global', keys: ['Mod+P'] },
-  'app.settings': { title: 'Open settings', scope: 'global', keys: [], mac: ['Mod+Comma'] },
+  'app.settings': { title: 'Open settings', scope: 'global', keys: ['Mod+Comma'] },
   'sidebar.left': { title: 'Toggle left sidebar', scope: 'global', keys: ['Mod+B'] },
   'sidebar.right': { title: 'Toggle right sidebar', scope: 'global', keys: ['Mod+L'] },
   'sidebar.explorer': { title: 'Show explorer', scope: 'global', keys: ['Mod+Shift+E'] },
@@ -24,7 +24,7 @@ export const KEYBINDINGS = {
   'sidebar.git': { title: 'Show source control', scope: 'global', keys: ['Mod+Shift+G'] },
   'inbox.open': { title: 'Open inbox', scope: 'global', keys: ['Mod+Shift+I'] },
   'automations.open': { title: 'Open automations', scope: 'global', keys: ['Mod+Shift+U'] },
-  'accounts.open': { title: 'Open accounts', scope: 'global', keys: ['Mod+Shift+A'] },
+  'accounts.open': { title: 'Open accounts', scope: 'global', keys: ['Mod+Shift+O'] },
   'sidebar.focusList': { title: 'Focus worktree list', scope: 'global', keys: ['Mod+Shift+0'] },
   'projects.toggleCollapse': { title: 'Collapse or expand all projects', scope: 'global', keys: ['Mod+Shift+H'], mac: ['Mod+Alt+P'] },
   'zoom.in': { title: 'Zoom in', scope: 'global', keys: ['Mod+Equal', 'Mod+Shift+Plus', 'Mod+NumpadAdd'] },
@@ -134,6 +134,27 @@ function keyMatches(key: string, input: KeyInput): boolean {
   if (key.startsWith('Numpad')) return input.code === key
   if (Object.hasOwn(PUNCTUATION, key)) return input.code === key || input.key === PUNCTUATION[key]
   return input.key === key
+}
+
+/**
+ * The chord a key press stands for, to record a shortcut. Null while only modifiers are down, and for
+ * keys that cannot be a shortcut. The result always passes `parseChord`.
+ */
+export function chordOf(input: KeyInput, platform: KeyPlatform): string | null {
+  const punctuation = Object.keys(PUNCTUATION).find((name) => input.code === name)
+  const key =
+    /^[a-z]$/i.test(input.key) ? input.key.toUpperCase()
+    : /^(?:Digit|Numpad)([0-9])$/.exec(input.code)?.[1]
+    ?? punctuation
+    ?? (NAMED.has(input.code) ? input.code : NAMED.has(input.key) || isFunctionKey(input.key) ? input.key : null)
+    ?? /^Key([A-Z])$/.exec(input.code)?.[1]
+  if (!key) return null
+  const mac = platform === 'darwin'
+  const text = [
+    (mac ? input.metaKey : input.ctrlKey) && 'Mod', mac && input.ctrlKey && 'Ctrl', !mac && input.metaKey && 'Meta',
+    input.altKey && 'Alt', input.shiftKey && 'Shift', key
+  ].filter(Boolean).join('+')
+  return parseChord(text, platform) && text
 }
 
 const modifiersMatch = (chord: Chord, input: KeyInput) =>
