@@ -7,7 +7,7 @@ React, TypeScript, Tailwind 4, xterm.js. The plan is in `docs/PLAN.md`.
 
 | Path | Owner |
 |---|---|
-| `src/renderer/**` | Front (Claude since build 2; Astra when it has quota) |
+| `src/renderer/**` | Front (Astra; Claude when it has no quota) |
 | `src/main/**`, `src/preload/**`, `src/shared/**`, build config | Back (Claude) |
 
 Stay in your own area. If the front needs something the contract lacks, do not work around it or

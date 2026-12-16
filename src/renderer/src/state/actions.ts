@@ -10,7 +10,7 @@ import { openPalette } from '../components/Palette'
 import { toggleWrap } from '../editor/setup'
 import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
-import { data, run, updateUi } from './data'
+import { settingsWrites, data, run, updateUi } from './data'
 import { docAt, docKey, isDirty, saveDoc } from './docs'
 import {
   activate,
@@ -92,12 +92,15 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       openPalette(key === 'palette.open' ? 'all' : 'files')
       return true
     case 'explorer.toggleHidden':
-      run(hive.settings.update({ general: { showIgnoredFiles: !settings.general.showIgnoredFiles } }))
+      run(settingsWrites.update({ general: { showIgnoredFiles: !settings.general.showIgnoredFiles } }))
       return true
     case 'explorer.delete':
     case 'explorer.copyPath':
     case 'explorer.copyRelativePath':
       return !!w && explorerAction(w, key.slice('explorer.'.length) as 'delete' | 'copyPath' | 'copyRelativePath')
+    case 'app.settings':
+      showView('settings')
+      return true
     case 'inbox.open':
     case 'accounts.open':
     case 'automations.open': {
@@ -275,7 +278,7 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       break
     case 'terminal.splitRight':
     case 'terminal.splitDown':
-      run(addTerminal(id, null, key === 'terminal.splitRight' ? 'row' : 'column'))
+      run(addTerminal(id, null, { direction: key === 'terminal.splitRight' ? 'row' : 'column' }))
       break
     case 'terminal.copy':
       if (!term?.hasSelection()) return false

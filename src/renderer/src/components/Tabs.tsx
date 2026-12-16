@@ -109,6 +109,7 @@ export function Tabs({ worktree }: { worktree: string }) {
       <div className="new-session" data-glide="new">
         <Tool icon="add" title={hint('tab.newTerminal')} onClick={() => action('tab.newTerminal')} />
         <Menu title="Choose session type" icon="down">
+          {settings.general.quickCommands.map((q, i) => <button key={i} onClick={() => run(addTerminal(worktree, null, { command: q.command }))}><Icon name="shell" />{q.name}</button>)}
           {agents.map((a) => (
             <button
               key={a.id}
