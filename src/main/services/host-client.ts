@@ -17,6 +17,9 @@ export function socketPath(dataDir: string): string {
   return join(base, 'hive', `${profile}-v${PROTOCOL}.sock`)
 }
 
+/** By content: inside a package every file claims to have been modified just now. */
+export const buildId = (entry: string): string => createHash('sha256').update(readFileSync(entry)).digest('hex').slice(0, 12)
+
 const open = (path: string): Promise<Socket | null> =>
   new Promise((resolve) => {
     const socket = connect(path)
@@ -56,8 +59,7 @@ export class HostClient {
 
   constructor(private readonly options: Options) {
     this.path = socketPath(options.dataDir)
-    // By content: inside a package every file claims to have been modified just now.
-    this.build = createHash('sha256').update(readFileSync(options.entry)).digest('hex').slice(0, 12)
+    this.build = buildId(options.entry)
   }
 
   /** Connects if needed. Resolves with the sessions that were already running. */
