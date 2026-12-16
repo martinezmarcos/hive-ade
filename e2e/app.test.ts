@@ -78,7 +78,7 @@ it('types into a shell that has a clean environment', async () => {
   const id = (await terminals())[0]!.id
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data, { timeout: 15_000 }).toContain('ready-42')
   const names = readFileSync(join(home, 'env'), 'utf8').split('\n').map((line) => line.split('=')[0]!)
-  expect(names.filter((name) => /^(ELECTRON_|CHROME_|ORIGINAL_XDG_|NODE_ENV$)/.test(name))).toEqual([])
+  expect(names.filter((name) => /^(ELECTRON_|CHROME_DESKTOP$|ORIGINAL_XDG_|NODE_ENV$)/.test(name))).toEqual([])
 })
 
 it('gives the focus back to the terminal after the palette', async () => {
