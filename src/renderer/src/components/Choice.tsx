@@ -15,7 +15,7 @@ export function Choice({ label, value, options, onChange }: { label: string; val
         if (typeof next === 'string') onChange(next)
       }}
     >
-      <SelectTrigger className="choice" aria-label={label}>
+      <SelectTrigger className="choice" title={options.find(o => o.value === value)?.label} aria-label={label}>
         {options.find((o) => o.value === value)?.icon}
         <SelectValue />
         <Icon name="down" size={13} />

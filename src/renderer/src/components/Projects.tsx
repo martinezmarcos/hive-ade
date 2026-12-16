@@ -69,6 +69,7 @@ export function Projects({ active }: { active?: string }) {
         />
       </header>
       <ScrollArea className="project-list">
+        {!projects.length && <p className="panel-note">No projects yet.</p>}
         {projects.map((p, index) => (
           <section key={p.id} className="project-group">
             <div

@@ -23,10 +23,11 @@ export async function refreshGit(id: string) {
 }
 /** Keeps one worktree's status fresh while something shows it. */
 export function watchGit(id: string) {
-  void refreshGit(id)
-  return hive.on('git.changed', (e) => {
+  const off = hive.on('git.changed', (e) => {
     if (e.worktreeId === id) void refreshGit(id)
   })
+  void refreshGit(id)
+  return off
 }
 
 export const STATUS_LETTER: Record<FileStatus, string> = {

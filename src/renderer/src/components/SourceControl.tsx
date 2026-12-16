@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { LoadNote } from './LoadNote'
+import { memo, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import type { DiffSource, GitChange, GitCommit, Worktree } from '@shared/contract'
+import type { DiffSource, GitChange, GitCommit, GitStatus, Worktree } from '@shared/contract'
 import { hive } from '../api'
-import { report, run, useData } from '../state/data'
-import { STATUS_LETTER, useGit } from '../state/git'
+import { run, useData } from '../state/data'
+import { refreshGit, STATUS_LETTER, useGit } from '../state/git'
 import { openContent } from '../state/layout'
 import { ask } from './Dialogs'
 import { baseName, dirName, FileMark } from './FileMark'
@@ -62,6 +63,11 @@ function Change({
 function Commit({ id, commit }: { id: string; commit: GitCommit }) {
   const [files, setFiles] = useState<GitChange[] | null>(null)
   const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const load = () => {
+    setError('')
+    void hive.git.commitFiles(id, commit.hash).then(setFiles, e => setError(e.message))
+  }
   return (
     <div className={'commit ' + (open ? 'open' : '')}>
       <button
@@ -72,7 +78,7 @@ function Commit({ id, commit }: { id: string; commit: GitCommit }) {
           .join('\n\n')}
         onClick={() => {
           setOpen(!open)
-          if (!files) hive.git.commitFiles(id, commit.hash).then(setFiles, report)
+          if (!files && !open) load()
         }}
       >
         <i className="node" />
@@ -90,6 +96,8 @@ function Commit({ id, commit }: { id: string; commit: GitCommit }) {
               {commit.shortHash}
             </button>
           </p>
+          {open && !files && <LoadNote loading="Loading files…" failure={error ? { message: error, retry: load } : null} />}
+          {files?.length === 0 && <p className="panel-note">No changed files.</p>}
           {files?.map((change) => (
             <Change key={change.path} id={id} change={change} source={{ type: 'commit', hash: commit.hash }} />
           ))}
@@ -103,22 +111,28 @@ function Log({ id }: { id: string }) {
   const [commits, setCommits] = useState<GitCommit[] | null>(null)
   const [more, setMore] = useState(false)
   const count = useRef(PAGE)
-  const load = () =>
-    hive.git.log(id, { limit: count.current + 1, skip: 0 }).then((next) => {
+  const [error, setError] = useState('')
+  const turn = useRef(0)
+  const load = () => {
+    const request = ++turn.current
+    setError('')
+    void hive.git.log(id, { limit: count.current + 1, skip: 0 }).then(next => {
+      if (turn.current !== request) return
       setMore(next.length > count.current)
       setCommits(next.slice(0, count.current))
-    }, report)
+    }, e => { if (turn.current === request) setError(e.message) })
+  }
   useEffect(() => {
-    count.current = PAGE
-    setCommits(null)
-    void load()
-    return hive.on('git.changed', (e) => void (e.worktreeId === id && load()))
+    const off = hive.on('git.changed', e => { if (e.worktreeId === id) load() })
+    load()
+    return () => { turn.current++; off() }
   }, [id])
   return (
     <section>
       <header className="section-head">
         <strong>Commits</strong>
       </header>
+      {(!commits || error) && <LoadNote loading="Loading commits…" failure={error ? { message: error, retry: load } : null} />}
       {commits?.map((c) => <Commit key={c.hash} id={id} commit={c} />)}
       {commits && !commits.length && <p className="panel-note">No commits yet.</p>}
       {more && (
@@ -145,8 +159,6 @@ export function SourceControl({ w }: { w: Worktree }) {
   const agentName = useData((s) => s.agents.find((a) => a.id === agent && a.binaryPath)?.name)
   const message = useDrafts((s) => s[id] ?? '')
   const [busy, setBusy] = useState('')
-  const list = useRef<HTMLDivElement>(null)
-  useGlide(list, status ? id : '')
   if (!isRepo)
     return (
       <div className="inspect-message">
@@ -154,7 +166,8 @@ export function SourceControl({ w }: { w: Worktree }) {
         <p>This folder is not a Git repository.</p>
       </div>
     )
-  if (!status) return <p className="panel-note">{error || 'Reading changes…'}</p>
+  const trouble = error ? { message: error, retry: () => void refreshGit(id) } : null
+  if (!status) return <LoadNote loading="Reading changes…" failure={trouble} />
   const write = (text: string) => useDrafts.setState({ [id]: text })
   const task = (name: string, work: () => Promise<unknown>) => {
     if (busy) return
@@ -176,25 +189,11 @@ export function SourceControl({ w }: { w: Worktree }) {
       // Keep what was typed while the hooks ran.
       if ((useDrafts.getState()[id] ?? '') === message) write('')
     })
-  const discard = async (changes: GitChange[]) => {
-    const one = changes.length === 1 && baseName(changes[0]!.path)
-    const created = changes.filter((c) => c.status === 'untracked').length
-    const sure = await ask({
-      title: one ? `Discard changes in ${one}?` : `Discard ${changes.length} files?`,
-      message:
-        created === changes.length
-          ? 'New files go to the trash.'
-          : 'This cannot be undone.' + (created ? ' New files go to the trash.' : ''),
-      submit: 'Discard',
-      danger: true
-    })
-    if (sure) await hive.git.discard(id, changes.map((c) => c.path))
-  }
   const canCommit = !!message.trim() && !conflicts && (!!staged.length || !!ready.length || operation === 'merge')
   return (
     <div className="panel git">
       <header className="panel-head">
-        <button className="branch" title="Switch branch" onClick={() => openPalette('branches')}>
+        <button className="branch" title={'Switch branch · ' + (status.branch ?? 'Detached commit')} onClick={() => openPalette('branches')}>
           <Icon name="branch" size={13} />
           <span>{status.branch ?? 'Detached commit'}</span>
           <Icon name="down" size={12} />
@@ -275,48 +274,73 @@ export function SourceControl({ w }: { w: Worktree }) {
           </button>
         </div>
       </form>
-      <ScrollArea className="panel-scroll" containerRef={list}>
-        {!!staged.length && (
-          <section>
-            <header className="section-head" data-glide="staged">
-              <strong>Staged</strong>
-              <small>{staged.length}</small>
-              <span className="spacer" />
-              <Tool icon="minimize" title="Unstage all" onClick={() => run(hive.git.unstage(id, staged.flatMap(bothPaths)))} />
-            </header>
-            <ChangeFolders key={id} tree={tree} changes={staged} staged={true} apply={paths => run(hive.git.unstage(id, paths))} render={c => (
-              <Change key={c.path} id={id} change={c} source={{ type: 'staged' }}>
-                <Tool icon="minimize" title={'Unstage ' + c.path} onClick={() => run(hive.git.unstage(id, bothPaths(c)))} />
-              </Change>
-            )} />
-          </section>
-        )}
-        <section>
-          <header className="section-head" data-glide="changes">
-            <strong>Changes</strong>
-            <small>{unstaged.length}</small>
-            <span className="spacer" />
-            {!!ready.length && (
-              <>
-                <Tool icon="undo" title="Discard all" onClick={() => run(discard(unstaged.filter((c) => c.status !== 'conflicted')))} />
-                <Tool icon="add" title="Stage all" onClick={() => run(hive.git.stage(id, ready))} />
-              </>
-            )}
-          </header>
-          {!unstaged.length && <p className="panel-note">{staged.length ? 'Everything is staged.' : 'No changes.'}</p>}
-          <ChangeFolders key={id} tree={tree} changes={unstaged} staged={false} apply={paths => run(hive.git.stage(id, paths))} render={c => (
-            <Change key={c.path} id={id} change={c} source={{ type: 'unstaged' }}>
-              {c.status !== 'conflicted' && <Tool icon="undo" title={'Discard ' + c.path} onClick={() => run(discard([c]))} />}
-              <Tool icon="add" title={(c.status === 'conflicted' ? 'Mark as resolved: ' : 'Stage ') + c.path} onClick={() => run(hive.git.stage(id, [c.path]))} />
-            </Change>
-          )} />
-        </section>
-        <div data-glide="log">
-          <Log id={id} />
-        </div>
-      </ScrollArea>
+      {trouble && <LoadNote failure={trouble} />}
+      <Changes id={id} status={status} tree={tree} />
     </div>
   )
 }
+const Changes = memo(function Changes({ id, tree, status }: { id: string; tree: boolean; status: GitStatus }) {
+  const { staged, unstaged } = status
+  const ready = unstaged.filter(c => c.status !== 'conflicted').map(c => c.path)
+  const list = useRef<HTMLDivElement>(null)
+  useGlide(list, id)
+  const discard = async (changes: GitChange[]) => {
+    const one = changes.length === 1 && baseName(changes[0]!.path)
+    const created = changes.filter((c) => c.status === 'untracked').length
+    const sure = await ask({
+      title: one ? `Discard changes in ${one}?` : `Discard ${changes.length} files?`,
+      message:
+        created === changes.length
+          ? 'New files go to the trash.'
+          : 'This cannot be undone.' + (created ? ' New files go to the trash.' : ''),
+      submit: 'Discard',
+      danger: true
+    })
+    if (sure) await hive.git.discard(id, changes.map((c) => c.path))
+  }
+  return (
+    <ScrollArea className="panel-scroll" containerRef={list}>
+      {!!staged.length && (
+        <section>
+          <header className="section-head" data-glide="staged">
+            <strong>Staged</strong>
+            <small>{staged.length}</small>
+            <span className="spacer" />
+            <Tool icon="minimize" title="Unstage all" onClick={() => run(hive.git.unstage(id, staged.flatMap(bothPaths)))} />
+          </header>
+          <ChangeFolders key={id} tree={tree} changes={staged} staged={true} apply={paths => run(hive.git.unstage(id, paths))} render={c => (
+            <Change key={c.path} id={id} change={c} source={{ type: 'staged' }}>
+              <Tool icon="minimize" title={'Unstage ' + c.path} onClick={() => run(hive.git.unstage(id, bothPaths(c)))} />
+            </Change>
+          )} />
+        </section>
+      )}
+      <section>
+        <header className="section-head" data-glide="changes">
+          <strong>Changes</strong>
+          <small>{unstaged.length}</small>
+          <span className="spacer" />
+          {!!ready.length && (
+            <>
+              <Tool icon="undo" title="Discard all" onClick={() => run(discard(unstaged.filter((c) => c.status !== 'conflicted')))} />
+              <Tool icon="add" title="Stage all" onClick={() => run(hive.git.stage(id, ready))} />
+            </>
+          )}
+        </header>
+        {!unstaged.length && <p className="panel-note">{staged.length ? 'Everything is staged.' : 'No changes.'}</p>}
+        <ChangeFolders key={id} tree={tree} changes={unstaged} staged={false} apply={paths => run(hive.git.stage(id, paths))} render={c => (
+          <Change key={c.path} id={id} change={c} source={{ type: 'unstaged' }}>
+            {c.status !== 'conflicted' && <Tool icon="undo" title={'Discard ' + c.path} onClick={() => run(discard([c]))} />}
+            <Tool icon="add" title={(c.status === 'conflicted' ? 'Mark as resolved: ' : 'Stage ') + c.path} onClick={() => run(hive.git.stage(id, [c.path]))} />
+          </Change>
+        )} />
+      </section>
+      <div data-glide="log">
+        <Log id={id} />
+      </div>
+    </ScrollArea>
+  )
+})
+
 /** Unstaging a rename must put back the old name too. */
 const bothPaths = (c: GitChange) => (c.previousPath ? [c.previousPath, c.path] : [c.path])

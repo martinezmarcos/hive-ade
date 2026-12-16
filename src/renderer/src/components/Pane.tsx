@@ -1,4 +1,4 @@
-import { useEffect, useRef, useId } from 'react'
+import { lazy, Suspense, useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
 import { useData } from '../state/data'
@@ -6,12 +6,14 @@ import { activate, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
 import { mountTerminal, screens } from '../terminal/session'
 import { AgentMark } from './AgentMark'
-import { DiffPane, FilePane } from './Files'
 import { baseName } from './FileMark'
 import { FindBar } from './FindBar'
 import { Tool } from './Icons'
 import { Menu } from './Menu'
 import { Divider } from './Divider'
+
+const FilePane = lazy(() => import('./Files').then(m => ({ default: m.FilePane })))
+const DiffPane = lazy(() => import('./Files').then(m => ({ default: m.DiffPane })))
 
 export function Command({ id, label }: { id: ActionId; label: string }) {
   return (
@@ -67,10 +69,11 @@ function Screen({ id, focused, light }: { id: string; focused: boolean; light: b
 }
 type Props = { worktree: string; tab: Tab; light: boolean }
 function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
-  const { terminals, agents, settings } = useData()
+  const agents = useData(s => s.agents)
+  const focusFollowsMouse = useData(s => s.settings.terminal.focusFollowsMouse)
   const anchor = '--pane-' + useId().replace(/[^a-z0-9-]/gi, '')
   const content = node.content
-  const term = content.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
+  const term = useData(s => content.kind === 'terminal' ? s.terminals.find(t => t.id === content.terminalId) : undefined)
   const focused = tab.activePaneId === node.id
   const focus = () => {
     if (!focused) activate(worktree, tab.id, node.id)
@@ -89,7 +92,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
       onPointerDownCapture={focus}
       onFocusCapture={focus}
       onMouseEnter={() => {
-        if (settings.terminal.focusFollowsMouse) focus()
+        if (focusFollowsMouse) focus()
       }}
     >
       {tab.root.type === 'split' && (
@@ -116,6 +119,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
           {term.exitCode === -1 ? 'The session was lost' : 'Exited · ' + term.exitCode}
         </div>
       )}
+      <Suspense fallback={<div className="empty quiet" role="status">Opening…</div>}>
       {term ? (
         <>
           <Screen id={term.id} focused={focused} light={light} />
@@ -126,6 +130,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
       ) : content.kind === 'diff' ? (
         <DiffPane worktree={worktree} path={content.path} source={content.source} pane={node.id} />
       ) : null}
+      </Suspense>
     </section>
   )
 }

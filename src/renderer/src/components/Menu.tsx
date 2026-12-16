@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { Tool, type SymbolName } from './Icons'
@@ -9,19 +9,31 @@ function Popup({ at, close, children }: { at: Point; close: (picked: boolean) =>
   const pop = useRef<HTMLDivElement>(null)
   const done = useRef(close)
   done.current = close
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = pop.current!
     box.showPopover()
-    const zoom = box.offsetWidth ? (box.currentCSSZoom ?? 1) : 1
-    const room = { x: innerWidth / zoom, y: innerHeight / zoom }
-    box.style.left = Math.max(6, Math.min(at.left / zoom, room.x - box.offsetWidth - 6)) + 'px'
-    box.style.top = Math.max(6, Math.min(at.top / zoom + 3, room.y - box.offsetHeight - 6)) + 'px'
+    const place = () => {
+      const zoom = box.currentCSSZoom || 1
+      const width = innerWidth / zoom
+      const height = innerHeight / zoom
+      box.style.maxWidth = (width - 12) + 'px'
+      const viewport = box.querySelector<HTMLElement>('.scroll-viewport')!
+      viewport.style.maxHeight = (height - 22) + 'px'
+      box.style.left = Math.max(6, Math.min(at.left / zoom, width - box.offsetWidth - 6)) + 'px'
+      box.style.top = Math.max(6, Math.min(at.top / zoom + 3, height - box.offsetHeight - 6)) + 'px'
+    }
+    place()
+    window.addEventListener('resize', place)
     box.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     const change = () => {
       if (!box.matches(':popover-open')) done.current(false)
     }
     box.addEventListener('toggle', change)
-    return () => box.removeEventListener('toggle', change)
+    return () => {
+      box.removeEventListener('toggle', change)
+      window.removeEventListener('resize', place)
+      box.hidePopover()
+    }
   }, [at.left, at.top])
   return createPortal(
     <div
@@ -72,7 +84,7 @@ export function Menu({
           at={at}
           close={(picked) => {
             setAt(null)
-            if (picked) trigger.current?.querySelector('button')?.focus()
+            if (picked || document.activeElement === document.body) trigger.current?.querySelector('button')?.focus()
           }}
         >
           {children}
@@ -82,21 +94,24 @@ export function Menu({
   )
 }
 
-const useContext = create<{ open: { at: Point; items: ReactNode } | null }>(() => ({ open: null }))
+const useContext = create<{ open: { at: Point; items: ReactNode; origin: HTMLElement } | null }>(() => ({ open: null }))
 /** Opens a menu at the pointer, or under the focused row when it came from the keyboard. */
 export function openMenu(e: React.MouseEvent, items: ReactNode) {
   e.preventDefault()
   const box = e.currentTarget.getBoundingClientRect()
   const pointer = e.clientX || e.clientY
   useContext.setState({
-    open: { items, at: pointer ? { left: e.clientX, top: e.clientY } : { left: box.left + 20, top: box.bottom } }
+    open: { items, origin: e.currentTarget as HTMLElement, at: pointer ? { left: e.clientX, top: e.clientY } : { left: box.left + 20, top: box.bottom } }
   })
 }
 export function ContextMenu() {
   const open = useContext((s) => s.open)
   if (!open) return null
   return (
-    <Popup at={open.at} close={() => useContext.setState({ open: null })}>
+    <Popup at={open.at} close={picked => {
+      useContext.setState({ open: null })
+      if (picked || document.activeElement === document.body) open.origin.focus()
+    }}>
       {open.items}
     </Popup>
   )

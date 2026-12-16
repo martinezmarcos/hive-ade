@@ -10,7 +10,7 @@ function Folder({ node, name, ...props }: Props & { node: ChangeFolder; name: st
   return (
     <div className="change-folder">
       <div className="change">
-        <button className="file-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button className="file-row" title={name} aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'down' : 'chevron'} size={12} />
           <Icon name={open ? 'folderOpen' : 'folder'} size={14} />
           <span>{name}</span>

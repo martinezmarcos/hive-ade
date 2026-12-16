@@ -1,9 +1,8 @@
 import { create } from 'zustand'
-import { EditorSelection, EditorState, type Text } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import type { EditorState, Text } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import { HiveError, type FileContent } from '@shared/contract'
 import { hive } from '../api'
-import { editorExtensions } from '../editor/setup'
 import { report } from './data'
 import { lineBreakOf } from './text'
 
@@ -57,17 +56,21 @@ function info(doc: Doc, patch: Partial<DocInfo>) {
 }
 const current = (doc: Doc) => doc.view?.state ?? doc.state
 
-function fill(doc: Doc, file: FileContent) {
+export const diffViews = new Map<string, EditorView>()
+let editor: typeof import('../editor/setup')
+
+async function fill(doc: Doc, file: FileContent) {
   if (file.kind !== 'text') {
     doc.state = doc.saved = doc.version = null
     info(doc, { kind: file.kind, size: file.size, dirty: false, stale: null })
     return
   }
-  doc.state = EditorState.create({
+  editor ??= await import('../editor/setup')
+  doc.state = editor.EditorState.create({
     doc: file.text,
     extensions: [
-      editorExtensions({ path: doc.path, readOnly: file.readOnly, lineBreak: lineBreakOf(file.text) }),
-      EditorView.updateListener.of((update) => {
+      editor.editorExtensions({ path: doc.path, readOnly: file.readOnly, lineBreak: lineBreakOf(file.text) }),
+      editor.EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
         info(doc, { dirty: !!doc.saved && !update.state.doc.eq(doc.saved) })
       })
@@ -100,7 +103,7 @@ export function openDoc(worktreeId: string, path: string) {
 }
 async function reload(doc: Doc) {
   try {
-    fill(doc, await hive.files.read(doc.worktreeId, doc.path))
+    await fill(doc, await hive.files.read(doc.worktreeId, doc.path))
     showReveal(doc)
   } catch (error) {
     info(doc, { kind: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -128,7 +131,7 @@ async function check(doc: Doc) {
   if (doc.saving || docs.get(key) !== doc) return
   const state = current(doc)
   if (file.kind !== 'text' || !state) {
-    if (!isDirty(doc.worktreeId, doc.path)) fill(doc, file)
+    if (!isDirty(doc.worktreeId, doc.path)) await fill(doc, file)
     return
   }
   if (file.version === doc.version) return info(doc, { stale: null })
@@ -210,7 +213,7 @@ export function saveDoc(key: string, overwrite = false): Promise<void> {
 export function attachView(key: string, parent: HTMLElement) {
   const doc = docs.get(key)
   if (!doc?.state) return () => {}
-  const view = new EditorView({ state: doc.state, parent })
+  const view = new editor.EditorView({ state: doc.state, parent })
   doc.view = view
   view.scrollDOM.scrollTop = doc.scroll
   const onScroll = () => (doc.scroll = view.scrollDOM.scrollTop)
@@ -233,8 +236,8 @@ function showReveal(doc: Doc) {
   doc.reveal = null
   const line = view.state.doc.line(Math.min(Math.max(1, reveal.line), view.state.doc.lines))
   const from = Math.min(line.from + reveal.column - 1, line.to)
-  const range = EditorSelection.range(from, Math.min(from + reveal.length, line.to))
-  view.dispatch({ selection: range, effects: EditorView.scrollIntoView(range, { y: 'center' }) })
+  const range = editor.EditorSelection.range(from, Math.min(from + reveal.length, line.to))
+  view.dispatch({ selection: range, effects: editor.EditorView.scrollIntoView(range, { y: 'center' }) })
   view.focus()
 }
 export function revealIn(key: string, reveal: Reveal) {

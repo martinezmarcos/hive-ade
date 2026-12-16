@@ -1,14 +1,11 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { matchKey } from '@shared/contract'
 import { hive } from './api'
-import { SettingsView } from './components/settings/Settings'
 import { Projects } from './components/Projects'
 import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
 import { Accounts, UsageStatus } from './components/Accounts'
-import { Automations } from './components/Automations'
-import { Inbox } from './components/Inbox'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
 import { ContextMenu } from './components/Menu'
@@ -19,13 +16,19 @@ import { Tool, Icon } from './components/Icons'
 import { action, hint } from './state/actions'
 import { connect, data, flushUi, run, settingsWrites, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
-import { clean, flushLayouts, useLayouts } from './state/layout'
+import { clean, flushLayouts } from './state/layout'
 import { selected } from './state/projects'
 import { connectAccounts } from './state/accounts'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { useView } from './state/view'
 import { useAppearance } from './state/appearance'
+
+const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
+
+const Automations = lazy(() => import('./components/Automations').then(m => ({ default: m.Automations })))
+
+const SettingsView = lazy(() => import('./components/settings/Settings').then(m => ({ default: m.SettingsView })))
 
 const focusOf = (target: EventTarget | null) => {
   const at = (selector: string) => (target as HTMLElement | null)?.closest?.(selector)
@@ -70,7 +73,13 @@ async function restart() {
 }
 
 export function App() {
-  const { ready, error, settings, system, ui, terminals } = useData()
+  const ready = useData(s => s.ready)
+  const error = useData(s => s.error)
+  const settings = useData(s => s.settings)
+  const system = useData(s => s.system)
+  const ui = useData(s => s.ui)
+  const w = useData(selected)
+  const sessions = useData(s => s.terminals.filter(t => t.worktreeId === w?.id).length)
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
   const view = useView((s) => s.view)
   useEffect(connect, [])
@@ -82,9 +91,11 @@ export function App() {
     window.addEventListener('beforeunload', guardUnsaved)
     return () => window.removeEventListener('beforeunload', guardUnsaved)
   }, [])
-  useEffect(() => {
-    for (const id of Object.keys(useLayouts.getState().byId)) clean(id)
-  }, [terminals])
+  useEffect(() => useData.subscribe((current, previous) => {
+    if (current.terminals === previous.terminals) return
+    const remaining = new Set(current.terminals.map(t => t.id))
+    for (const id of new Set(previous.terminals.filter(t => !remaining.has(t.id)).map(t => t.worktreeId))) clean(id)
+  }), [])
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (document.querySelector('[data-recording="true"]')) return
@@ -102,7 +113,6 @@ export function App() {
     window.addEventListener('keydown', press, true)
     return () => window.removeEventListener('keydown', press, true)
   }, [])
-  const w = selected()
   useEffect(() => {
     if (ui && ui.activeWorktreeId !== (w?.id ?? null)) updateUi({ activeWorktreeId: w?.id ?? null })
   }, [ui, w?.id])
@@ -133,7 +143,6 @@ export function App() {
   }
   // Files and Git belong to a worktree, so they leave with it.
   const inspecting = ui.rightSidebar.open && view === 'work'
-  const sessions = terminals.filter((t) => t.worktreeId === w?.id)
   return (
     <div
       className={'app ' + (light ? 'light' : 'dark')}
@@ -188,7 +197,9 @@ export function App() {
         </Slide>
         {ui.leftSidebar.open && side(true)}
         <div className="card">
-          {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
+          <Suspense fallback={<main className="view empty quiet" role="status">Loading…</main>}>
+            {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
+          </Suspense>
           {inspecting && side(false)}
           <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />
@@ -202,7 +213,7 @@ export function App() {
           onClick={() => openPalette('branches')}
         >
           <Icon name="branch" size={13} />
-          {w?.branch ?? w?.name ?? 'No worktree'}
+          <span>{w?.branch ?? w?.name ?? 'No worktree'}</span>
         </button>
         <span className="rail" />
         <span className="path" title={w?.path}>
@@ -211,7 +222,7 @@ export function App() {
         <span className="spacer" />
         <UsageStatus />
         <Icon name="shell" size={13} />
-        {sessions.length} {sessions.length === 1 ? 'terminal' : 'terminals'}
+        {sessions} {sessions === 1 ? 'terminal' : 'terminals'}
       </footer>
       {error && (
         <div className="error" role="alert">

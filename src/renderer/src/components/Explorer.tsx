@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { HiveError, type FileEntry, type Worktree } from '@shared/contract'
@@ -15,8 +16,8 @@ import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
 
 /** Folders read so far and which are open, per worktree. Kept while the panel is closed. */
-type Tree = { folders: Record<string, FileEntry[]>; open: string[]; cursor: string | null; error: string }
-const EMPTY: Tree = { folders: {}, open: [], cursor: null, error: '' }
+type Tree = { folders: Record<string, FileEntry[]>; open: string[]; cursor: string | null; errors: Record<string, string> }
+const EMPTY: Tree = { folders: {}, open: [], cursor: null, errors: {} }
 export const useTrees = create<Record<string, Tree>>(() => ({}))
 const treeOf = (id: string) => useTrees.getState()[id] ?? EMPTY
 const patch = (id: string, change: Partial<Tree>) => useTrees.setState({ [id]: { ...treeOf(id), ...change } })
@@ -28,13 +29,17 @@ async function read(id: string, folder: string) {
   turns.set(key, turn)
   try {
     const entries = await hive.files.list(id, folder)
-    if (turns.get(key) === turn) patch(id, { folders: { ...treeOf(id).folders, [folder]: entries }, error: '' })
+    if (turns.get(key) !== turn) return
+    const { [folder]: _resolved, ...errors } = treeOf(id).errors
+    patch(id, { folders: { ...treeOf(id).folders, [folder]: entries }, errors })
   } catch (error) {
     if (turns.get(key) !== turn) return
     if (folder && error instanceof HiveError && error.code === 'not-found') {
       const { [folder]: _gone, ...folders } = treeOf(id).folders
-      patch(id, { folders, open: treeOf(id).open.filter((p) => p !== folder) })
-    } else patch(id, { error: error instanceof Error ? error.message : String(error) })
+      const { [folder]: _resolved, ...errors } = treeOf(id).errors
+      patch(id, { errors, folders, open: treeOf(id).open.filter((p) => p !== folder) })
+      void read(id, dirName(folder))
+    } else patch(id, { errors: { ...treeOf(id).errors, [folder]: error instanceof Error ? error.message : String(error) } })
   }
 }
 function toggle(id: string, folder: string, open = !treeOf(id).open.includes(folder)) {
@@ -104,13 +109,14 @@ export function Explorer({ w }: { w: Worktree }) {
     return content && content.kind !== 'terminal' ? content.path : null
   })
   useEffect(() => {
-    for (const folder of ['', ...treeOf(id).open]) void read(id, folder)
-    return hive.on('files.changed', ({ worktreeId, paths }) => {
+    const off = hive.on('files.changed', ({ worktreeId, paths }) => {
       if (worktreeId !== id) return
       const known = treeOf(id).folders
       const touched = new Set(paths.length ? paths.map(dirName) : Object.keys(known))
-      for (const folder of touched) if (known[folder]) void read(id, folder)
+      for (const folder of touched) if (!folder || known[folder] || treeOf(id).open.includes(folder)) void read(id, folder)
     })
+    for (const folder of ['', ...treeOf(id).open]) void read(id, folder)
+    return off
   }, [id])
   useEffect(() => {
     if (active) patch(id, { cursor: active })
@@ -177,7 +183,10 @@ export function Explorer({ w }: { w: Worktree }) {
           onClick={() => run(settingsWrites.update({ general: { showIgnoredFiles: !showIgnored } }))}
         />
       </header>
-      {tree.error && <p className="panel-note">{tree.error}</p>}
+      {!tree.folders[''] && !tree.errors[''] && <LoadNote loading="Reading folder…" />}
+      {Object.entries(tree.errors).filter(([folder]) => !folder || tree.open.includes(folder)).map(([folder, message]) =>
+        <LoadNote key={folder} failure={{ message, retry: () => void read(id, folder) }} />
+      )}
       <ScrollArea className="panel-scroll" containerRef={list}>
         <div
           role="tree"

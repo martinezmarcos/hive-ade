@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { InboxConnection, InboxDetail, InboxItem, InboxProvider } from '@shared/contract'
@@ -11,15 +12,9 @@ import { Prose } from './Prose'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
 
+import { ago } from '../state/time'
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
-export function ago(at: number) {
-  const minutes = Math.floor((Date.now() - at) / 60_000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return minutes + 'm'
-  if (minutes < 1440) return Math.floor(minutes / 60) + 'h'
-  if (minutes < 43_200) return Math.floor(minutes / 1440) + 'd'
-  return new Date(at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })
-}
 const REASONS: Record<InboxItem['reason'], string> = { review: 'Review requested', assigned: 'Assigned to you', author: 'Opened by you' }
 
 const FILTERS = { all: 'All', unread: 'Unread', review: 'Reviews', issues: 'Issues' }
@@ -32,7 +27,7 @@ const passes: Record<Filter, (i: InboxItem) => boolean> = {
 }
 
 export function Inbox() {
-  const { items, connections, refreshing, loaded } = useInbox()
+  const { items, connections, refreshing, loaded, failure } = useInbox()
   const [filter, setFilter] = useState<Filter>('all')
   const [openId, setOpenId] = useState<string | null>(null)
   const [managing, setManaging] = useState(false)
@@ -67,7 +62,7 @@ export function Inbox() {
           </>
         )}
       </header>
-      {connecting ? (
+      {!loaded ? <LoadNote failure={failure} loading="Loading inbox…" /> : connecting ? (
         <Connections connections={connections} />
       ) : (
         <div className="view-body">
@@ -81,6 +76,7 @@ export function Inbox() {
             {shown.map((item) => (
               <button
                 key={item.id}
+                title={[item.title, item.key, item.place].join(' · ')}
                 className={'inbox-row' + (item.unread ? ' unread' : '')}
                 aria-current={item.id === openId}
                 onClick={() => setOpenId(item.id)}
@@ -111,6 +107,7 @@ export function Inbox() {
 }
 
 function Detail({ item }: { item: InboxItem }) {
+  const [attempt, retry] = useState(0)
   const [detail, setDetail] = useState<InboxDetail | null>(null)
   const [error, setError] = useState('')
   const [comment, setComment] = useState('')
@@ -126,7 +123,7 @@ function Detail({ item }: { item: InboxItem }) {
     return () => {
       live = false
     }
-  }, [item.id, item.updatedAt])
+  }, [item.id, item.updatedAt, attempt])
   const send = async () => {
     setSending(true)
     setError('')
@@ -194,7 +191,8 @@ function Detail({ item }: { item: InboxItem }) {
             </form>
           </section>
         )}
-        {error && (
+        {error && !detail && <LoadNote failure={{ message: error, retry: () => retry(n => n + 1) }} />}
+        {error && detail && (
           <p className="form-error" role="alert">
             {error}
           </p>

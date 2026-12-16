@@ -1,28 +1,22 @@
+import { watchSnapshot, type LoadFailure } from './snapshot'
 import { create } from 'zustand'
 import { itemPrompt, type AgentId, type InboxItem, type InboxState, type Project } from '@shared/contract'
 import { hive } from '../api'
 import { serviceName } from '../components/ServiceMark'
-import { data, report } from './data'
+import { data } from './data'
 import { addTerminal } from './layout'
 import { select } from './projects'
 
-export const useInbox = create<InboxState & { loaded: boolean }>(() => ({
-  connections: [], items: [], refreshing: false, refreshedAt: null, loaded: false
+export const useInbox = create<InboxState & { loaded: boolean; failure: LoadFailure | null }>(() => ({
+  connections: [], items: [], refreshing: false, refreshedAt: null, loaded: false, failure: null
 }))
 export function connectInbox() {
-  let live = true
-  let seen = false
-  const off = hive.on('inbox.changed', (state) => {
-    seen = true
-    useInbox.setState({ ...state, loaded: true })
-  })
-  hive.inbox.get().then((state) => {
-    if (live && !seen) useInbox.setState({ ...state, loaded: true })
-  }, report)
-  return () => {
-    live = false
-    off()
-  }
+  return watchSnapshot<InboxState>(
+    listener => hive.on('inbox.changed', listener),
+    () => hive.inbox.get(),
+    state => useInbox.setState({ ...state, loaded: true, failure: null }),
+    failure => useInbox.setState({ failure })
+  )
 }
 
 /** The project an item most likely belongs to: the one named like its repository. */
