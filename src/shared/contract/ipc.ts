@@ -12,7 +12,7 @@ export const METHODS: MethodTable = {
   worktrees: { create: true, rename: true, remove: true, openIn: true, getLayout: true, saveLayout: true },
   terminals: {
     list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, clear: true,
-    close: true
+    close: true, reopen: true
   },
   agents: { list: true, refresh: true },
   accounts: { list: true, setActive: true, rename: true, remove: true, startSignIn: true, cancelSignIn: true },

@@ -233,6 +233,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       automations.dispose()
       accounts.dispose()
       signals.dispose()
+      terminals.dispose()
       accountStore.flush()
       automationStore.flush()
       inboxStore.flush()

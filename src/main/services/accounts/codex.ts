@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { UsageWindow } from '@shared/contract'
 import { planName, type Driver, type Tool } from './driver'
 import { share } from './share'
 
-const SHARED = ['config.toml', 'AGENTS.md', 'hooks.json', 'prompts', 'rules', 'skills']
+const SHARED = ['config.toml', 'AGENTS.md', 'hooks.json', 'prompts', 'rules', 'sessions', 'skills']
 const CALL_TIMEOUT_MS = 30_000
 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message?: string } }
@@ -117,7 +118,12 @@ type CodexAccount = { type: string; email?: string | null; planType?: string }
 
 export const codex: Driver = {
   folderVariable: 'CODEX_HOME',
-  prepare: (folder, env) => share(env['CODEX_HOME'] || join(env['HOME'] ?? homedir(), '.codex'), folder, SHARED),
+  prepare(folder, env) {
+    const from = env['CODEX_HOME'] || join(env['HOME'] ?? homedir(), '.codex')
+    // Conversations are shared, which is what lets one go on under another account.
+    mkdirSync(join(from, 'sessions'), { recursive: true })
+    share(from, folder, SHARED)
+  },
 
   async identity(tool) {
     const { account } = await ask<{ account: CodexAccount | null }>(tool, 'account/read')

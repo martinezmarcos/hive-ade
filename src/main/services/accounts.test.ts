@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AccountUsage, type AgentState, type SignInState, type TerminalInfo } from '@shared/contract'
 import { Accounts, parseAccounts } from './accounts/accounts'
-import { parseReset, parseUsage } from './accounts/claude'
+import { parseReset, parseUsage, readMeters } from './accounts/claude'
 import { readLimits } from './accounts/codex'
 import { AgentSignals, type Signal } from './agent-signals'
 import { Attention, type Notice } from './attention'
@@ -22,6 +22,7 @@ case "$1 $2" in
   'auth status') if [ -f "$where/login" ]; then printf '{"loggedIn":true,"email":"%s","subscriptionType":"max"}' "$(cat "$where/login")"; else echo '{"loggedIn":false}'; exit 1; fi ;;
   'auth login') echo 'Visit: https://claude.ai/oauth?x=1 now'; [ -f "$HOME/refuse" ] && exit 1; [ -f "$HOME/wait" ] && exec sleep 30; echo new@example.com > "$where/login" ;;
   'auth logout') rm -f "$where/login" ;;
+  '-p --input-format') [ -f "$HOME/meters" ] && read -r request && cat "$HOME/meters" ;;
   '-p /usage') printf '{"result":"Current session: 5%% used · resets 11:50pm (X)\\\\nCurrent week (all models): 80%% used"}' ;;
 esac
 `
@@ -115,6 +116,24 @@ describe('accounts', () => {
     expect(existsSync(join(dir, 'accounts', waiting.signInId))).toBe(false)
     expect(existsSync(join(dir, 'accounts', failed.signInId))).toBe(false)
     expect(await api.list()).toHaveLength(1)
+  })
+  it('prefers the meters of Claude over its text', async () => {
+    const { service, home, usage } = start()
+    const answer = (response: object) =>
+      writeFileSync(join(home, 'meters'), `{"type":"system"}\n${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'usage', response } })}\n`)
+    answer({ rate_limits_available: true, rate_limits: { limits: [{ kind: 'session', percent: 44, resets_at: '2026-12-16T23:00:00Z', scope: null }] } })
+    await service.usage.refresh()
+    expect(usage()).toMatchObject([{ status: 'ok', windows: [{ id: '5h', usedPercent: 44, resetsAt: Date.UTC(2026, 11, 16, 23) }] }])
+    answer({ rate_limits_available: false, rate_limits: null })
+    await service.usage.refresh()
+    expect(usage()).toMatchObject([{ status: 'unavailable', message: 'This login has no plan limits.' }])
+  })
+  it('names the meters of a model, and skips the ones it cannot name', () => {
+    const meter = (kind: string, scope: unknown) => ({ kind, percent: 12, resets_at: null, scope })
+    expect(readMeters({ limits: [meter('weekly_all', null), meter('weekly_scoped', { model: { id: 'x', display_name: 'Opus' } }), meter('mystery', null)] })).toEqual([
+      { id: 'week', label: 'Week', usedPercent: 12, resetsAt: null },
+      { id: 'week-opus', label: 'Week (Opus)', usedPercent: 12, resetsAt: null }
+    ])
   })
   it('reads usage, and says so when signed out', async () => {
     const { service, home, usage } = start()
