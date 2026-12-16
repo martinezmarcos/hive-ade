@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -56,7 +56,8 @@ export class HostClient {
 
   constructor(private readonly options: Options) {
     this.path = socketPath(options.dataDir)
-    this.build = String(statSync(options.entry).mtimeMs)
+    // By content: inside a package every file claims to have been modified just now.
+    this.build = createHash('sha256').update(readFileSync(options.entry)).digest('hex').slice(0, 12)
   }
 
   /** Connects if needed. Resolves with the sessions that were already running. */

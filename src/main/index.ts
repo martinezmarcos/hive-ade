@@ -4,6 +4,8 @@ import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
 app.setName('Hive')
+// Development gets its own data, so it runs next to the installed Hive and cannot damage its projects.
+if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'Hive Dev'))
 // Chromium only looks for the keyring on desktops it knows. Others, such as Hyprland, have one too.
 if (process.platform === 'linux' && !/gnome|kde|xfce|unity|cinnamon|pantheon|deepin|ukui/i.test(process.env['XDG_CURRENT_DESKTOP'] ?? '')) {
   app.commandLine.appendSwitch('password-store', 'gnome-libsecret')

@@ -19,6 +19,10 @@ Al cerrar cada build, Claude revisa el código del front, integra y prueba la ap
 - Los permisos de los agentes arrancan en `ask`. `full-access` es opcional, por agente.
 - Los shortcuts siguen los de Orca en cada sistema y todos se pueden cambiar.
 - En Linux el blur detrás de la ventana lo pone el compositor. `solid` es el respaldo.
+- El paquete es de pacman. No hay AppImage: las terminales siguen vivas al cerrar la ventana, y un
+  AppImage desmonta sus archivos en ese momento. Un `.deb` hay que compilarlo en un sistema más viejo,
+  porque `node-pty` queda atado a la glibc de la máquina que lo compila.
+- `npm run dev` guarda sus datos en `Hive Dev`, aparte de la app instalada.
 
 ## Fuera de la v1
 
