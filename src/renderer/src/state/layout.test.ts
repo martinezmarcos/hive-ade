@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { HiveError } from '@shared/contract'
+import { HiveError, type WorktreeLayout } from '@shared/contract'
 import { leaf, leaves, makeTab, split } from './tree'
 
 globalThis.window ??= { addEventListener: () => {} } as never
 const { hive } = await import('../api')
 const { useData } = await import('./data')
-const { canReopen, clean, closePanes, layoutFor, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
+const { canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
 
 const worktree = 'worktree'
 const terminal = (id: string) => ({
@@ -75,4 +75,42 @@ it('rolls back a mixed reopen and keeps the original tab for retry', async () =>
   expect(vi.mocked(hive.terminals.close).mock.calls).toEqual([['a', { keep: true }], ['replacement']])
   expect(layoutFor(worktree)!.tabs).toEqual([])
   expect(useLayouts.getState().closed[worktree]?.[0]?.tab).toEqual(tab)
+})
+
+it('flushes a close during load and reopens it after loading the empty layout again', async () => {
+  const project = { id: 'p', name: 'p', path: '/', color: null, collapsed: false, isGitRepo: false }
+  useData.setState({
+    projects: [{ ...project, worktrees: [{ id: worktree, projectId: 'p', name: 'w', path: '/', branch: null, isPrimary: true, changes: null }] }],
+    terminals: [terminal('a')]
+  })
+  const tab = makeTab(leaf('a'))
+  const older = { tab: makeTab(leaf('older')), terminals: [] }
+  let saved: WorktreeLayout = { tabs: [tab], activeTabId: tab.id, closed: [older] }
+  vi.spyOn(hive.worktrees, 'getLayout').mockImplementation(async () => structuredClone(saved))
+  vi.spyOn(hive.worktrees, 'saveLayout').mockImplementation(async (_, layout) => { saved = structuredClone(layout) })
+
+  const loading = loadLayout(worktree)
+  await closePanes(worktree, tab)
+  await loading
+  await flushLayouts()
+  expect(saved.tabs).toEqual([])
+  expect(saved.closed).toEqual([older, { tab, terminals: [{ id: 'a', agentId: null, title: 'a' }] }])
+
+  useLayouts.setState({ byId: {}, closed: {} })
+  useData.setState({ terminals: [] })
+  await loadLayout(worktree)
+  vi.spyOn(hive.terminals, 'reopen').mockResolvedValue(terminal('a'))
+  await reopen(worktree)
+  await flushLayouts()
+  expect(saved).toEqual({ tabs: [tab], activeTabId: tab.id, closed: [older] })
+})
+
+it('retains the most recent twenty closed tabs in closing order', async () => {
+  const tabs = []
+  for (let i = 0; i < 22; i++) {
+    const tab = setup(String(i))
+    tabs.push(tab)
+    await closePanes(worktree, tab)
+  }
+  expect(useLayouts.getState().closed[worktree]?.map(entry => entry.tab)).toEqual(tabs.slice(-20))
 })
