@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,9 @@ export function socketPath(dataDir: string): string {
   const profile = createHash('sha256').update(dataDir).digest('hex').slice(0, 12)
   return join(base, 'hive', `${profile}-v${PROTOCOL}.sock`)
 }
+
+/** By content: inside a package every file claims to have been modified just now. */
+export const buildId = (entry: string): string => createHash('sha256').update(readFileSync(entry)).digest('hex').slice(0, 12)
 
 const open = (path: string): Promise<Socket | null> =>
   new Promise((resolve) => {
@@ -56,7 +59,7 @@ export class HostClient {
 
   constructor(private readonly options: Options) {
     this.path = socketPath(options.dataDir)
-    this.build = String(statSync(options.entry).mtimeMs)
+    this.build = buildId(options.entry)
   }
 
   /** Connects if needed. Resolves with the sessions that were already running. */
