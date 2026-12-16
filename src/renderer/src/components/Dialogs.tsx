@@ -1,5 +1,5 @@
 import { ScrollArea } from './ScrollArea'
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { create } from 'zustand'
 type Field = { name: string; label: string; value?: string; type?: string; optional?: boolean }
 type Options = { title: string; message?: string; fields?: Field[]; submit: string; danger?: boolean; /** A second way to say yes. It answers with `choice: 'other'`. */ other?: string }
@@ -22,14 +22,17 @@ export function ask(options: Options) {
 }
 export function Dialogs() {
   const request = useRequest((s) => s.request)
+  return request && <Dialog request={request} />
+}
+/** Apart from `Dialogs`, so it closes while still in the page. Only then does the browser give the focus back. */
+function Dialog({ request }: { request: Request }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (request) {
-      ref.current?.showModal()
-      ref.current?.querySelector('input')?.select()
-    }
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector('input')?.select()
+    return () => dialog.close()
   }, [request])
-  if (!request) return null
   return (
     <dialog ref={ref} aria-labelledby="dialog-title" onCancel={() => request.finish(null)}>
       <ScrollArea>

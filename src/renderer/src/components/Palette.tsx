@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { LoadNote } from './LoadNote'
+import type { LoadFailure } from '../state/snapshot'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { bindingsFor, formatChord, HiveError, KEYBINDINGS, type ActionId, type GitBranch } from '@shared/contract'
 import { hive } from '../api'
 import { action } from '../state/actions'
-import { data, report, run, useData } from '../state/data'
+import { data, run, useData } from '../state/data'
 import { addTerminal, openContent } from '../state/layout'
 import { showView } from '../state/view'
 import { addProject, select, selected, showSession, worktrees } from '../state/projects'
@@ -168,11 +170,23 @@ function Branches({ worktreeId }: { worktreeId: string }) {
   const [query, setQuery] = useState('')
   const [branches, setBranches] = useState<GitBranch[] | null>(null)
   const busy = useRef(false)
-  const load = () => hive.git.branches(worktreeId).then(setBranches, report)
+  const [failure, setFailure] = useState<LoadFailure | null>(null)
+  const [attempt, retry] = useState(0)
   useEffect(() => {
-    void load()
-    return hive.on('git.changed', (e) => void (e.worktreeId === worktreeId && load()))
-  }, [worktreeId])
+    let turn = 0
+    const load = () => {
+      const request = ++turn
+      setFailure(null)
+      void hive.git.branches(worktreeId).then(
+        next => { if (turn === request) setBranches(next) },
+        e => { if (turn === request) setFailure({ message: e.message, retry: () => retry(n => n + 1) }) }
+      )
+    }
+    const off = hive.on('git.changed', e => { if (e.worktreeId === worktreeId) load() })
+    load()
+    return () => { turn++; off() }
+  }, [worktreeId, attempt])
+  if (failure && !branches) return <LoadNote failure={failure} />
   const go = (task: () => Promise<unknown>) => () => {
     if (busy.current) return
     busy.current = true
@@ -250,18 +264,23 @@ async function deleteBranch(worktreeId: string, name: string) {
 
 export function Palette() {
   const mode = usePalette((s) => s.mode)
+  return mode && <PaletteDialog mode={mode} />
+}
+/** Apart from `Palette`, so it closes while still in the page. Only then does the browser give the focus back. */
+function PaletteDialog({ mode }: { mode: NonNullable<ReturnType<typeof usePalette.getState>['mode']> }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (mode && !ref.current?.open) ref.current?.showModal()
-  }, [mode])
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
   const w = selected()
-  if (!mode) return null
   return (
     <dialog
       ref={ref}
       className="palette"
       aria-label={mode === 'branches' ? 'Branches' : 'Search'}
-      onClose={close}
+      onCancel={close}
       onClick={(e) => {
         if (e.target === e.currentTarget) close()
       }}

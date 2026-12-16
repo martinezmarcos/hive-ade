@@ -26,6 +26,9 @@ import {
 } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 
+export { EditorSelection, EditorState } from '@codemirror/state'
+export { EditorView } from '@codemirror/view'
+
 // Colors are CSS variables, so a theme change repaints without touching the editor.
 const colors = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier], color: 'var(--syn-keyword)' },

@@ -1,3 +1,4 @@
+import { LoadNote } from './LoadNote'
 import { useEffect, useRef, useState } from 'react'
 import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
@@ -6,13 +7,11 @@ import type { DiffSource, FileDiff } from '@shared/contract'
 import { hive } from '../api'
 import { viewerExtensions } from '../editor/setup'
 import { settingsWrites, run, useData } from '../state/data'
-import { attachView, docAt, docKey, openDoc, reloadDoc, saveDoc, useDocs } from '../state/docs'
+import { diffViews, attachView, docAt, docKey, openDoc, reloadDoc, saveDoc, useDocs } from '../state/docs'
 import { keepTab, openContent } from '../state/layout'
 import { FileMark } from './FileMark'
 import { Icon, Tool } from './Icons'
 
-/** The view in the focused diff pane, for the next and previous change shortcuts. */
-export const diffViews = new Map<string, EditorView>()
 const size = (bytes: number) =>
   bytes < 1e6 ? Math.max(1, Math.round(bytes / 1000)) + ' kB' : (bytes / 1e6).toFixed(1) + ' MB'
 
@@ -152,6 +151,7 @@ export function DiffPane({
   source: DiffSource
   pane: string
 }) {
+  const [attempt, retry] = useState(0)
   const [diff, setDiff] = useState<FileDiff | null>(null)
   const [error, setError] = useState('')
   const sideBySide = useData((s) => s.settings.git.diffView === 'side-by-side')
@@ -168,17 +168,16 @@ export function DiffPane({
         },
         (e) => live && setError(e.message)
       )
-    void load()
-    if (hash) return () => void (live = false)
-    const off = [
+    const off = hash ? [] : [
       hive.on('git.changed', (e) => void (e.worktreeId === worktree && load())),
       hive.on('files.changed', (e) => void (e.worktreeId === worktree && e.paths.includes(path) && load()))
     ]
+    void load()
     return () => {
       live = false
       off.forEach((stop) => stop())
     }
-  }, [worktree, path, source.type, hash])
+  }, [worktree, path, source.type, hash, attempt])
   const step = (go: typeof goToNextChunk) => () => {
     const view = diffViews.get(pane)
     if (view) go(view)
@@ -202,7 +201,7 @@ export function DiffPane({
         />
       </PathLine>
       {error ? (
-        <div className="empty">{error}</div>
+        <LoadNote failure={{ message: error, retry: () => retry(n => n + 1) }} />
       ) : !diff ? (
         <div className="empty quiet">Loading changes…</div>
       ) : diff.binary ? (

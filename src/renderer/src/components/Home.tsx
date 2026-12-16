@@ -40,13 +40,13 @@ export function Home({ w }: { w?: Worktree }) {
         </h1>
         {w ? (
           <>
-            <p className="home-place" title={w.path}>
-              {project && project.name !== w.name && <>{project.name} / </>}
-              <strong>{w.name}</strong>
+            <p className="home-place">
+              {project && project.name !== w.name && <span title={project.name}>{project.name} / </span>}
+              <strong title={w.name + ' · ' + w.path}>{w.name}</strong>
               {w.branch && (
-                <button title="Switch branch" onClick={() => openPalette('branches')}>
+                <button title={'Switch branch · ' + w.branch} onClick={() => openPalette('branches')}>
                   <Icon name="branch" size={12} />
-                  {w.branch}
+                  <span>{w.branch}</span>
                 </button>
               )}
             </p>
