@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { serve } from '../../pty-host/server'
 import { Agents } from './agents'
 import { createEvents } from './events'
 import { countStatus, parseWorktrees, sumNumstat } from './git'
-import { detachedCommand, HostClient, socketPath } from './host-client'
+import { buildId, detachedCommand, HostClient, socketPath } from './host-client'
 import { JsonFile } from './json-file'
 import { Projects } from './projects'
 import { cleanEnv, readShellEnv } from './shell-env'
@@ -65,7 +65,7 @@ async function start() {
   cleanup.push(stop)
   return { store, on, projects, terminals, stop }
 }
-const startHost = () => serve({ path: socketPath(join(dir, 'data')), build: String(statSync(import.meta.filename).mtimeMs), idleMs: 60_000, exit: () => {} })
+const startHost = () => serve({ path: socketPath(join(dir, 'data')), build: buildId(import.meta.filename), idleMs: 60_000, exit: () => {} })
 
 function collect(on: ReturnType<typeof createEvents>['on']) {
   const events: HiveEvents['terminal.data'][] = []

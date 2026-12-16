@@ -8,7 +8,7 @@ React, TypeScript, Tailwind 4, xterm.js. The plan is in `docs/PLAN.md`.
 | Path | Owner |
 |---|---|
 | `src/renderer/**` | Front (Astra; Claude when it has no quota) |
-| `src/main/**`, `src/preload/**`, `src/shared/**`, build config | Back (Claude) |
+| `src/main/**`, `src/preload/**`, `src/shared/**`, `e2e/**`, build config | Back (Claude) |
 
 Stay in your own area. If the front needs something the contract lacks, do not work around it or
 change `src/shared`: write the request in `docs/front-notes.md` and build against what exists.
@@ -27,6 +27,9 @@ change `src/shared`: write the request in `docs/front-notes.md` and build agains
 - `npm run dev:web` serves the renderer on the fake backend at http://127.0.0.1:5199
 - `npm run dev` runs the Electron app
 - `npm run check` runs types, tests and build. It must pass before work is handed over.
+- `npm run e2e` builds Hive and drives the real app in a window, with its own home and data.
+  `HIVE_APP=dist/linux-unpacked/hive-ade npx vitest run --config vitest.e2e.config.ts` does it with the package.
+- `npm run package` leaves a pacman package in `dist/`
 
 ## Style
 
