@@ -81,6 +81,14 @@ it('types into a shell that has a clean environment', async () => {
   expect(names.filter((name) => /^(ELECTRON_|CHROME_|ORIGINAL_XDG_|NODE_ENV$)/.test(name))).toEqual([])
 })
 
+it('gives the focus back to the terminal after the palette', async () => {
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.press('Control+k')
+  await page.locator('dialog.palette').waitFor()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('xterm-helper-textarea')
+})
+
 it('keeps terminals and settings when the app closes and opens again', async () => {
   const [before] = await terminals()
   await page.locator('.xterm-helper-textarea').focus()
