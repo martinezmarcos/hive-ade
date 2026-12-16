@@ -165,6 +165,21 @@ p {
 .titlebar .spacer {
   min-width: 18px;
 }
+.update {
+  height: 24px;
+  margin-right: 4px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  -webkit-app-region: no-drag;
+}
+.update:disabled {
+  opacity: 0.75;
+}
 .window-buttons {
   display: flex;
   border-left: 1px solid var(--line);

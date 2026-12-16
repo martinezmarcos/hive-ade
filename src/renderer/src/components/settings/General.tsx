@@ -1,5 +1,33 @@
 import { CommandList } from './CommandList'
-import { Field } from './Fields'
+import { useState } from 'react'
+import { hive } from '../../api'
+import { run, useData } from '../../state/data'
+import { useUpdate } from '../../state/updates'
+import { Field, Row } from './Fields'
+
+function Version() {
+  const version = useData((s) => s.system!.appVersion)
+  const { phase, version: next, supported } = useUpdate()
+  const [looking, setLooking] = useState(false)
+  const [looked, setLooked] = useState(false)
+  const help = phase !== 'none' ? `Hive ${next} is ready to install, from the title bar.` : looked ? 'This is the latest one.' : undefined
+  return (
+    <Row label={'Version ' + version} keywords="update" {...(help ? { help } : {})}>
+      {supported && (
+        <button
+          disabled={looking || phase !== 'none'}
+          onClick={() => {
+            setLooking(true)
+            setLooked(false)
+            run(hive.updates.check().then(() => setLooked(true)).finally(() => setLooking(false)))
+          }}
+        >
+          {looking ? 'Looking…' : 'Check for updates'}
+        </button>
+      )}
+    </Row>
+  )
+}
 
 export function General() {
   return (
@@ -10,6 +38,8 @@ export function General() {
       <Field section="general" field="showIgnoredFiles" label="Show ignored files" />
       <CommandList field="quickCommands" />
       <CommandList field="openIn" />
+      <Field section="general" field="checkForUpdates" label="Look for updates" />
+      <Version />
     </>
   )
 }

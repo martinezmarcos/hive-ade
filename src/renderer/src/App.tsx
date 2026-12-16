@@ -21,6 +21,8 @@ import { selected } from './state/projects'
 import { connectAccounts } from './state/accounts'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
+import { connectUpdates } from './state/updates'
+import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
 
@@ -67,7 +69,7 @@ function guardUnsaved(e: BeforeUnloadEvent) {
   )
 }
 
-async function restart() {
+async function restart(go = () => hive.system.restart()) {
   if (anyDirty()) {
     const confirmed = await ask({
       title: 'Restart with unsaved files?',
@@ -80,10 +82,15 @@ async function restart() {
   await Promise.all([settingsWrites.flush(), flushLayouts(), flushUi()])
   leaving = true
   try {
-    await hive.system.restart()
+    await go()
   } finally {
     leaving = false
   }
+}
+
+async function update() {
+  await hive.updates.download()
+  await restart(() => hive.updates.install())
 }
 
 export function App() {
@@ -99,6 +106,7 @@ export function App() {
   useEffect(connect, [])
   useEffect(connectInbox, [])
   useEffect(connectAutomations, [])
+  useEffect(connectUpdates, [])
   useEffect(connectAccounts, [])
   useEffect(watchDocs, [])
   useEffect(() => {
@@ -187,6 +195,7 @@ export function App() {
             onClick={() => action('sidebar.right')}
           />
         )}
+        <UpdateButton update={() => run(update())} />
         {system.platform !== 'darwin' && (
           <div className="window-buttons">
             {(['minimize', 'toggle-maximize', 'close'] as const).map((v, i) => (

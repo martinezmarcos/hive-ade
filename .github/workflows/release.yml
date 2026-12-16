@@ -1,40 +1,84 @@
 name: Release
 
-# A tag such as v0.1.0 builds the downloads and leaves them in a release.
+# A push to main with a new version in package.json builds it and publishes it. Installed copies then
+# offer the update.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then echo "$tag is out already"; else echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
+
   build:
+    needs: version
+    if: needs.version.outputs.tag
     strategy:
       matrix:
         include:
           # The oldest one there is, because what it builds does not run on systems older than it.
-          - { os: ubuntu-22.04, target: --linux AppImage, file: dist/*.AppImage }
-          - { os: windows-2022, target: --win, file: dist/Hive-Setup-*.exe }
+          - { os: ubuntu-22.04, target: --linux }
+          - { os: windows-2022, target: --win }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
-      - name: The tag is the version
-        run: test "${GITHUB_REF_NAME#v}" = "$(node -p "require('./package.json').version")"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
       - run: npm ci
-      - run: npm run build
-      - run: npx electron-builder ${{ matrix.target }}
-      - name: Add it to the release
-        env:
+      - run: npm run check
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          retention-days: 1
+          if-no-files-found: error
+          # The yml files tell installed copies what is new. Without them there is no update.
+          path: |
+            dist/*.AppImage
+            dist/*.pacman
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest*.yml
+
+  # All files at once, so no copy of Hive ever finds half a release.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Hive ${GITHUB_REF_NAME#v}" --generate-notes || gh release view "$GITHUB_REF_NAME"
-          gh release upload "$GITHUB_REF_NAME" ${{ matrix.file }} --clobber
+          ls -la files
+          test -f files/latest.yml && test -f files/latest-linux.yml
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hive ${TAG#v}" --generate-notes
