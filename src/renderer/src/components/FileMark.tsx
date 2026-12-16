@@ -21,4 +21,6 @@ export function FileMark({ path, size = 14 }: { path: string; size?: number }) {
   )
 }
 export const baseName = (path: string) => path.split('/').at(-1)!
+/** Paths inside a worktree use `/` everywhere. A whole one is written the way its system does. */
+export const fullPath = (root: string, path: string) => (root.includes('\\') ? root + '\\' + path.replaceAll('/', '\\') : root + '/' + path)
 export const dirName = (path: string) => path.split('/').slice(0, -1).join('/')

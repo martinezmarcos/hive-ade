@@ -1,18 +1,38 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
 /** HIVE_APP tests a packaged app. Without it, the last build runs on the Electron of node_modules. */
 const packaged = process.env['HIVE_APP']
-const root = mkdtempSync(join(tmpdir(), 'hive-e2e-'))
+const windows = process.platform === 'win32'
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-e2e-')))
 const home = join(root, 'home')
 const repo = join(root, 'demo')
+
+/** What is typed, for bash and for the PowerShell that a new terminal gets on Windows. */
+const type = windows
+  ? {
+      env: 'Get-ChildItem env: | % Name | Set-Content "$HOME/env"; echo "ready-$(40+2)"', keep: '$KEPT="still-here"', show: 'echo "<$KEPT>"', again: 'echo "[$KEPT]"',
+      deep: 'mkdir deep | Out-Null; cd deep; echo "last-$(50+2)"', where: 'echo "at-$(Split-Path -Leaf $PWD)"'
+    }
+  : {
+      env: 'env > "$HOME/env"; echo ready-$((40+2))', keep: 'KEPT=still-here', show: 'echo "<$KEPT>"', again: 'echo "[$KEPT]"',
+      deep: 'mkdir -p deep && cd deep && echo "last-$((50+2))"', where: 'echo "at-$(basename "$PWD")"'
+    }
+
+/** What a shutdown does to the process that holds the terminals. */
+function stopHost() {
+  const path = socketPath(join(root, 'data'))
+  if (!windows) return execFileSync('pkill', ['-TERM', '-f', path])
+  const name = path.split('\\').at(-1)
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process | ? { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${name}*' } | % { Stop-Process -Force $_.ProcessId }`])
+}
 
 let app: ElectronApplication
 let page: Page
@@ -23,12 +43,21 @@ async function launch(): Promise<void> {
   app = await _electron.launch({
     ...(packaged ? { executablePath: resolve(packaged), args: [data] } : { args: [resolve('.'), data] }),
     // An empty home keeps the user's shell files, logins and projects out of it.
-    env: { ...(process.env as Record<string, string>), HOME: home, SHELL: '/bin/bash', ELECTRON_RENDERER_URL: '' }
+    env: { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home, SHELL: '/bin/bash', ELECTRON_RENDERER_URL: '' }
   })
   page = await app.firstWindow()
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
   await page.locator('.wordmark').first().waitFor()
+}
+
+/** Playwright also waits for the output to close, and on Windows the terminals' process keeps that open. */
+async function quit(): Promise<void> {
+  if (!windows) return app.close()
+  const running = app.process()
+  const ended = new Promise((resolve) => running.once('exit', resolve))
+  await app.evaluate(({ app }) => app.quit()).catch(() => {})
+  await ended
 }
 
 async function call<T>(namespace: string, method: string, ...args: unknown[]): Promise<T> {
@@ -53,11 +82,32 @@ beforeAll(async () => {
   await launch()
 })
 
+// A failure on another system can only be understood with what was on screen.
+afterEach(async ({ task }) => {
+  if (task.result?.state !== 'fail') return
+  const log = (() => {
+    try {
+      return readFileSync(join(root, 'data', 'pty-host.log'), 'utf8').slice(-2_000)
+    } catch {
+      return 'none'
+    }
+  })()
+  const about = await Promise.race([
+    Promise.all([terminals(), page.locator('body').innerText()]).catch(String),
+    new Promise((resolve) => setTimeout(resolve, 3_000, 'no answer'))
+  ])
+  console.error(task.name, JSON.stringify({ about, problems, log }, null, 1))
+  await page.screenshot({ path: `dist/e2e-${Date.now()}.png`, timeout: 5_000 }).catch(() => {})
+})
+
 afterAll(async () => {
   // Closing every terminal lets the PTY host leave by itself.
   for (const { id } of await terminals().catch(() => [])) await call('terminals', 'close', id)
-  await app?.close()
-  rmSync(root, { recursive: true, force: true })
+  if (windows && page) await page.screenshot({ path: 'dist/e2e-end.png' }).catch(() => {})
+  if (app) await quit()
+  // It stays for a while, and Windows deletes no folder that a process is in.
+  if (windows) stopHost()
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 })
 
 it('opens a project and sees its changes', async () => {
@@ -75,10 +125,10 @@ it('types into a shell that has a clean environment', async () => {
   await expect.poll(async () => (await terminals()).length).toBe(1)
   await page.locator('.xterm').waitFor()
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('env > "$HOME/env"; echo ready-$((40+2))\n')
+  await page.keyboard.type(type.env + '\n')
   const id = (await terminals())[0]!.id
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data, { timeout: 15_000 }).toContain('ready-42')
-  const names = readFileSync(join(home, 'env'), 'utf8').split('\n').map((line) => line.split('=')[0]!)
+  const names = readFileSync(join(home, 'env'), 'utf8').split(/\r?\n/).map((line) => line.split('=')[0]!)
   expect(names.filter((name) => /^(ELECTRON_|CHROME_DESKTOP$|ORIGINAL_XDG_|NODE_ENV$)/.test(name))).toEqual([])
 })
 
@@ -93,14 +143,14 @@ it('gives the focus back to the terminal after the palette', async () => {
 it('keeps terminals and settings when the app closes and opens again', async () => {
   const [before] = await terminals()
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('KEPT=still-here\n')
+  await page.keyboard.type(type.keep + '\n')
   await call('settings', 'update', { terminal: { fontSize: 17 } })
-  await app.close()
+  await quit()
   await launch()
   expect((await terminals()).map((t) => t.id)).toEqual([before!.id])
   expect((await call<{ terminal: { fontSize: number } }>('settings', 'get')).terminal.fontSize).toBe(17)
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('echo "<$KEPT>"\n')
+  await page.keyboard.type(type.show + '\n')
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data, { timeout: 15_000 }).toContain('<still-here>')
 })
 
@@ -114,7 +164,7 @@ it('reopens a closed tab with its process and its screen', async () => {
   await page.keyboard.press('Control+Shift+t')
   await expect.poll(async () => (await terminals()).map((t) => t.id)).toEqual([before!.id])
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('echo "[$KEPT]"\n')
+  await page.keyboard.type(type.again + '\n')
   const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data
   await expect.poll(screen, { timeout: 15_000 }).toContain('[still-here]')
   expect(await screen()).toContain('<still-here>')
@@ -126,7 +176,7 @@ it('reopens a tab that was closed before Hive quit', async () => {
   await page.keyboard.press('Control+w')
   await page.getByRole('button', { name: 'Close', exact: true }).last().click()
   await page.locator('.xterm').waitFor({ state: 'detached' })
-  await app.close()
+  await quit()
   await launch()
   expect(await terminals()).toEqual([])
   // The shortcut does nothing until the layout has loaded.
@@ -141,19 +191,25 @@ it('reopens a tab that was closed before Hive quit', async () => {
 it('brings shells back with their text after the computer restarts', async () => {
   const [before] = await terminals()
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('mkdir -p deep && cd deep && echo "last-$((50+2))"\n')
+  await page.keyboard.type(type.deep + '\n')
   const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data
   await expect.poll(screen, { timeout: 15_000 }).toContain('last-52')
-  await app.close()
-  // What a shutdown does to the process that holds the terminals.
-  execFileSync('pkill', ['-TERM', '-f', socketPath(join(root, 'data'))])
+  await quit()
+  // Screens are saved a moment after new output, and nothing asks Windows programs to finish.
+  if (windows) await new Promise((resolve) => setTimeout(resolve, 4_000))
+  stopHost()
   await launch()
   await page.locator('.xterm').waitFor()
   await expect.poll(screen, { timeout: 15_000 }).toContain('last-52')
   expect(await screen()).toContain('<still-here>')
   await page.locator('.xterm-helper-textarea').focus()
-  await page.keyboard.type('echo "at-$(basename "$PWD")"\n')
+  await page.keyboard.type(type.where + '\n')
   await expect.poll(screen, { timeout: 15_000 }).toContain('at-deep')
+})
+
+it.runIf(process.env['HIVE_AGENTS'])('finds the agents that npm installed', async () => {
+  const agents = await call<{ id: string; version: string | null }[]>('agents', 'list')
+  for (const id of ['claude', 'codex', 'opencode']) expect(agents.find((a) => a.id === id)?.version, id).toMatch(/^\d+\./)
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))

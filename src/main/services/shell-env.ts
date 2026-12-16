@@ -11,7 +11,10 @@ const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THR
 
 export function cleanEnv(env: NodeJS.ProcessEnv): Env {
   return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED.test(entry[0]))
+    Object.entries(env)
+      .filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED.test(entry[0]))
+      // Windows writes it `Path` and ignores case. A plain object does not.
+      .map(([name, value]) => [process.platform === 'win32' && /^path$/i.test(name) ? 'PATH' : name, value])
   )
 }
 
@@ -25,6 +28,8 @@ const MARK = '__HIVE_ENV__'
  */
 export function readShellEnv(shell = loginShell(), timeout = 8_000): Promise<Env> {
   const base = cleanEnv(process.env)
+  // Windows gives every program the whole environment of the user.
+  if (process.platform === 'win32') return Promise.resolve(base)
   return new Promise((resolve) => {
     const child = execFile(
       shell,

@@ -7,7 +7,8 @@ export const PROTOCOL = 1
 export type SpawnSpec = {
   id: string
   file: string
-  args: string[]
+  /** A string is a whole command line, for Windows. */
+  args: string[] | string
   cwd: string
   env: Record<string, string>
   cols: number

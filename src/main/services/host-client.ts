@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
-import { tmpdir, userInfo } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { HiveError } from '@shared/contract'
 import {
@@ -12,8 +12,9 @@ import {
 
 /** Short on purpose: Unix socket paths are limited to about 100 characters. */
 export function socketPath(dataDir: string): string {
-  const base = process.env['XDG_RUNTIME_DIR'] ?? join(tmpdir(), `hive-${userInfo().uid}`)
   const profile = createHash('sha256').update(dataDir).digest('hex').slice(0, 12)
+  if (process.platform === 'win32') return `\\\\.\\pipe\\hive-${profile}-v${PROTOCOL}`
+  const base = process.env['XDG_RUNTIME_DIR'] ?? join(tmpdir(), `hive-${userInfo().uid}`)
   return join(base, 'hive', `${profile}-v${PROTOCOL}.sock`)
 }
 
@@ -36,6 +37,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const CLOSE_INHERITED = 'for f in /dev/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec "$@"'
 
 export function detachedCommand(file: string, args: string[]): [string, string[]] {
+  // Windows only passes on what it is told to.
+  if (process.platform === 'win32') return [file, args]
   const bash = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash'].find((path) => existsSync(path))
   return bash ? [bash, ['--norc', '--noprofile', '-c', CLOSE_INHERITED, 'hive', file, ...args]] : [file, args]
 }
@@ -132,8 +135,9 @@ export class HostClient {
     const log = openSync(join(this.options.dataDir, 'pty-host.log'), 'a', 0o600)
     const child = spawn(...detachedCommand(process.execPath, [this.options.entry, this.path, this.build]), {
       detached: true,
+      windowsHide: true,
       stdio: ['ignore', log, log],
-      cwd: '/',
+      cwd: process.platform === 'win32' ? homedir() : '/',
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     })
     child.on('error', (error) => console.error('[hive] could not start the PTY host', error))

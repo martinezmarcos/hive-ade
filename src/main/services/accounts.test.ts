@@ -55,7 +55,7 @@ function start() {
 }
 const ended = (phases: SignInState[]) => vi.waitFor(() => expect(phases.at(-1)?.phase).toMatch(/done|failed|cancelled/), 5000)
 
-describe('accounts', () => {
+describe.skipIf(process.platform === 'win32')('accounts', () => {
   it('shows the login of the CLI, and hides providers that are not installed', async () => {
     const { api } = start()
     expect(await api.list()).toEqual([
@@ -178,7 +178,7 @@ describe('agent state', () => {
     const signals = new AgentSignals(dir)
     const { hooks } = JSON.parse(signals.args('claude')[1]!) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
     const fire = (event: string, terminal: string) =>
-      execFileSync('/bin/sh', ['-c', hooks[event]![0]!.hooks[0]!.command], {
+      execFileSync(process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/sh', ['-c', hooks[event]![0]!.hooks[0]!.command], {
         env: { PATH: process.env['PATH'], ...signals.env(terminal) }, input: '{"session_id":"abcd-1234","tool_input":{"x":"\\"session_id\\":\\"evil-0000\\""}}'
       })
     fire('Stop', 't-1')

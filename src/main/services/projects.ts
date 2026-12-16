@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { access, mkdir, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { HiveError, type HiveApi, type Project, type Settings, type Worktree } from '@shared/contract'
 import type { Emit } from './events'
 import { git, GitError, parseWorktrees, readChanges, type WorktreeEntry } from './git'
@@ -13,7 +14,7 @@ type Deps = {
   env: Promise<Env>
   settings: () => Settings
   emit: Emit
-  /** Ends every terminal of these worktrees and waits for the processes. */
+  /** Lets go of these worktrees: ends every terminal and waits for the processes. */
   closeTerminals: (worktreeIds: string[]) => Promise<void>
 }
 
@@ -132,7 +133,8 @@ export class Projects {
   /** Empty when the folder is inside a repository without being one of its checkouts. */
   private async entries(path: string): Promise<WorktreeEntry[]> {
     const env = await this.deps.env
-    const entries = parseWorktrees(await git(env, path, ['worktree', 'list', '--porcelain', '-z']))
+    // Git writes `C:/code` where Windows says `C:\code`.
+    const entries = parseWorktrees(await git(env, path, ['worktree', 'list', '--porcelain', '-z'])).map((entry) => ({ ...entry, path: normalize(entry.path) }))
     return entries.some((entry) => entry.path === path) ? entries : []
   }
 
@@ -223,7 +225,7 @@ export class Projects {
       })
       if (baseRef?.startsWith('-')) throw new HiveError('invalid', 'The base reference is not valid.')
 
-      const root = this.deps.settings().git.worktreeDir.replace(/^~(?=\/|$)/, env['HOME'] ?? '~')
+      const root = this.deps.settings().git.worktreeDir.replace(/^~(?=[\\/]|$)/, env['HOME'] ?? homedir())
       const parent = root && isAbsolute(root) ? join(root, basename(cwd)) : join(dirname(cwd), '.hive-worktrees', basename(cwd))
       const path = resolve(parent, name)
       if (await access(path).then(() => true, () => false)) throw new HiveError('conflict', `${path} already exists.`)

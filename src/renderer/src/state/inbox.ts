@@ -24,7 +24,7 @@ export function projectFor(item: InboxItem): Project | undefined {
   const name = item.place.split('/').at(-1)!.toLowerCase()
   const { projects, ui } = data()
   return (
-    projects.find((p) => [p.name, p.path.split('/').at(-1)!].some((n) => n.toLowerCase() === name)) ??
+    projects.find((p) => [p.name, p.path.split(/[\\/]/).at(-1)!].some((n) => n.toLowerCase() === name)) ??
     projects.find((p) => p.worktrees.some((w) => w.id === ui?.activeWorktreeId)) ??
     projects[0]
   )
