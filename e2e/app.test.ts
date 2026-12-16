@@ -90,6 +90,29 @@ it('gives the focus back to the terminal after the palette', async () => {
   await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('xterm-helper-textarea')
 })
 
+it('goes from settings back to the terminal with Escape', async () => {
+  const settings = page.locator('main.settings')
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.press('Control+Comma')
+  await settings.waitFor()
+
+  // What is open or typed inside settings takes the first Escape.
+  await settings.locator('button.choice').first().click()
+  await page.getByRole('listbox').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('listbox').waitFor({ state: 'detached' })
+  expect(await settings.count()).toBe(1)
+  const search = settings.getByRole('searchbox')
+  await search.fill('font')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => search.inputValue()).toBe('')
+  expect(await settings.count()).toBe(1)
+
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'detached' })
+  await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('xterm-helper-textarea')
+})
+
 it('keeps terminals and settings when the app closes and opens again', async () => {
   const [before] = await terminals()
   await page.locator('.xterm-helper-textarea').focus()
