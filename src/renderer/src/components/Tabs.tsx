@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { action, confirmClose, hint } from '../state/actions'
 import { run, useData } from '../state/data'
 import { docKey, useDocs } from '../state/docs'
-import { activate, addTerminal, canReopen, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
+import { activate, addTerminal, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
 import { AgentMark } from './AgentMark'
 import { baseName, FileMark } from './FileMark'
@@ -16,6 +16,7 @@ export function Tabs({ worktree }: { worktree: string }) {
   const { terminals, agents, settings } = useData()
   const layout = useLayouts((s) => s.byId[worktree])
   const preview = useLayouts((s) => s.preview[worktree])
+  const canReopen = useLayouts((s) => !!s.closed[worktree]?.length)
   const docs = useDocs()
   const list = useRef<HTMLDivElement>(null)
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
@@ -153,7 +154,7 @@ export function Tabs({ worktree }: { worktree: string }) {
             <Command id="tab.close" label="Close tab" />
           </>
         )}
-        <button disabled={!canReopen(worktree)} title={hint('tab.reopen')} onClick={() => action('tab.reopen')}>
+        <button disabled={!canReopen} title={hint('tab.reopen')} onClick={() => action('tab.reopen')}>
           Reopen closed tab
         </button>
         {tab?.root.type === 'leaf' && tab.root.content.kind === 'terminal' && (
