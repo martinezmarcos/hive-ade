@@ -69,11 +69,14 @@ jobs:
           HIVE_APP: dist/win-unpacked/Hive.exe
           HIVE_AGENTS: '1'
       # The installer, and an update from the installed copy to the next version.
-      - run: Start-Process -Wait (Get-Item dist/Hive-Setup-*.exe) /S; Get-ChildItem "$env:LOCALAPPDATA/Programs"
+      - run: |
+          Start-Process -Wait (Get-Item dist/Hive-Setup-*.exe) /S
+          $hive = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Hive.exe | Select-Object -First 1
+          "INSTALLED=$($hive.FullName)" | Tee-Object -Append $env:GITHUB_ENV
       - run: npx electron-builder --win --publish never --config.extraMetadata.version=9.9.9 --config.directories.output=dist-next
       - run: npx vitest run --config vitest.e2e.config.ts e2e/update.test.ts
         env:
-          HIVE_APP: C:/Users/runneradmin/AppData/Local/Programs/hive-ade/Hive.exe
+          HIVE_APP: ${{ env.INSTALLED }}
           HIVE_NEXT: dist-next
       - uses: actions/upload-artifact@v7
         if: always()
