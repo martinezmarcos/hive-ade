@@ -311,8 +311,9 @@ describe.skipIf(windows)('after Hive quits', () => {
     await vi.waitFor(() => expect(startedWith(opencode)).toHaveLength(1), 4000)
     await first.terminals.api.close(shell.id, { keep: true })
     await first.terminals.api.close(agent.id, { keep: true })
-    await vi.waitFor(() => expect(readFileSync(join(dir, 'data', 'closed.json'), 'utf8')).toContain('said-42'), 4000)
+    // Quitting at once must not lose them.
     first.stop()
+    expect(readFileSync(join(dir, 'data', 'closed.json'), 'utf8')).toContain('said-42')
 
     const second = await start({ commands: { opencode } })
     expect(await second.terminals.api.list()).toEqual([])
@@ -480,7 +481,7 @@ describe.runIf(windows)('on Windows', () => {
   })
   it('lists the fonts', async () => {
     expect(await listFonts(cleanEnv(process.env))).toContainEqual({ name: 'Consolas', monospace: true })
-  }, 20_000)
+  }, 40_000)
 })
 
 describe('projects', () => {

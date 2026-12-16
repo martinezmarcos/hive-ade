@@ -28,7 +28,7 @@ export const listFonts = (env: Env): Promise<FontFamily[]> =>
     const [file, args] = process.platform === 'win32'
       ? ['powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_FONTS]]
       : ['fc-list', [':', 'family', 'spacing']]
-    execFile(file, args, { env, timeout: 10_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
+    execFile(file, args, { env, timeout: 30_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) =>
       resolve(error ? [] : parseFonts(stdout))
     )
   })

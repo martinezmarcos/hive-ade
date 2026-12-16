@@ -27,6 +27,7 @@ const MAX_HOST_SCROLLBACK = 10_000
 /** Long enough to undo a slip, short enough that a closed server soon frees its port. */
 const KEEP_MS = 60_000
 const MAX_CLOSED = 50
+const CAPTURE_MS = 1_000
 
 /** Exit code for a process that went away with the host. */
 const HOST_LOST = -1
@@ -145,7 +146,7 @@ export class Terminals {
     for (const id of running.keys()) await this.deps.host.call('kill', { id }).catch(() => {})
     const { screens } = this.deps
     for (const name of screens ? await readdir(screens).catch(() => []) : []) {
-      if (!this.live.has(name.replace(/\.json(\.tmp)?$/, ''))) await rm(join(screens!, name), { force: true })
+      if (!this.known(name.replace(/\.json(\.tmp)?$/, ''))) await rm(join(screens!, name), { force: true })
     }
     this.save()
     this.deps.signals?.watch([...this.live.keys()], (signal) => this.onSignal(signal))
@@ -381,7 +382,7 @@ export class Terminals {
   }
 
   /** Keeps a closed terminal for `reopen`. */
-  private keep(entry: Live): void {
+  private async keep(entry: Live): Promise<void> {
     const { id } = entry.info
     const running = !entry.dormant && entry.info.exitCode === null
     const timer = running ? setTimeout(() => void this.end(id), this.deps.keepMs ?? KEEP_MS) : null
@@ -390,8 +391,9 @@ export class Terminals {
     this.saveClosed()
     if (!running) return void this.end(id)
     void this.deps.host.call('detach', { id }).catch(() => {})
-    // Right away, because Hive can quit at any moment.
-    void this.capture(entry).then(() => this.saveClosed())
+    // Before the tab goes, because the user may quit right after. A host that hangs does not hold the tab.
+    await Promise.race([this.capture(entry), new Promise((resolve) => setTimeout(resolve, CAPTURE_MS))])
+    this.saveClosed()
   }
 
   private async capture(entry: Live): Promise<void> {
@@ -526,7 +528,7 @@ export class Terminals {
         await entry.starting?.catch(() => {})
         if (!this.live.delete(id)) return
         this.save()
-        this.keep(entry)
+        await this.keep(entry)
         this.deps.emit('terminal.closed', { terminalId: id })
         return
       }

@@ -59,7 +59,8 @@ jobs:
       - run: npm run check
       - run: npm run package:win
       - run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
-      - run: npx vitest run --config vitest.e2e.config.ts
+      - run: for i in 1 2 3; do npx vitest run --config vitest.e2e.config.ts || exit 1; done # TEMP
+        shell: bash
         env:
           HIVE_APP: dist/win-unpacked/Hive.exe
           HIVE_AGENTS: '1'
