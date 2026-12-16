@@ -9,23 +9,29 @@ import type { Env } from './shell-env'
 export type AgentAccount = { id: string; env: Env }
 type Extra = { prompt?: string | undefined; /** Put before the user's own arguments. */ args?: string[]; accountId?: string | null; resume?: string | null }
 
-type Definition = { name: string; binary: string; installHint: string; fullAccess: string[]; /** Opens the session with a first message. */ prompt: (text: string) => string[] }
+type Definition = { name: string; binary: string; installHint: string; fullAccess: string[]; /** Opens the session with a first message. */ prompt: (text: string) => string[]; resume?: (id: string) => string[] }
 
 const AGENTS: Record<AgentId, Definition> = {
   claude: {
     name: 'Claude Code', binary: 'claude', fullAccess: ['--dangerously-skip-permissions'], prompt: (text) => [text],
+    resume: (id) => ['--resume', id],
     installHint: 'npm install -g @anthropic-ai/claude-code'
   },
   codex: {
     name: 'Codex', binary: 'codex', fullAccess: ['--dangerously-bypass-approvals-and-sandbox'], prompt: (text) => [text],
+    resume: (id) => ['resume', id],
     installHint: 'npm install -g @openai/codex'
   },
   antigravity: {
     name: 'Antigravity', binary: 'agy', fullAccess: ['--dangerously-skip-permissions'], prompt: (text) => ['--prompt-interactive', text],
     installHint: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
   },
-  // OpenCode has no launch flag for this. Its own config decides.
-  opencode: { name: 'OpenCode', binary: 'opencode', fullAccess: [], prompt: (text) => ['--prompt', text], installHint: 'npm install -g opencode-ai' }
+  opencode: {
+    // Version 1 has no flag for this, and its own config decides.
+    name: 'OpenCode', binary: 'opencode', fullAccess: ['--auto'], prompt: (text) => ['--prompt', text],
+    resume: (id) => ['--session', id],
+    installHint: 'npm install -g opencode-ai'
+  }
 }
 
 export async function which(command: string, path: string): Promise<string | null> {
@@ -79,9 +85,9 @@ export class Agents {
     if (!file) throw new HiveError('not-installed', `${agent.name} is not installed. Install it with: ${agent.installHint}`)
     // A leading dash would be read as a flag, and Linux refuses arguments over 128 KB.
     const first = prompt?.replace(/^[\s-]+/, '').replaceAll('\0', '').slice(0, 30_000)
+    const full = own.permissions === 'full-access' && (id !== 'opencode' || (await this.isOpenCode2()))
     const args = [
-      ...(own.permissions === 'full-access' ? agent.fullAccess : []), ...extra, ...own.args,
-      ...(resume && id === 'claude' ? ['--resume', resume] : []), ...(first ? agent.prompt(first) : [])
+      ...(full ? agent.fullAccess : []), ...extra, ...own.args, ...(resume ? (agent.resume?.(resume) ?? []) : []), ...(first ? agent.prompt(first) : [])
     ]
     return { name: agent.name, file, args, env, accountId: account?.id ?? null }
   }
@@ -93,6 +99,12 @@ export class Agents {
     const file = await which(own.command.trim() || AGENTS[id].binary, env['PATH'] ?? '')
     if (!file) throw new HiveError('not-installed', `${AGENTS[id].name} is not installed. Install it with: ${AGENTS[id].installHint}`)
     return { file, env }
+  }
+
+  /** From version 2 it takes a session id of our choice, and reports its state. */
+  isOpenCode2 = async (): Promise<boolean> => {
+    const version = (await this.api.list()).find((a) => a.id === 'opencode')?.version
+    return parseInt(version ?? '', 10) >= 2
   }
 
   nameOf = (id: AgentId): string => AGENTS[id].name

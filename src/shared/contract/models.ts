@@ -134,7 +134,15 @@ export type Tab = {
   root: PaneNode
 }
 
-export type WorktreeLayout = { tabs: Tab[]; activeTabId: string | null }
+/** A tab that can be reopened. `terminals` is what is needed to replace one that is gone. */
+export type ClosedTab = { tab: Tab; terminals: { id: string; agentId: AgentId | null; title: string }[] }
+
+export type WorktreeLayout = {
+  tabs: Tab[]
+  activeTabId: string | null
+  /** The last one closed comes last. At most 20. */
+  closed?: ClosedTab[] | undefined
+}
 
 export type UiState = {
   activeWorktreeId: string | null
