@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { AgentId, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
+import { HiveError } from '@shared/contract'
 import { hive } from '../api'
-import { data, report } from './data'
+import { data, report, useData } from './data'
 import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
 import { arrangeTabs, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
 
@@ -253,15 +254,19 @@ export async function closePanes(id: string, tab: Tab, paneId?: string) {
     const term = data().terminals.find((t) => t.id === terminalId)
     if (term) sessions.set(term.id, { agentId: term.agent?.id ?? null, title: term.title })
   }
-  for (const terminal of sessions.keys()) await hive.terminals.close(terminal)
-  const layout = layoutFor(id)!
   const removed = new Set(panes.filter((p) => !paneId || p.id === paneId).map((p) => p.id))
+  const wholeTab = removed.size === panes.length
+  for (const terminal of sessions.keys()) {
+    if (wholeTab) await hive.terminals.close(terminal, { keep: true })
+    else await hive.terminals.close(terminal)
+  }
+  const layout = layoutFor(id)!
   setLayout(
     id,
     prune(layout, (p) => !removed.has(p.id))
   )
   releaseDocs(id, [tab])
-  if (removed.size === panes.length) remember(id, { tab, sessions })
+  if (wholeTab) remember(id, { tab, sessions })
 }
 export const canReopen = (id: string) => !!useLayouts.getState().closed[id]?.length
 export async function reopen(id: string) {
@@ -270,26 +275,40 @@ export async function reopen(id: string) {
   if (!entry) return
   useLayouts.setState((s) => ({ closed: { ...s.closed, [id]: stack.slice(0, -1) } }))
   const tab = structuredClone(entry.tab)
-  const created: string[] = []
+  const rollback: (() => Promise<void>)[] = []
   try {
     for (const pane of leaves(tab.root)) {
       if (pane.content.kind !== 'terminal') continue
-      const previous = entry.sessions.get(pane.content.terminalId)
-      const terminal = await hive.terminals.create({
-        worktreeId: id,
-        agentId: previous?.agentId ?? null,
-        cols: 80,
-        rows: 24
-      })
-      created.push(terminal.id)
-      if (previous && previous.title !== terminal.title) await hive.terminals.rename(terminal.id, previous.title)
+      const oldId = pane.content.terminalId
+      let terminal: TerminalInfo
+      try {
+        terminal = await hive.terminals.reopen(oldId)
+        rollback.push(() => hive.terminals.close(oldId, { keep: true }))
+      } catch (error) {
+        if (!(error instanceof HiveError && error.code === 'not-found')) throw error
+        const previous = entry.sessions.get(oldId)
+        terminal = await hive.terminals.create({
+          worktreeId: id,
+          agentId: previous?.agentId ?? null,
+          cols: 80,
+          rows: 24
+        })
+        rollback.push(() => hive.terminals.close(terminal.id))
+        if (previous && previous.title !== terminal.title) {
+          await hive.terminals.rename(terminal.id, previous.title)
+          terminal = { ...terminal, title: previous.title }
+        }
+      }
+      // clean may run before terminal.changed arrives. Preserve newer event data if it already arrived.
+      useData.setState((s) => s.terminals.some((t) => t.id === terminal.id)
+        ? s : { terminals: [...s.terminals, terminal] })
       pane.content.terminalId = terminal.id
     }
     const layout = layoutFor(id)!
     setLayout(id, { tabs: [...layout.tabs, tab], activeTabId: tab.id })
   } catch (error) {
+    await Promise.allSettled(rollback.map((close) => close()))
     remember(id, entry)
-    await Promise.allSettled(created.map((t) => hive.terminals.close(t)))
     throw error
   }
 }
