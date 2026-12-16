@@ -103,4 +103,20 @@ it('keeps terminals and settings when the app closes and opens again', async () 
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data, { timeout: 15_000 }).toContain('<still-here>')
 })
 
+it('reopens a closed tab with its process and its screen', async () => {
+  const [before] = await terminals()
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.press('Control+w')
+  await page.getByRole('button', { name: 'Close', exact: true }).last().click()
+  await expect.poll(async () => (await terminals()).length).toBe(0)
+  await page.locator('.xterm').waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+Shift+t')
+  await expect.poll(async () => (await terminals()).map((t) => t.id)).toEqual([before!.id])
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('echo "[$KEPT]"\n')
+  const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data
+  await expect.poll(screen, { timeout: 15_000 }).toContain('[still-here]')
+  expect(await screen()).toContain('<still-here>')
+})
+
 it('shows no errors', () => expect(problems).toEqual([]))
