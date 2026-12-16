@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { readdir, readFile, readlink, rm, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { HiveError, type AgentId, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
-import type { HostEvent, SessionState, SpawnSpec } from '../../pty-host/protocol'
+import type { HostEvent, SavedScreen, SessionState, SpawnSpec } from '../../pty-host/protocol'
 import type { Status } from '../../pty-host/status'
 import type { AgentSignals, Signal } from './agent-signals'
 import type { Agents } from './agents'
@@ -52,6 +52,8 @@ type Live = {
   interrupted: boolean
   /** Put on the screen before the process starts. */
   screen: string | null
+  /** Where a closed shell was. */
+  folder: string | null
 }
 /** Closed by the user, and still here in case they want it back. */
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
@@ -60,6 +62,8 @@ type Deps = {
   store: JsonFile<State>
   /** What was closed and can come back. Without it, that ends with Hive. */
   closedStore?: JsonFile<ClosedTerminals>
+  /** Where the host keeps the screens of open terminals. Without it they end with the host. */
+  screens?: string
   env: Promise<Env>
   settings: () => Settings
   emit: Emit
@@ -91,9 +95,19 @@ const recordOf = ({ info, renamed, sessionId }: Live): TerminalRecord => ({
   accountId: info.agent?.accountId ?? null, sessionId
 })
 
+async function readScreen(path: string): Promise<{ screen: string | null; cwd: string | null }> {
+  try {
+    const { screen, cwd } = JSON.parse(await readFile(path, 'utf8')) as Partial<SavedScreen>
+    return { screen: typeof screen === 'string' ? screen : null, cwd: typeof cwd === 'string' ? cwd : null }
+  } catch {
+    return { screen: null, cwd: null }
+  }
+}
+
 export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
+  private leaving = false
 
   constructor(private readonly deps: Deps) {}
 
@@ -110,13 +124,17 @@ export class Terminals {
       this.live.delete(info.id)
       await this.deps.host.call('kill', { id: info.id })
     }
-    for (const { terminal, screen } of this.deps.closedStore?.value ?? []) {
+    for (const { terminal, screen, folder } of this.deps.closedStore?.value ?? []) {
       if (this.live.has(terminal.id)) continue
-      const entry = { ...this.build(terminal, null), screen }
+      const entry = { ...this.build(terminal, null), screen, folder }
       this.closed.set(terminal.id, { entry, timer: null, ending: null })
     }
     // Nothing on screen could ever reach these. The last window may have been ending them already.
     for (const id of running.keys()) await this.deps.host.call('kill', { id }).catch(() => {})
+    const { screens } = this.deps
+    for (const name of screens ? await readdir(screens).catch(() => []) : []) {
+      if (!this.live.has(name.replace(/\.json(\.tmp)?$/, ''))) await rm(join(screens!, name), { force: true })
+    }
     this.save()
     this.deps.signals?.watch([...this.live.keys()], (signal) => this.onSignal(signal))
   }
@@ -137,7 +155,7 @@ export class Terminals {
       },
       renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, resumedAt: 0,
-      pid: session?.pid ?? null, reports: false, interrupted: false, screen: null
+      pid: session?.pid ?? null, reports: false, interrupted: false, screen: null, folder: null
     }
   }
 
@@ -147,7 +165,7 @@ export class Terminals {
   }
 
   private saveClosed(): void {
-    this.deps.closedStore?.set([...this.closed.values()].map(({ entry }) => ({ terminal: recordOf(entry), screen: entry.screen })))
+    this.deps.closedStore?.set([...this.closed.values()].map(({ entry }) => ({ terminal: recordOf(entry), screen: entry.screen, folder: entry.folder })))
   }
 
   private find(id: string): Live {
@@ -256,26 +274,34 @@ export class Terminals {
   private async spawn(entry: Live, command?: string, prompt?: string): Promise<void> {
     const { info } = entry
     const settings = this.deps.settings()
-    if (!(await stat(info.cwd).then((s) => s.isDirectory(), () => false))) {
+    const isFolder = (path: string) => stat(path).then((s) => s.isDirectory(), () => false)
+    if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
     const shell = settings.terminal.shell.trim() || loginShell()
     const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { file: shell, args: ['-l'], env: await this.deps.env, accountId: null }
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
+    const saveTo = this.deps.screens && join(this.deps.screens, `${info.id}.json`)
+    const saved = entry.screen === null && saveTo ? await readScreen(saveTo) : { screen: entry.screen, cwd: entry.folder }
+    const cwd = !info.agent && saved.cwd && (await isFolder(saved.cwd)) ? saved.cwd : info.cwd
+    // An agent that goes on with its conversation draws it again by itself.
+    const screen = info.agent && entry.sessionId ? null : saved.screen
     const spec: SpawnSpec = {
-      id: info.id, file: launch.file, args: launch.args, cwd: info.cwd, cols: info.cols, rows: info.rows,
+      id: info.id, file: launch.file, args: launch.args, cwd, cols: info.cols, rows: info.rows,
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
       env: {
-        ...launch.env, PWD: info.cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
+        ...launch.env, PWD: cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
         ...(info.agent && this.deps.signals?.env(info.id))
       },
       ...(command && !info.agent ? { initialInput: command } : {}),
-      ...(entry.screen && !info.agent ? { screen: entry.screen } : {})
+      ...(screen ? { screen } : {}),
+      ...(saveTo ? { saveTo } : {})
     }
     entry.reports = false
     entry.pid = (await this.deps.host.call('spawn', spec)).pid
     entry.screen = null
+    entry.folder = null
     entry.dormant = false
     info.exitCode = null
     if (!this.live.has(info.id)) await this.deps.host.call('kill', { id: info.id })
@@ -299,21 +325,22 @@ export class Terminals {
     else if (event.event === 'notice') {
       const state = !entry.reports && entry.info.agent && this.deps.signals?.fromNotice(entry.info.agent.id, event.text)
       if (state) this.onSignal({ terminalId: event.id, state, sessionId: null })
-    } else this.exited(entry, event.exitCode)
+    } else this.exited(entry, event.exitCode, event.killed)
   }
 
-  private exited(entry: Live, exitCode: number): void {
+  private exited(entry: Live, exitCode: number, killed = false): void {
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.info.exitCode = exitCode
     // Trying the same conversation again would fail the same way.
-    if (exitCode !== 0 && exitCode !== HOST_LOST && !entry.interrupted && Date.now() - entry.resumedAt < RESUME_FAILED_MS) {
+    if (exitCode !== 0 && exitCode !== HOST_LOST && !killed && !this.leaving && !entry.interrupted && Date.now() - entry.resumedAt < RESUME_FAILED_MS) {
       entry.sessionId = null
       this.save()
     }
     if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'exited', since: Date.now() }
     if (!this.live.has(entry.info.id)) return void this.end(entry.info.id)
     // Leaving a shell, or an agent that ended well, closes its pane. A failure stays on screen to be read.
-    if (isFinished(entry.info)) void this.api.close(entry.info.id)
+    // One that something else ended, such as a shutdown, was not closed by the user.
+    if (isFinished(entry.info) && !killed && !this.leaving) void this.api.close(entry.info.id)
     else this.changed(entry)
   }
 
@@ -350,10 +377,11 @@ export class Terminals {
   private async capture(entry: Live): Promise<void> {
     const { id } = entry.info
     await this.learnConversation(entry)
-    if (entry.info.agent) return
+    if (entry.info.agent && entry.sessionId) return
+    const folder = entry.pid === null ? null : await readlink(`/proc/${entry.pid}/cwd`).catch(() => null)
     const screen = await this.deps.host.call('snapshot', { id }).catch(() => null)
     // It may have been reopened meanwhile.
-    if (screen !== null && this.closed.get(id)?.entry === entry) entry.screen = screen
+    if (screen !== null && this.closed.get(id)?.entry === entry) Object.assign(entry, { screen, folder })
   }
 
   /** Ends the process of a closed terminal, and keeps what a new one needs to look and go on like it. */
@@ -382,8 +410,14 @@ export class Terminals {
     this.saveClosed()
   }
 
+  /** The computer is shutting down, so what ends from here on was not closed by the user. */
+  hold(): void {
+    this.leaving = true
+  }
+
   /** Open terminals go on without Hive. Closed ones only leave what they need to come back. */
   dispose(): void {
+    this.hold()
     this.saveClosed()
     for (const { entry, timer } of this.closed.values()) {
       if (timer) clearTimeout(timer)
@@ -494,7 +528,7 @@ export class Terminals {
       if (closed.timer) clearTimeout(closed.timer)
       await closed.ending
       if (!this.closed.delete(id)) throw new HiveError('not-found', 'That terminal is gone.')
-      if (!closed.entry.dormant) closed.entry.screen = null
+      if (!closed.entry.dormant) Object.assign(closed.entry, { screen: null, folder: null })
       this.saveClosed()
       // The user is looking at it again, so that it finished is no longer news.
       const { agent } = closed.entry.info

@@ -10,7 +10,13 @@ process.on('SIGINT', () => {})
 process.on('uncaughtException', (error) => console.error(new Date().toISOString(), error))
 process.on('unhandledRejection', (error) => console.error(new Date().toISOString(), error))
 
-serve({ path, build, idleMs: 30_000, exit: () => process.exit(0) }).catch((error: unknown) => {
+serve({ path, build, idleMs: 30_000, exit: () => process.exit(0) }).then(({ save }) => {
+  // The computer is shutting down.
+  process.on('SIGTERM', () => {
+    save()
+    process.exit(0)
+  })
+}).catch((error: unknown) => {
   console.error(error)
   process.exit(1)
 })
