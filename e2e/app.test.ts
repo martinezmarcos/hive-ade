@@ -51,6 +51,15 @@ async function launch(): Promise<void> {
   await page.locator('.wordmark').first().waitFor()
 }
 
+/** Playwright also waits for the output to close, and on Windows the terminals' process keeps that open. */
+async function quit(): Promise<void> {
+  if (!windows) return app.close()
+  const running = app.process()
+  const ended = new Promise((resolve) => running.once('exit', resolve))
+  await app.evaluate(({ app }) => app.quit()).catch(() => {})
+  await ended
+}
+
 async function call<T>(namespace: string, method: string, ...args: unknown[]): Promise<T> {
   const result = await page.evaluate(
     ([n, m, a]) => (window as unknown as { hiveBridge: HiveBridge }).hiveBridge.call(n, m, a),
@@ -76,7 +85,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // Closing every terminal lets the PTY host leave by itself.
   for (const { id } of await terminals().catch(() => [])) await call('terminals', 'close', id)
-  await app?.close()
+  if (app) await quit()
   // Windows lets go of files a moment after their process ends.
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 })
@@ -116,7 +125,7 @@ it('keeps terminals and settings when the app closes and opens again', async () 
   await page.locator('.xterm-helper-textarea').focus()
   await page.keyboard.type(type.keep + '\n')
   await call('settings', 'update', { terminal: { fontSize: 17 } })
-  await app.close()
+  await quit()
   await launch()
   expect((await terminals()).map((t) => t.id)).toEqual([before!.id])
   expect((await call<{ terminal: { fontSize: number } }>('settings', 'get')).terminal.fontSize).toBe(17)
@@ -147,7 +156,7 @@ it('reopens a tab that was closed before Hive quit', async () => {
   await page.keyboard.press('Control+w')
   await page.getByRole('button', { name: 'Close', exact: true }).last().click()
   await page.locator('.xterm').waitFor({ state: 'detached' })
-  await app.close()
+  await quit()
   await launch()
   expect(await terminals()).toEqual([])
   // The shortcut does nothing until the layout has loaded.
@@ -165,7 +174,7 @@ it('brings shells back with their text after the computer restarts', async () =>
   await page.keyboard.type(type.deep + '\n')
   const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data
   await expect.poll(screen, { timeout: 15_000 }).toContain('last-52')
-  await app.close()
+  await quit()
   // Screens are saved a moment after new output, and nothing asks Windows programs to finish.
   if (windows) await new Promise((resolve) => setTimeout(resolve, 4_000))
   stopHost()
