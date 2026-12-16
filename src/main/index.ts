@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, session } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, powerMonitor, session } from 'electron'
 import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
@@ -60,6 +60,7 @@ else {
     window?.focus()
   })
   void app.whenReady().then(async () => {
+    powerMonitor.on('shutdown', () => backend?.shuttingDown())
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false))
     const ready = (backend = await createBackend(() => window))
     createWindow(ready)
