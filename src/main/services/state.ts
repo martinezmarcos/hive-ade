@@ -55,7 +55,8 @@ export type ProjectRecord = z.infer<typeof projectSchema>
 
 const terminalSchema = z.object({
   id, worktreeId: id, cwd: z.string(), agentId: z.enum(AGENT_IDS).nullable(),
-  title: z.string(), renamed: z.boolean(), cols: z.number().int(), rows: z.number().int()
+  title: z.string(), renamed: z.boolean(), cols: z.number().int(), rows: z.number().int(),
+  accountId: id.nullable().catch(null), sessionId: id.nullable().catch(null)
 })
 export type TerminalRecord = z.infer<typeof terminalSchema>
 

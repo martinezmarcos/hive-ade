@@ -40,6 +40,8 @@ export type HostEvent =
   /** Output happened on a session nobody is attached to. */
   | { event: 'activity'; id: string }
   | { event: 'title'; id: string; title: string }
+  /** OSC 9, the notification some agents send through the terminal. */
+  | { event: 'notice'; id: string; text: string }
   | { event: 'exit'; id: string; exitCode: number }
 
 /** One JSON value per line. JSON escapes newlines, so a line break is always a frame end. */
