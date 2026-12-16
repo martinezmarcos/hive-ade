@@ -23,11 +23,14 @@ function isServed(path: string): Promise<boolean> {
  * and no window. It never unlinks its socket on the way out: by then the path could belong to a
  * successor. A dead socket file is replaced by the next host instead.
  */
-export async function serve(options: { path: string; build: string; idleMs: number; exit: () => void }): Promise<void> {
+export async function serve(options: { path: string; build: string; idleMs: number; exit: () => void }): Promise<{ /** Writes every screen to disk now. */ save: () => void }> {
   const { path, build, idleMs, exit } = options
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   chmodSync(dirname(path), 0o700)
-  if (await isServed(path)) return exit()
+  if (await isServed(path)) {
+    exit()
+    return { save: () => {} }
+  }
   rmSync(path, { force: true })
 
   const sessions = new Map<string, Session>()
@@ -73,6 +76,7 @@ export async function serve(options: { path: string; build: string; idleMs: numb
         return session.clear()
       case 'kill':
         await session.kill()
+        session.forget()
         sessions.delete(request.input.id)
         // The window may have left while this one was ending.
         checkIdle()
@@ -111,4 +115,5 @@ export async function serve(options: { path: string; build: string; idleMs: numb
     server.listen(path, resolve)
   })
   checkIdle()
+  return { save: () => sessions.forEach((session) => session.save()) }
 }

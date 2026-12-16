@@ -17,7 +17,12 @@ export type SpawnSpec = {
   initialInput?: string
   /** What the screen already shows before the process starts. */
   screen?: string
+  /** Where to keep a `SavedScreen` while the session exists, for when this computer stops. */
+  saveTo?: string
 }
+
+/** What a shell needs to come back after a restart of the computer. */
+export type SavedScreen = { screen: string; /** Where the shell was. Null where that cannot be read. */ cwd: string | null }
 
 export type SessionState = { id: string; pid: number; cols: number; rows: number; title: string; exitCode: number | null; /** Missing until the program reports one. */ status?: Status }
 
@@ -48,7 +53,8 @@ export type HostEvent =
   /** OSC 9, the notification some agents send through the terminal. */
   | { event: 'notice'; id: string; text: string }
   | { event: 'status'; id: string; status: Status }
-  | { event: 'exit'; id: string; exitCode: number }
+  /** `killed` by a signal, as when the computer shuts down. */
+  | { event: 'exit'; id: string; exitCode: number; killed?: boolean }
 
 /** One JSON value per line. JSON escapes newlines, so a line break is always a frame end. */
 export const send = (socket: Socket, message: HostRequest | HostReply | HostEvent): void => {

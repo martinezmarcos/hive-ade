@@ -87,7 +87,7 @@ export type State = z.infer<typeof stateSchema>
 
 export const parseState = (raw: unknown): State => stateSchema.parse(raw && typeof raw === 'object' ? raw : {})
 
-const closedSchema = listOf(z.object({ terminal: terminalSchema, screen: z.string().nullable().catch(null) }))
+const closedSchema = listOf(z.object({ terminal: terminalSchema, screen: z.string().nullable().catch(null), folder: z.string().nullable().catch(null) }))
 /** Terminals that can be reopened, the last one closed last. Apart from the state, because their screens are large. */
 export type ClosedTerminals = z.infer<typeof closedSchema>
 export const parseClosed = (raw: unknown): ClosedTerminals => closedSchema.parse(raw)

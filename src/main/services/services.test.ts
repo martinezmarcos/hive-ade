@@ -58,7 +58,7 @@ async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Pa
   })
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
-    store, closedStore, env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
+    store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
     ...(keepMs === undefined ? {} : { keepMs })
   })
   await terminals.restore()
@@ -246,6 +246,48 @@ describe('closing and reopening', () => {
     const two = await run('two')
     app.stop()
     await vi.waitFor(() => expect(() => process.kill(two.pid, 0)).toThrow(), 4000)
+  })
+})
+
+describe('after the computer restarts', () => {
+  it('brings an open shell back with its text and in its folder', async () => {
+    await startHost()
+    const first = await start()
+    const path = repo()
+    mkdirSync(join(path, 'deep'))
+    const project = await first.projects.projectsApi.add(path)
+    const worktreeId = project.worktrees[0]!.id
+    const { id } = await first.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command: 'cd deep; echo said-$((40+2))' })
+    const file = join(dir, 'data', 'screens', `${id}.json`)
+    await vi.waitFor(() => expect(readFileSync(file, 'utf8')).toContain('said-42'), 8000)
+    first.store.flush()
+
+    // Another runtime folder has no host, as after a restart.
+    vi.stubEnv('XDG_RUNTIME_DIR', join(dir, 'run2'))
+    await startHost()
+    const second = await start()
+    expect(await second.terminals.api.list()).toMatchObject([{ id, exitCode: null }])
+    expect((await second.terminals.api.attach(id)).data).toContain('said-42')
+    const out = collect(second.on)
+    await second.terminals.api.write(id, 'echo "in-$(pwd)"\r')
+    if (process.platform === 'linux') await vi.waitFor(() => expect(out.text()).toContain(`in-${join(path, 'deep')}`), 4000)
+    await second.terminals.api.close(id)
+    expect(existsSync(file)).toBe(false)
+    await first.terminals.api.close(id)
+  }, 20_000)
+  it('does not take a shell that the system ended for one the user closed', async () => {
+    await startHost()
+    const app = await start()
+    const project = await app.projects.projectsApi.add(repo())
+    const worktreeId = project.worktrees[0]!.id
+    const run = async (command: string) => (await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command })).id
+    const ended = (id: string) => vi.waitFor(async () => expect((await app.terminals.api.list()).find((t) => t.id === id)!.exitCode).not.toBeNull(), 4000)
+    const killed = await run('kill -HUP $$')
+    await ended(killed)
+    app.terminals.hold()
+    const left = await run('exit 0')
+    await ended(left)
+    expect(app.store.value.terminals.map((t) => t.id)).toEqual([killed, left])
   })
 })
 

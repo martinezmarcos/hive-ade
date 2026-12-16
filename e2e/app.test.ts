@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { socketPath } from '../src/main/services/host-client'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
@@ -135,6 +136,24 @@ it('reopens a tab that was closed before Hive quit', async () => {
   }, { timeout: 10_000, interval: 300 }).toBe(1)
   expect((await terminals()).map((t) => t.id)).toEqual([before!.id])
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data, { timeout: 15_000 }).toContain('<still-here>')
+})
+
+it('brings shells back with their text after the computer restarts', async () => {
+  const [before] = await terminals()
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('mkdir -p deep && cd deep && echo "last-$((50+2))"\n')
+  const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', before!.id)).data
+  await expect.poll(screen, { timeout: 15_000 }).toContain('last-52')
+  await app.close()
+  // What a shutdown does to the process that holds the terminals.
+  execFileSync('pkill', ['-TERM', '-f', socketPath(join(root, 'data'))])
+  await launch()
+  await page.locator('.xterm').waitFor()
+  await expect.poll(screen, { timeout: 15_000 }).toContain('last-52')
+  expect(await screen()).toContain('<still-here>')
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('echo "at-$(basename "$PWD")"\n')
+  await expect.poll(screen, { timeout: 15_000 }).toContain('at-deep')
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))
