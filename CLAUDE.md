@@ -29,7 +29,7 @@ change `src/shared`: write the request in `docs/front-notes.md` and build agains
 - `npm run check` runs types, tests and build. It must pass before work is handed over.
 - `npm run e2e` builds Hive and drives the real app in a window, with its own home and data.
   `HIVE_APP=dist/linux-unpacked/hive-ade npx vitest run --config vitest.e2e.config.ts` does it with the package.
-- `npm run package` leaves a pacman package in `dist/`
+- `npm run package` leaves an AppImage and a pacman package in `dist/`
 - `npm run package:win`, on Windows, leaves an installer there. CI tests it on Windows on every pull request.
 
 ## Style
