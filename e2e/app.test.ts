@@ -51,9 +51,8 @@ async function launch(): Promise<void> {
   await page.locator('.wordmark').first().waitFor()
 }
 
-/** Playwright also waits for the output to close, and on Windows the terminals' process keeps that open. */
+/** Playwright also waits for the output to close, and what Hive started can keep that open after it ends. */
 async function quit(): Promise<void> {
-  if (!windows) return app.close()
   const running = app.process()
   const ended = new Promise((resolve) => running.once('exit', resolve))
   await app.evaluate(({ app }) => app.quit()).catch(() => {})
@@ -128,8 +127,9 @@ it('types into a shell that has a clean environment', async () => {
   await page.keyboard.type(type.env + '\n')
   const id = (await terminals())[0]!.id
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data, { timeout: 15_000 }).toContain('ready-42')
+  expect(readFileSync(join(home, 'env'), 'utf8')).not.toContain('/.mount_Hive')
   const names = readFileSync(join(home, 'env'), 'utf8').split(/\r?\n/).map((line) => line.split('=')[0]!)
-  expect(names.filter((name) => /^(ELECTRON_|CHROME_DESKTOP$|ORIGINAL_XDG_|NODE_ENV$)/.test(name))).toEqual([])
+  expect(names.filter((name) => /^(ELECTRON_|CHROME_DESKTOP$|ORIGINAL_XDG_|NODE_ENV$|APPIMAGE$|APPDIR$)/.test(name))).toEqual([])
 })
 
 it('gives the focus back to the terminal after the palette', async () => {

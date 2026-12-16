@@ -39,6 +39,8 @@ jobs:
       # Ubuntu keeps unprivileged programs from making the namespaces that Chromium's sandbox needs.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: xvfb-run --auto-servernum npm run e2e
+      - run: npx electron-builder --linux AppImage
+      - run: HIVE_APP=$(ls dist/*.AppImage) xvfb-run --auto-servernum npx vitest run --config vitest.e2e.config.ts
 
   # Windows 10 and 11 have no runner of their own here. These two servers share their systems: the
   # first is between them, the second is Windows 11 24H2.

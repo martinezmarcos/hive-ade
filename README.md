@@ -16,18 +16,25 @@ A desktop app that runs coding agents in terminals, grouped by project and workt
 
 The screenshots show demo data.
 
+## Download
+
+From [the latest release](https://github.com/martinezmarcos/hive-ade/releases/latest):
+
+- **Windows 10 and 11:** run `Hive-Setup-….exe`. It is not signed, so Windows warns first: choose *More info*, then *Run anyway*.
+- **Linux:** make `Hive-….AppImage` executable (`chmod +x`) and run it.
+
+You also need Git, and the agents you want to use. Hive finds them on your `PATH`.
+
 ## Build it
 
-You need Git and Node.js 26. The agents are installed apart, and Hive finds them on your `PATH`.
+You need Git and Node.js 26.
 
 ```sh
 npm ci
 npm run dev          # run it
-npm run package      # Arch Linux package, in dist/
+npm run package      # AppImage and Arch Linux package, in dist/
 npm run package:win  # Windows installer, in dist/ (run it on Windows)
 ```
-
-The Windows installer is not signed, so SmartScreen asks before it runs.
 
 `npm run check` runs types, tests and build. `npm run e2e` drives the real app.
 

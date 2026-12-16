@@ -126,7 +126,12 @@ export class Terminals {
 
   /** Joins what was saved with what is still running. Call once, before the window loads. */
   async restore(): Promise<void> {
-    const running = new Map((await this.deps.host.ensure()).map((s) => [s.id, s]))
+    // Without the host nothing runs, but what was saved still has to be there. Any use of it tries again.
+    const sessions = await this.deps.host.ensure().catch((error: unknown) => {
+      console.error('[hive] the terminal service is not there', error)
+      return []
+    })
+    const running = new Map(sessions.map((s) => [s.id, s]))
     const restoreAll = this.deps.settings().general.restoreSession
     for (const record of this.deps.store.value.terminals) {
       const session = running.get(record.id)
@@ -135,7 +140,7 @@ export class Terminals {
       const { info } = this.add(record, session ?? null)
       if (!isFinished(info)) continue
       this.live.delete(info.id)
-      await this.deps.host.call('kill', { id: info.id })
+      await this.deps.host.call('kill', { id: info.id }).catch(() => {})
     }
     for (const { terminal, screen, folder } of this.deps.closedStore?.value ?? []) {
       if (this.live.has(terminal.id)) continue

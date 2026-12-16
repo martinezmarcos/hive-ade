@@ -15,6 +15,9 @@ extraResources:
 # node-pty uses Node-API, so the binary npm built works in any Electron.
 npmRebuild: false
 publish: null
+# The older AppImage tools need libfuse2, which current distributions no longer install.
+toolsets:
+  appimage: 1.0.3
 electronLanguages: [en-US]
 win:
   target:
@@ -31,8 +34,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   artifactName: Hive-Setup-${version}.${ext}
 linux:
-  # No AppImage: terminals outlive the window, and its files go away when the window closes.
-  target: pacman
+  target: [pacman, AppImage]
   executableName: hive-ade
   files: ['!node_modules/node-pty/prebuilds/**']
   syncDesktopName: true
@@ -40,5 +42,7 @@ linux:
   icon: build/icons
   synopsis: Coding agents in terminals, by project and worktree
   maintainer: Hive
+appImage:
+  artifactName: Hive-${version}-${arch}.${ext}
 pacman:
   depends: [gtk3, nss, alsa-lib, libsecret, libnotify, fontconfig, git]

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -194,6 +195,25 @@ while read -r line; do printf '\\033]7501;%s\\033\\\\' "$line"; done
   return path
 }
 const startedWith = (path: string) => readFileSync(`${path}.args`, 'utf8').trim().split('\n')
+
+it('keeps what was saved when it meets a host that is going away', async () => {
+  const path = socketPath(join(dir, 'data'))
+  if (!windows) mkdirSync(join(path, '..'), { recursive: true })
+  mkdirSync(join(dir, 'data'))
+  const saved = { id: 't-old', worktreeId: 'w', cwd: dir, agentId: null, title: 'Server', renamed: true, cols: 80, rows: 24 }
+  writeFileSync(join(dir, 'data', 'state.json'), JSON.stringify({ terminals: [saved] }))
+  const dying = createServer((socket) => {
+    socket.on('error', () => {})
+    socket.once('data', () => {
+      socket.destroy()
+      dying.close(() => void startHost())
+    })
+  })
+  await new Promise<void>((ready) => dying.listen(path, ready))
+  const app = await start()
+  expect(await app.terminals.api.list()).toMatchObject([{ id: 't-old' }])
+  expect(app.store.value.terminals).toHaveLength(1)
+})
 
 describe.skipIf(windows)('closing and reopening', () => {
   it('brings back the same process and screen', async () => {

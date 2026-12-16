@@ -10,7 +10,7 @@ import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
-import { HostClient } from './services/host-client'
+import { HostClient, ownAppImage } from './services/host-client'
 import { JsonFile } from './services/json-file'
 import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
@@ -190,7 +190,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         notify({ title: 'Hive', body: 'Notifications work.', silent: !current().notifications.sound }, () => {})
       },
       restart: async () => {
-        app.relaunch()
+        const appImage = ownAppImage()
+        app.relaunch(appImage ? { execPath: appImage } : {})
         app.quit()
       }
     },
