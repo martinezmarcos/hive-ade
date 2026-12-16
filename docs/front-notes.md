@@ -4,7 +4,7 @@ The renderer uses the shared bridge and the bundled fake backend. Orca's project
 
 ## Contract requests
 
-Done: worktree rename and persistent clear. Still open: closing a terminal ends its process and forgets its screen, so Reopen starts a fresh one.
+Done: worktree rename and persistent clear. Reopen came later, see Closing below.
 
 Explorer, Search and Source Control have view selectors and Build 2 placeholders. The status bar shows worktree and terminal context and reserves space for Build 3 usage.
 
@@ -40,13 +40,15 @@ Main decides when to run (`src/main/services/automations.ts`) and opens the agen
 
 # Build 3: accounts, usage and agent state
 
-**Accounts.** Every login is a folder of its CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The usual one is left alone, and the ones Hive adds live in `accounts/` in its data folder, with links to the user's settings, skills and plugins. Hive reads no tokens: it asks `claude auth status` and `codex app-server`. Antigravity documents no way to hold two logins, so it has none here.
+**Accounts.** Every login is a folder of its CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The usual one is left alone, and the ones Hive adds live in `accounts/` in its data folder, with links to the user's settings, skills and plugins. Hive reads no tokens: it asks `claude auth status` and `codex app-server`. Antigravity keeps one login in the system keyring, under a fixed name that no setting of 1.5.32 changes, so it has none here. Another `HOME` would separate them, but would also take the user's Git, SSH and npm setup from the agent.
 
-**Usage.** Claude Code answers `/usage` in print mode without a model, so reading it costs nothing, but the answer is text for people. `parseUsage` in `accounts/claude.ts` is the place to look when it stops matching. Codex answers with data.
+**Usage.** Claude Code answers a `get_usage` control request with data and runs no model (`askUsage` and `readMeters` in `accounts/claude.ts`). The request is not documented, so when nothing comes back Hive reads the text of `/usage` with `parseUsage`. Codex answers with data.
 
-**Agent state.** Claude Code reports through hooks added to that one session with `--settings`, written to a file per terminal so nothing is lost while Hive is closed. Codex reports through OSC 9, which the PTY host reads. OpenCode and Antigravity are judged by their output, so for them `needs-input` never appears and `done` is a guess.
+**Agent state.** Claude Code reports through hooks added to that one session with `--settings`, written to a file per terminal so nothing is lost while Hive is closed. Codex, OpenCode 2 and Antigravity 1.4 report through OSC 7501, the Program Status Protocol, which the PTY host reads and answers (`pty-host/status.ts`). OpenCode never says `done`: Hive takes it from working turning idle without Escape or Ctrl+C. Antigravity was only seen reporting that it needs a login. Older versions are judged by OSC 9 (Codex) or by their output.
 
-**Restarting** swaps the terminal inside its pane (`restartAgent`). Claude Code goes on with the same conversation, Codex begins a new one.
+**Restarting** swaps the terminal inside its pane (`restartAgent`). Claude Code, Codex and OpenCode 2 go on with the same conversation. Claude's comes from its hooks, OpenCode's is chosen by Hive, and Codex's is read from the file its process keeps open, which only works on Linux. Logins of Codex share `sessions`. Going on under another Codex login was not tried with two real accounts. Antigravity begins a new one.
+
+**Closing** a tab keeps its process for a minute, for Reopen. After that a shell comes back with its old text and a new process, and an agent with its conversation. Quitting Hive ends what was closed.
 
 Open: there is no screen yet for the notification, usage and `onSwitch` settings (build 4).
 
