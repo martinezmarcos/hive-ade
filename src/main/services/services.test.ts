@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, type HiveEvents } from '@shared/contract'
+import { DEFAULT_SETTINGS, type AgentState, type HiveEvents, type Settings } from '@shared/contract'
 import { serve } from '../../pty-host/server'
 import { Agents } from './agents'
 import { createEvents } from './events'
@@ -41,12 +41,15 @@ function repo(name = 'shop'): string {
 }
 
 /** A whole backend on temporary files. Calling it twice on the same folder is an app restart. */
-async function start() {
+async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
   const dataDir = join(dir, 'data')
   const store = new JsonFile(join(dataDir, 'state.json'), parseState)
   const { emit, on } = createEvents()
   const env = Promise.resolve(cleanEnv(process.env))
-  const settings = () => DEFAULT_SETTINGS
+  const agents = { ...DEFAULT_SETTINGS.agents }
+  for (const [id, command] of Object.entries(commands) as ['codex' | 'opencode', string][]) agents[id] = { ...agents[id], command, permissions: 'full-access' }
+  const all: Settings = { ...DEFAULT_SETTINGS, agents }
+  const settings = () => all
   let terminals!: Terminals
   const host = new HostClient({
     dataDir, entry: import.meta.filename,
@@ -54,7 +57,8 @@ async function start() {
   })
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
-    store, env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit })
+    store, env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
+    ...(keepMs === undefined ? {} : { keepMs })
   })
   await terminals.restore()
   await projects.refresh()
@@ -165,6 +169,145 @@ describe('terminals on a real PTY', () => {
     await app.terminals.api.write('t-old', 'echo back-$((40+2))\r')
     await vi.waitFor(() => expect(out.text()).toContain('back-42'), 4000)
     await app.terminals.api.close('t-old')
+  })
+})
+
+/** Stands in for an agent: says what it was started with, and reports whatever state is typed into it. */
+function fakeAgent(name: string, version: string, before = ''): string {
+  const path = join(dir, name)
+  writeFileSync(path, `#!/bin/bash
+[ "$1" = --version ] && { echo ${version}; exit; }
+echo "$@" >> ${path}.args
+${before}
+stty -echo
+printf '\\033]7501;?\\033\\\\'; IFS= read -r -d '\\' answer; printf '%s' "$answer" | tr -d '\\033' > ${path}.answer
+while read -r line; do printf '\\033]7501;%s\\033\\\\' "$line"; done
+`)
+  chmodSync(path, 0o755)
+  return path
+}
+const startedWith = (path: string) => readFileSync(`${path}.args`, 'utf8').trim().split('\n')
+
+describe('closing and reopening', () => {
+  it('brings back the same process and screen', async () => {
+    await startHost()
+    const app = await start()
+    const project = await app.projects.projectsApi.add(repo())
+    const { id } = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: null, command: 'KEPT=yes; echo first-$KEPT' })
+    await app.terminals.api.rename(id, 'Server')
+    const out = collect(app.on)
+    const snap = await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(snap.data + out.text()).toContain('first-yes'), 4000)
+    await app.terminals.api.close(id, { keep: true })
+    expect(await app.terminals.api.list()).toEqual([])
+    expect(app.store.value.terminals).toEqual([])
+    expect(await app.terminals.api.reopen(id)).toMatchObject({ id, title: 'Server', exitCode: null })
+    expect((await app.terminals.api.attach(id)).data).toContain('first-yes')
+    await app.terminals.api.write(id, 'echo still-$KEPT\r')
+    await vi.waitFor(() => expect(out.text()).toContain('still-yes'), 4000)
+    await app.terminals.api.close(id)
+    await expect(app.terminals.api.reopen(id)).rejects.toMatchObject({ code: 'not-found' })
+  })
+  it('ends the process after a while, and reopens a shell with the old screen', async () => {
+    await startHost()
+    const app = await start({ keepMs: 50 })
+    const project = await app.projects.projectsApi.add(repo())
+    const { id } = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: null, command: `echo $$ > ${dir}/pid; echo old-$((40+2))` })
+    const out = collect(app.on)
+    const snap = await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(snap.data + out.text()).toContain('old-42'), 4000)
+    const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
+    await app.terminals.api.close(id, { keep: true })
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), 4000)
+    expect(await app.terminals.api.reopen(id)).toMatchObject({ id, exitCode: null })
+    expect((await app.terminals.api.attach(id)).data).toContain('old-42')
+    await app.terminals.api.write(id, 'echo new-$((50+2))\r')
+    await vi.waitFor(() => expect(out.text()).toContain('new-52'), 4000)
+    await app.terminals.api.close(id)
+  })
+  it('leaves no closed process behind when Hive or its worktree goes', async () => {
+    await startHost()
+    const app = await start()
+    const project = await app.projects.projectsApi.add(repo())
+    const worktreeId = project.worktrees[0]!.id
+    const run = async (name: string) => {
+      const { id } = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null, command: `echo $$ > ${dir}/${name}` })
+      await vi.waitFor(() => expect(readFileSync(join(dir, name), 'utf8')).toMatch(/\d+\n/), 4000)
+      await app.terminals.api.close(id, { keep: true })
+      return { id, pid: Number(readFileSync(join(dir, name), 'utf8')) }
+    }
+    const one = await run('one')
+    await app.terminals.closeFor([worktreeId])
+    expect(() => process.kill(one.pid, 0)).toThrow()
+    await expect(app.terminals.api.reopen(one.id)).rejects.toMatchObject({ code: 'not-found' })
+    const two = await run('two')
+    app.terminals.dispose()
+    app.stop()
+    await vi.waitFor(() => expect(() => process.kill(two.pid, 0)).toThrow(), 4000)
+  })
+})
+
+describe('agents that report their state', () => {
+  it('follows OpenCode, and opens the same session again', async () => {
+    await startHost()
+    const opencode = fakeAgent('opencode', '2.5.1')
+    const app = await start({ keepMs: 0, commands: { opencode } })
+    const project = await app.projects.projectsApi.add(repo())
+    const { id } = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: 'opencode' })
+    await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(readFileSync(`${opencode}.answer`, 'utf8')).toMatch(/^\]7501;\?:states=.*blocked.*:kinds=/), 4000)
+    const says = async (report: string, state: AgentState) => {
+      await app.terminals.api.write(id, `${report}\r`)
+      await vi.waitFor(async () => expect((await app.terminals.api.list())[0]!.agent!.state).toBe(state), 4000)
+    }
+    await says('state=idle', 'idle')
+    await says('state=working', 'working')
+    await says('state=blocked:id=ses_x:kind=permission', 'needs-input')
+    await says('state=clear:id=ses_x', 'working')
+    await says('state=idle', 'done')
+    await says('state=working', 'working')
+    await app.terminals.api.write(id, '\x03')
+    await vi.waitFor(async () => expect((await app.terminals.api.list())[0]!.agent!.state).toBe('exited'), 4000)
+    const [first] = startedWith(opencode)
+    expect(first).toMatch(/^--auto --session ses_\w+$/)
+    await app.terminals.api.close(id, { keep: true })
+    await app.terminals.api.reopen(id)
+    await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(startedWith(opencode)).toHaveLength(2), 4000)
+    expect(startedWith(opencode)[1]).toBe('--auto --session ses_x')
+    await app.terminals.api.close(id)
+  })
+  it('gives OpenCode 1 neither the flag nor the session it does not know', async () => {
+    await startHost()
+    const opencode = fakeAgent('opencode', '1.9.0')
+    const app = await start({ commands: { opencode } })
+    const project = await app.projects.projectsApi.add(repo())
+    const { id } = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: 'opencode' })
+    await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(startedWith(opencode)).toEqual(['']), 4000)
+    await app.terminals.api.close(id)
+  })
+  it.runIf(process.platform === 'linux')('continues the conversation of Codex, not the one of its subagent', async () => {
+    await startHost()
+    const own = '01a2804c-0641-7603-9eef-aeb68f189c53'
+    const file = (time: string, id: string, source: string) => {
+      const path = join(dir, `rollout-2026-12-16T${time}-${id}.jsonl`)
+      writeFileSync(path, JSON.stringify({ type: 'session_meta', payload: { id, thread_source: source } }) + '\n')
+      return path
+    }
+    const codex = fakeAgent('codex', '0.178.0', `exec 7>>${file('16-19-55', own, 'user')} 8>>${file('16-20-00', own.replace('01a', '02b'), 'subagent')}`)
+    const app = await start({ commands: { codex } })
+    const project = await app.projects.projectsApi.add(repo())
+    const worktreeId = project.worktrees[0]!.id
+    const { id } = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'codex' })
+    await app.terminals.api.attach(id)
+    await vi.waitFor(() => expect(existsSync(`${codex}.answer`)).toBe(true), 4000)
+    const next = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'codex', continueFrom: id })
+    await app.terminals.api.attach(next.id)
+    await vi.waitFor(() => expect(startedWith(codex)).toHaveLength(2), 4000)
+    expect(startedWith(codex)[0]).not.toContain('resume')
+    expect(startedWith(codex)[1]).toMatch(new RegExp(`resume ${own}$`))
+    await app.terminals.closeFor([worktreeId])
   })
 })
 

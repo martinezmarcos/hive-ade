@@ -1,4 +1,5 @@
 import type { Socket } from 'node:net'
+import type { Status } from './status'
 
 /** Part of the socket name. Raise it on any incompatible change. */
 export const PROTOCOL = 1
@@ -14,15 +15,19 @@ export type SpawnSpec = {
   scrollback: number
   /** Typed once the shell has printed its first prompt. */
   initialInput?: string
+  /** What the screen already shows before the process starts. */
+  screen?: string
 }
 
-export type SessionState = { id: string; pid: number; cols: number; rows: number; title: string; exitCode: number | null }
+export type SessionState = { id: string; pid: number; cols: number; rows: number; title: string; exitCode: number | null; /** Missing until the program reports one. */ status?: Status }
 
 export type HostOps = {
   hello: { input: object; output: { build: string; sessions: SessionState[] } }
   spawn: { input: SpawnSpec; output: SessionState }
   attach: { input: { id: string }; output: { data: string; seq: number; cols: number; rows: number } }
   detach: { input: { id: string }; output: null }
+  /** The screen as text to repaint, without attaching. A host from before this answers null. */
+  snapshot: { input: { id: string }; output: string | null }
   write: { input: { id: string; data: string }; output: null }
   ack: { input: { id: string; seq: number }; output: null }
   resize: { input: { id: string; cols: number; rows: number }; output: null }
@@ -42,6 +47,7 @@ export type HostEvent =
   | { event: 'title'; id: string; title: string }
   /** OSC 9, the notification some agents send through the terminal. */
   | { event: 'notice'; id: string; text: string }
+  | { event: 'status'; id: string; status: Status }
   | { event: 'exit'; id: string; exitCode: number }
 
 /** One JSON value per line. JSON escapes newlines, so a line break is always a frame end. */

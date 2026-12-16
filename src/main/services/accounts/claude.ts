@@ -63,6 +63,60 @@ export function parseUsage(text: string, now = Date.now()): UsageWindow[] {
   })
 }
 
+type Meter = { kind?: string; percent?: number; percent_precise?: number; resets_at?: string | null; scope?: unknown }
+type Limits = { limits?: Meter[] | null }
+
+/** A scope names a model or a surface, each with the label the server chose. */
+const scopeName = (scope: unknown): string | null => {
+  if (!scope || typeof scope !== 'object') return null
+  const { display_name: name, ...rest } = scope as Record<string, unknown>
+  return typeof name === 'string' ? name : (Object.values(rest).map(scopeName).find(Boolean) ?? null)
+}
+
+export function readMeters({ limits }: Limits): UsageWindow[] {
+  return (limits ?? []).flatMap(({ kind = '', percent, percent_precise, resets_at, scope }) => {
+    const used = percent_precise ?? percent
+    const name = scopeName(scope)
+    const session = kind === 'session'
+    if (typeof used !== 'number' || (!session && kind !== 'weekly_all' && !name)) return []
+    const at = resets_at ? Date.parse(resets_at) : NaN
+    return [{
+      id: session ? '5h' : kind === 'weekly_all' ? 'week' : `week-${name!.toLowerCase()}`,
+      label: session ? '5h' : kind === 'weekly_all' ? 'Week' : `Week (${name})`,
+      usedPercent: Math.min(100, Math.max(0, used)),
+      resetsAt: Number.isNaN(at) ? null : at
+    }]
+  })
+}
+
+const BARE = ['--no-session-persistence', '--setting-sources', '', '--strict-mcp-config']
+
+/** Asks the way the Agent SDK does, with no message, so no model runs. Null when this version does not answer it. */
+function askUsage({ file, env, cwd }: Tool): Promise<{ rate_limits_available?: boolean; rate_limits?: Limits | null } | null> {
+  return new Promise((resolve) => {
+    const child = spawn(file, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...BARE], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    const finish = (value: Parameters<typeof resolve>[0]) => {
+      clearTimeout(timer)
+      child.kill()
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish(null), 20_000)
+    let pending = ''
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (pending + chunk).split('\n')
+      pending = lines.pop() ?? ''
+      for (const line of lines) {
+        const message = json(line) as { type?: string; response?: { subtype?: string; response?: object } } | null
+        if (message?.type === 'control_response') finish(message.response?.subtype === 'success' ? (message.response.response ?? null) : null)
+      }
+    })
+    child.once('error', () => finish(null))
+    child.once('close', () => finish(null))
+    child.stdin.on('error', () => {})
+    child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage', skip_behaviors: true } })}\n`)
+  })
+}
+
 export const claude: Driver = {
   folderVariable: 'CLAUDE_CONFIG_DIR',
 
@@ -92,8 +146,12 @@ export const claude: Driver = {
   },
 
   async usage(tool) {
-    // A local command: it answers without a model, so reading usage does not use any.
-    const { stdout } = await run(tool, ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config'])
+    const reading = await askUsage(tool)
+    const meters = readMeters(reading?.rate_limits ?? {})
+    if (meters.length) return { status: 'ok', windows: meters, message: null }
+    if (reading?.rate_limits_available === false) return { status: 'unavailable', windows: [], message: 'This login has no plan limits.' }
+    // Older versions only have the text meant for people. It is a local command: it answers without a model, so reading usage does not use any.
+    const { stdout } = await run(tool, ['-p', '/usage', '--output-format', 'json', ...BARE])
     const answer = json(stdout)
     const text = typeof answer?.['result'] === 'string' ? answer['result'] : ''
     const windows = parseUsage(text)

@@ -69,9 +69,9 @@ export class HostClient {
     return this.connecting
   }
 
-  async call<O extends HostOp>(op: O, input: HostOps[O]['input']): Promise<HostOps[O]['output']> {
-    await this.ensure()
-    return this.request(op, input)
+  call<O extends HostOp>(op: O, input: HostOps[O]['input']): Promise<HostOps[O]['output']> {
+    // Sent at once when it can be, so that what is asked right before `disconnect` still arrives.
+    return this.socket && !this.connecting ? this.request(op, input) : this.ensure().then(() => this.request(op, input))
   }
 
   private request<O extends HostOp>(op: O, input: HostOps[O]['input']): Promise<HostOps[O]['output']> {
