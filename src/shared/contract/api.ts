@@ -63,8 +63,8 @@ export interface HiveApi {
     /** Forgets the scrollback, so a later attach does not bring it back. */
     clear(terminalId: string): Promise<void>
     /**
-     * Ends the process and forgets the terminal. With `keep`, `reopen` can bring it back while Hive
-     * is open: the process goes on for a minute, and after that its screen and conversation remain.
+     * Ends the process and forgets the terminal. With `keep`, `reopen` can bring it back: the process
+     * goes on for a minute while Hive is open, and its screen and conversation stay, also after a restart.
      */
     close(terminalId: string, options?: { keep?: boolean }): Promise<void>
     /** Brings back a terminal closed with `keep`, under the same id. Rejects with `not-found` when there is nothing left of it. */

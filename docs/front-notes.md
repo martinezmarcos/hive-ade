@@ -48,7 +48,7 @@ Main decides when to run (`src/main/services/automations.ts`) and opens the agen
 
 **Restarting** swaps the terminal inside its pane (`restartAgent`). Claude Code, Codex and OpenCode 2 go on with the same conversation. Claude's comes from its hooks, OpenCode's is chosen by Hive, and Codex's is read from the file its process keeps open, which only works on Linux. Logins of Codex share `sessions`. Going on under another Codex login was not tried with two real accounts. Antigravity begins a new one.
 
-**Closing** a tab keeps its process for a minute, for Reopen. After that a shell comes back with its old text and a new process, and an agent with its conversation. Quitting Hive ends what was closed.
+**Closing** a tab keeps its process for a minute, for Reopen. After that a shell comes back with its old text and a new process, and an agent with its conversation. Quitting Hive ends the process of what was closed, but the tab can still be reopened the next time, with its text or conversation (`closed.json`, up to 1,000 lines of each shell).
 
 Open: there is no screen yet for the notification, usage and `onSwitch` settings (build 4).
 
