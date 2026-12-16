@@ -35,6 +35,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'terminal.data': true,
   'terminal.changed': true,
   'terminal.closed': true,
+  'terminal.reveal': true,
   'agents.changed': true,
   'accounts.changed': true,
   'accounts.signIn': true,

@@ -2501,3 +2501,102 @@ button.link {
     background: var(--faint);
   }
 }
+
+/* Accounts */
+.provider .view-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  & button {
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    background: var(--wash);
+    font-size: 0.93em;
+    font-weight: 400;
+    &:hover:not(:disabled) {
+      background: var(--hover);
+    }
+  }
+}
+.in-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  color: var(--green);
+  font-style: normal;
+}
+.connection > .menu-anchor {
+  flex: none;
+}
+.signed-out .connection > :is(span:first-child, em) {
+  opacity: 0.6;
+}
+.meters {
+  margin: 11px 0 1px;
+  display: grid;
+  gap: 5px;
+  & > div {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    align-items: center;
+  }
+  & dt {
+    color: var(--muted);
+  }
+  & dd {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr 38px 118px;
+    align-items: center;
+    gap: 9px;
+    font-variant-numeric: tabular-nums;
+  }
+  & dd span {
+    text-align: right;
+  }
+  & small {
+    color: var(--faint);
+  }
+  & i {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--hover);
+    overflow: hidden;
+  }
+  & b {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+    transition: width var(--t) var(--ease);
+  }
+  & .high b {
+    background: var(--amber);
+  }
+  & .full b {
+    background: var(--red);
+  }
+}
+.status .usage {
+  flex: none;
+  gap: 8px;
+  padding: 2px 6px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  & b {
+    color: var(--muted);
+    font-weight: 550;
+  }
+  & .high b {
+    color: var(--amber);
+  }
+  & .full b {
+    color: var(--red);
+  }
+}
+@media (max-width: 900px) {
+  .status .usage span + span {
+    display: none;
+  }
+}

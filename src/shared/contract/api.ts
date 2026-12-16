@@ -157,6 +157,8 @@ export type CreateTerminal = {
   command?: string
   /** First message for an agent. Ignored for shells. */
   prompt?: string
+  /** Goes on with the conversation of this terminal, when its agent told Hive which one it is. */
+  continueFrom?: string
 }
 
 export type SearchQuery = { text: string; regex: boolean; caseSensitive: boolean; limit: number }
@@ -167,6 +169,8 @@ export type HiveEvents = {
   /** Title, size, agent state or exit. */
   'terminal.changed': TerminalInfo
   'terminal.closed': { terminalId: string }
+  /** The user clicked a notification about it. */
+  'terminal.reveal': { terminalId: string; worktreeId: string }
   'agents.changed': AgentInfo[]
   'accounts.changed': Account[]
   'accounts.signIn': { signInId: string; provider: ProviderId; state: SignInState }

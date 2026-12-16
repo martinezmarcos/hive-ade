@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { HiveError, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { HostEvent, SessionState, SpawnSpec } from '../../pty-host/protocol'
+import type { AgentSignals, Signal } from './agent-signals'
 import type { Agents } from './agents'
 import type { Emit } from './events'
 import type { HostClient } from './host-client'
@@ -12,6 +13,12 @@ import type { State, TerminalRecord } from './state'
 
 /** An agent with no output for this long is considered to be waiting for the user. */
 const QUIET_MS = 3_000
+/** An agent that reports its own state can think for longer without drawing. */
+const QUIET_REPORTING_MS = 8_000
+/** Output this long is work. Less is a menu or a redraw after Enter. */
+const WORK_MS = 2_000
+/** A resumed conversation that fails sooner than this no longer exists. */
+const RESUME_FAILED_MS = 10_000
 const MAX_HOST_SCROLLBACK = 10_000
 
 /** Exit code for a process that went away with the host. */
@@ -29,6 +36,10 @@ type Live = {
   /** Set by Enter. Output alone can be a redraw after a resize. */
   prompted: boolean
   quiet: NodeJS.Timeout | null
+  lastOutput: number
+  /** The agent's own id for the conversation. */
+  sessionId: string | null
+  resumedAt: number
 }
 
 type Deps = {
@@ -39,6 +50,8 @@ type Deps = {
   agents: Agents
   worktree: (id: string) => Worktree
   host: Pick<HostClient, 'call' | 'ensure'>
+  /** Without it every agent is judged by its output alone. */
+  signals?: AgentSignals
 }
 
 const size = (value: number, fallback: number) =>
@@ -75,6 +88,7 @@ export class Terminals {
     // Nothing on screen could ever reach these.
     for (const id of running.keys()) await this.deps.host.call('kill', { id })
     this.save()
+    this.deps.signals?.watch([...this.live.keys()], (signal) => this.onSignal(signal))
   }
 
   private add(record: TerminalRecord, session: SessionState | null): Live {
@@ -82,9 +96,10 @@ export class Terminals {
       info: {
         id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
         cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
-        agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: null, since: Date.now() }
+        agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() }
       },
-      renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null
+      renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
+      lastOutput: 0, sessionId: record.sessionId, resumedAt: 0
     }
     this.live.set(record.id, entry)
     return entry
@@ -92,9 +107,10 @@ export class Terminals {
 
   private save(): void {
     const { store } = this.deps
-    const terminals = [...this.live.values()].map(({ info, renamed }) => ({
+    const terminals = [...this.live.values()].map(({ info, renamed, sessionId }) => ({
       id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
-      title: info.title, renamed, cols: info.cols, rows: info.rows
+      title: info.title, renamed, cols: info.cols, rows: info.rows,
+      accountId: info.agent?.accountId ?? null, sessionId
     }))
     store.set({ ...store.value, terminals })
   }
@@ -117,13 +133,43 @@ export class Terminals {
   }
 
   private noteOutput(entry: Live): void {
-    if (!entry.info.agent || !entry.prompted || entry.info.exitCode !== null) return
+    const { agent } = entry.info
+    if (!agent || !entry.prompted || entry.info.exitCode !== null) return
     this.setState(entry, 'working')
+    entry.lastOutput = Date.now()
+    const reports = this.deps.signals?.covers(agent.id) ?? false
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.quiet = setTimeout(() => {
       entry.prompted = false
-      if (entry.info.exitCode === null) this.setState(entry, 'idle')
-    }, QUIET_MS)
+      const worked = entry.lastOutput - (entry.info.agent?.since ?? 0) >= WORK_MS
+      // One that reports would have said it was done, so silence means the user stopped it.
+      if (entry.info.exitCode === null) this.setState(entry, worked && !reports ? 'done' : 'idle')
+    }, reports ? QUIET_REPORTING_MS : QUIET_MS)
+  }
+
+  /** What the agent says about itself wins over what its output suggests. */
+  private onSignal({ terminalId, state, sessionId }: Signal): void {
+    const entry = this.live.get(terminalId)
+    if (!entry?.info.agent || entry.info.exitCode !== null || entry.dormant) return
+    if (sessionId && sessionId !== entry.sessionId) {
+      entry.sessionId = sessionId
+      this.save()
+    }
+    entry.prompted = state === 'working'
+    if (state === 'working') return this.noteOutput(entry)
+    if (entry.quiet) clearTimeout(entry.quiet)
+    this.setState(entry, state)
+  }
+
+  /** Typing answers a question or starts the next turn. Escape sequences can be the terminal itself talking. */
+  private noteInput(entry: Live, data: string): void {
+    const { agent } = entry.info
+    if (!agent) return
+    const asked = agent.state === 'needs-input'
+    if (data === '\x1b' && asked) return this.setState(entry, 'idle')
+    if (data.startsWith('\x1b') && !data.includes('\r')) return
+    if (agent.state === 'done') this.setState(entry, 'idle')
+    if (asked ? /^[\r1-9yapn]/i.test(data) : data.includes('\r') && agent.id !== 'claude') entry.prompted = true
   }
 
   private start(entry: Live, command?: string, prompt?: string): Promise<void> {
@@ -138,12 +184,15 @@ export class Terminals {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
     const shell = settings.terminal.shell.trim() || loginShell()
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, prompt) : { file: shell, args: ['-l'], env: await this.deps.env }
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { file: shell, args: ['-l'], env: await this.deps.env, accountId: null }
+    if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
+    if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
     const spec: SpawnSpec = {
       id: info.id, file: launch.file, args: launch.args, cwd: info.cwd, cols: info.cols, rows: info.rows,
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
       env: {
-        ...launch.env, PWD: info.cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id
+        ...launch.env, PWD: info.cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
+        ...(info.agent && this.deps.signals?.env(info.id))
       },
       ...(command && !info.agent ? { initialInput: command } : {})
     }
@@ -167,12 +216,20 @@ export class Terminals {
       entry.info.title = title
       this.changed(entry)
       this.save()
+    } else if (event.event === 'notice') {
+      const state = entry.info.agent && this.deps.signals?.fromNotice(entry.info.agent.id, event.text)
+      if (state) this.onSignal({ terminalId: event.id, state, sessionId: null })
     } else this.exited(entry, event.exitCode)
   }
 
   private exited(entry: Live, exitCode: number): void {
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.info.exitCode = exitCode
+    // Trying the same conversation again would fail the same way.
+    if (exitCode !== 0 && exitCode !== HOST_LOST && Date.now() - entry.resumedAt < RESUME_FAILED_MS) {
+      entry.sessionId = null
+      this.save()
+    }
     if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'exited', since: Date.now() }
     // Leaving a shell, or an agent that ended well, closes its pane. A failure stays on screen to be read.
     if (isFinished(entry.info)) void this.api.close(entry.info.id)
@@ -186,6 +243,9 @@ export class Terminals {
     }
   }
 
+  /** Also terminals that are not running yet, because they start with the account they had. */
+  usesAccount = (accountId: string): boolean => [...this.live.values()].some(({ info }) => info.agent?.accountId === accountId)
+
   async closeFor(worktreeIds: string[]): Promise<void> {
     const ids = [...this.live.values()].filter((t) => worktreeIds.includes(t.info.worktreeId)).map((t) => t.info.id)
     await Promise.all(ids.map((id) => this.api.close(id)))
@@ -193,14 +253,17 @@ export class Terminals {
 
   readonly api: HiveApi['terminals'] = {
     list: async () => [...this.live.values()].map((t) => ({ ...t.info })),
-    create: async ({ worktreeId, cols, rows, agentId, command, prompt }) => {
+    create: async ({ worktreeId, cols, rows, agentId, command, prompt, continueFrom }) => {
+      const before = continueFrom ? this.find(continueFrom) : null
       const worktree = this.deps.worktree(worktreeId)
       const shell = this.deps.settings().terminal.shell.trim() || loginShell()
       const title = agentId ? (await this.deps.agents.launch(agentId)).name : basename(shell)
       const entry = this.add(
         {
-          id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null, title, renamed: false,
-          cols: size(cols, 80), rows: size(rows, 24)
+          id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
+          title: before?.info.title ?? title, renamed: before?.renamed ?? false,
+          cols: size(cols, 80), rows: size(rows, 24), accountId: null,
+          sessionId: before && before.info.agent?.id === agentId ? before.sessionId : null
         },
         null
       )
@@ -234,7 +297,7 @@ export class Terminals {
     write: async (id, data) => {
       const entry = this.find(id)
       if (entry.dormant || entry.info.exitCode !== null) return
-      if (data.includes('\r')) entry.prompted = true
+      this.noteInput(entry, data)
       await this.deps.host.call('write', { id, data })
     },
     ack: async (id, seq) => {
@@ -265,6 +328,7 @@ export class Terminals {
       const entry = this.find(id)
       this.live.delete(id)
       if (entry.quiet) clearTimeout(entry.quiet)
+      this.deps.signals?.forget(id)
       this.save()
       await entry.starting?.catch(() => {})
       if (!entry.dormant) {
