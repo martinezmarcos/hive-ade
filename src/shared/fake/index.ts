@@ -1,7 +1,7 @@
 import {
   applySettingsPatch, DEFAULT_SETTINGS, HiveError, nextRunAt,
   type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project,
-  type TerminalInfo, type UiState, type Worktree, type WorktreeLayout
+  type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
   fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeUsage
@@ -55,6 +55,11 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   const setAutomations = (patch: Partial<AutomationsState>) => {
     automations = { ...automations, ...patch }
     emit('automations.changed', automations)
+  }
+  let update: UpdateState = { phase: 'none', version: null, percent: null, supported: true }
+  const setUpdate = (patch: Partial<UpdateState>) => {
+    update = { ...update, ...patch }
+    emit('updates.changed', update)
   }
   const setInbox = (patch: Partial<InboxState>) => {
     inbox = { ...inbox, ...patch }
@@ -574,6 +579,15 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           setAutomations({ runs: [run, ...automations.runs] })
           return run
         })
+    },
+    updates: {
+      get: () => reply(() => update),
+      check: () => reply(() => setUpdate({ phase: 'available', version: '9.9.9' })),
+      download: async () => {
+        for (let percent = 0; percent < 100; percent += 10) await reply(() => setUpdate({ phase: 'downloading', percent }))
+        setUpdate({ phase: 'ready', percent: null })
+      },
+      install: () => reply(() => setUpdate({ phase: 'none', version: null }))
     },
     settings: {
       get: () => reply(() => settings),

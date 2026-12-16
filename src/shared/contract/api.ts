@@ -143,6 +143,15 @@ export interface HiveApi {
     /** Starts it now, also when it is paused. */
     run(id: string): Promise<AutomationRun>
   }
+  updates: {
+    get(): Promise<UpdateState>
+    /** Looks now. Rejects with `network` when it cannot. */
+    check(): Promise<void>
+    /** Resolves once the new version is ready to install. Progress arrives as events. */
+    download(): Promise<void>
+    /** Installs it, closes Hive and opens the new one. The system may ask for a password. Save what is pending first. */
+    install(): Promise<void>
+  }
   settings: {
     get(): Promise<Settings>
     update(patch: SettingsPatch): Promise<Settings>
@@ -158,6 +167,16 @@ export type SystemInfo = {
   home: string
   /** Whether this window was created transparent. */
   transparentWindow: boolean
+}
+
+export type UpdateState = {
+  phase: 'none' | 'available' | 'downloading' | 'ready' | 'installing'
+  /** The new one. Null when there is none. */
+  version: string | null
+  /** While it downloads. */
+  percent: number | null
+  /** False for a copy that cannot update itself. */
+  supported: boolean
 }
 
 export type FontFamily = { name: string; monospace: boolean }
@@ -196,6 +215,7 @@ export type HiveEvents = {
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
   'settings.changed': Settings
+  'updates.changed': UpdateState
 }
 export type HiveEventName = keyof HiveEvents
 

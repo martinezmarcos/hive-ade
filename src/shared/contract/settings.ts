@@ -100,6 +100,7 @@ export const settingsSchema = section({
   }),
   general: section({
     restoreSession: bool(true),
+    checkForUpdates: bool(true),
     confirmCloseRunning: bool(true),
     keepAwakeWhileWorking: bool(false),
     showIgnoredFiles: bool(false),

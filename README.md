@@ -22,6 +22,9 @@ From [the latest release](https://github.com/martinezmarcos/hive-ade/releases/la
 
 - **Windows 10 and 11:** run `Hive-Setup-….exe`. It is not signed, so Windows warns first: choose *More info*, then *Run anyway*.
 - **Linux:** make `Hive-….AppImage` executable (`chmod +x`) and run it.
+- **Arch Linux:** install `hive-ade-….pacman` with `sudo pacman -U`.
+
+Hive tells you when there is a new version, and updates itself when you press the button.
 
 You also need Git, and the agents you want to use. Hive finds them on your `PATH`.
 

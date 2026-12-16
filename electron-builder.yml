@@ -14,7 +14,10 @@ extraResources:
   - LICENSE
 # node-pty uses Node-API, so the binary npm built works in any Electron.
 npmRebuild: false
-publish: null
+publish:
+  provider: github
+  owner: martinezmarcos
+  repo: hive-ade
 # The older AppImage tools need libfuse2, which current distributions no longer install.
 toolsets:
   appimage: 1.0.3
@@ -25,6 +28,8 @@ win:
       arch: [x64]
   icon: build/icons/512x512.png
   files:
+    - out/**
+    - '!**/*.map'
     - '!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**'
     - '!**/*.pdb'
 nsis:
@@ -36,7 +41,8 @@ nsis:
 linux:
   target: [pacman, AppImage]
   executableName: hive-ade
-  files: ['!node_modules/node-pty/prebuilds/**']
+  # A list of only exclusions would mean everything else in this folder.
+  files: ['out/**', '!**/*.map', '!node_modules/node-pty/prebuilds/**']
   syncDesktopName: true
   category: Development
   icon: build/icons

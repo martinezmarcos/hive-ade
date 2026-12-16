@@ -10,7 +10,9 @@ import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
-import { HostClient, ownAppImage } from './services/host-client'
+import { createInstaller, reopen } from './services/installer'
+import { Updates } from './services/updates'
+import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
 import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
@@ -51,6 +53,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
 
+  const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
+
   const locate = (id: string) => projects.locate(id)
   const trash = (path: string) => shell.trashItem(path)
   // A burst of writes by an agent asks for one refresh, not one per file.
@@ -85,6 +89,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
   accounts.start()
+  updates.start()
 
   let blocker: number | null = null
   // Electron drops a notification nobody holds, and its click with it.
@@ -190,8 +195,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         notify({ title: 'Hive', body: 'Notifications work.', silent: !current().notifications.sound }, () => {})
       },
       restart: async () => {
-        const appImage = ownAppImage()
-        app.relaunch(appImage ? { execPath: appImage } : {})
+        reopen()
         app.quit()
       }
     },
@@ -216,6 +220,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     git: sourceControl.api,
     inbox: inbox.api,
     automations: automations.api,
+    updates: updates.api,
     settings: {
       get: async () => current(),
       update: async (patch) => saveSettings(applySettingsPatch(current(), patch)),
@@ -236,6 +241,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       inbox.dispose()
       automations.dispose()
       accounts.dispose()
+      updates.dispose()
       signals.dispose()
       terminals.dispose()
       closedStore.flush()
