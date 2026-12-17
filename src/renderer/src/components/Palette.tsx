@@ -71,6 +71,7 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
     .sort((a, b) => Number(b.id === settings.agents.default) - Number(a.id === settings.agents.default))
   const start = (agent: (typeof agents)[number] | null) => () => {
     after?.()
+    showView('work')
     run(addTerminal(worktreeId, agent?.id ?? null))
   }
   return [
