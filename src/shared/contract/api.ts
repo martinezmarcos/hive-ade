@@ -16,6 +16,7 @@ export interface HiveApi {
     pickFolder(): Promise<string | null>
     /** http and https only. */
     openExternal(url: string): Promise<void>
+    /** An image without text is saved to a temporary PNG, and this is its path. */
     readClipboard(): Promise<string>
     writeClipboard(text: string): Promise<void>
     window(action: 'minimize' | 'toggle-maximize' | 'close'): Promise<void>

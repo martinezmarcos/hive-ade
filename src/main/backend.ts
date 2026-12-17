@@ -1,3 +1,5 @@
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
@@ -91,6 +93,18 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   accounts.start()
   updates.start()
 
+  // A terminal only takes text, so a pasted image becomes a file and its path. Agents open it from there.
+  // The temporary folder is private to this user, and its path rarely has the spaces that userData has on macOS.
+  let pastedDir: Promise<string> | null = null
+  let pastedCount = 0
+  const savePastedImage = async (png: Buffer): Promise<string> => {
+    const name = `image-${++pastedCount}.png`
+    pastedDir ??= mkdtemp(join(tmpdir(), 'hive-paste-'))
+    const path = join(await pastedDir, name)
+    await writeFile(path, png, { mode: 0o600 })
+    return path
+  }
+
   let blocker: number | null = null
   // Electron drops a notification nobody holds, and its click with it.
   const shown = new Set<Notification>()
@@ -177,7 +191,14 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         if (protocol !== 'http:' && protocol !== 'https:') throw new HiveError('invalid', 'Only web links can be opened.')
         await shell.openExternal(url)
       },
-      readClipboard: async () => clipboard.readText(),
+      readClipboard: async () => {
+        const text = await clipboard.readText()
+        if (text) return text
+        const item = (await clipboard.read()).find((i) => i.types.includes('image/png'))
+        if (!item) return ''
+        const png = (await item.getType('image/png')) as Blob
+        return savePastedImage(Buffer.from(await png.arrayBuffer()))
+      },
       writeClipboard: async (text) => {
         if (typeof text !== 'string') throw new HiveError('invalid', 'Only text can be copied.')
         clipboard.writeText(text)

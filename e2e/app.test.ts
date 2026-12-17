@@ -132,6 +132,29 @@ it('types into a shell that has a clean environment', async () => {
   expect(names.filter((name) => /^(ELECTRON_|CHROME_DESKTOP$|ORIGINAL_XDG_|NODE_ENV$|APPIMAGE$|APPDIR$)/.test(name))).toEqual([])
 })
 
+it('pastes an image as the path of a file', async () => {
+  // Replaced inside the app, so the test leaves the clipboard of the computer alone.
+  await app.evaluate(({ clipboard, nativeImage }) => {
+    const png = nativeImage.createFromBitmap(Buffer.alloc(16, 255), { width: 2, height: 2 }).toPNG()
+    const item = { types: ['image/png'], getType: async () => new Blob([new Uint8Array(png)], { type: 'image/png' }) }
+    const real = { readText: clipboard.readText, read: clipboard.read }
+    Object.assign(globalThis, { restoreClipboard: () => Object.assign(clipboard, real) })
+    Object.assign(clipboard, { readText: async () => '', read: async () => [item] })
+  })
+  try {
+    const path = await call<string>('system', 'readClipboard')
+    expect(readFileSync(path).subarray(1, 4).toString()).toBe('PNG')
+    rmSync(path)
+    await page.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.press('Control+v')
+    const id = (await terminals())[0]!.id
+    await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data).toContain('image-2.png')
+    await page.keyboard.press('Control+c')
+  } finally {
+    await app.evaluate(() => (globalThis as unknown as { restoreClipboard: () => void }).restoreClipboard())
+  }
+})
+
 it('gives the focus back to the terminal after the palette', async () => {
   await page.locator('.xterm-helper-textarea').focus()
   await page.keyboard.press('Control+k')
