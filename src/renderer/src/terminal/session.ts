@@ -52,6 +52,25 @@ function clearDefaultBackground(gpu: WebglAddon) {
   }
 }
 
+/**
+ * Measures the layout as it will be once the side panels stop sliding. Agents redraw their whole
+ * screen on every new size, so a slide has to be one resize and not one per frame.
+ */
+function settled<T>(measure: () => T): T {
+  const slides = document.getAnimations().filter((a) => {
+    const target = a.effect instanceof KeyframeEffect ? a.effect.target : null
+    return a instanceof CSSTransition && a.transitionProperty === 'width' && target?.matches('.slide, .side-divider')
+  })
+  const times = slides.map((a) => a.currentTime)
+  // Just short of the end: a transition that gets there is over and cannot go back.
+  for (const a of slides) a.currentTime = Number(a.effect!.getComputedTiming().endTime) - 0.01
+  try {
+    return measure()
+  } finally {
+    slides.forEach((a, i) => (a.currentTime = times[i]!))
+  }
+}
+
 export function mountTerminal(id: string, host: HTMLDivElement) {
   const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 },
     // The same console the PTY host uses there.
@@ -64,13 +83,14 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   let mode: string | undefined
   let live = true
   let attached = false
-  let fitFrame: number | undefined
+  let fitTimer: ReturnType<typeof setTimeout> | undefined
   const resize = () => {
-    if (fitFrame !== undefined) return
-    // Fit with the sliding panel so the agent's footer follows the changing grid.
-    fitFrame = requestAnimationFrame(() => {
-      fitFrame = undefined
-      if (host.clientWidth && host.clientHeight) fit.fit()
+    if (fitTimer !== undefined) return
+    // A resize wipes the canvas and xterm paints on the next frame. From inside a frame, that shows a blank one.
+    fitTimer = setTimeout(() => {
+      fitTimer = undefined
+      const size = settled(() => (host.clientWidth && host.clientHeight ? fit.proposeDimensions() : undefined))
+      if (size && (size.cols !== term.cols || size.rows !== term.rows)) term.resize(size.cols, size.rows)
     })
   }
   function configure(s: Settings, light: boolean) {
@@ -175,7 +195,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
       live = false
       off()
       observer.disconnect()
-      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame)
+      clearTimeout(fitTimer)
       screens.delete(id)
       term.element?.remove()
       enqueue(id, async () => {

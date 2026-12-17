@@ -163,6 +163,28 @@ it('gives the focus back to the terminal after the palette', async () => {
   await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('xterm-helper-textarea')
 })
 
+it('resizes the terminal once when a side panel slides', async () => {
+  for (const key of ['Control+b', 'Control+b', 'Control+l', 'Control+l']) {
+    const widths = page.evaluate(() => new Promise<{ seen: number[]; host: number }>((resolve) => {
+      const screen = document.querySelector<HTMLElement>('.xterm-screen')!
+      const seen = [screen.offsetWidth]
+      const until = performance.now() + 900
+      const look = () => {
+        if (screen.offsetWidth !== seen.at(-1)) seen.push(screen.offsetWidth)
+        if (performance.now() < until) requestAnimationFrame(look)
+        else resolve({ seen, host: screen.closest<HTMLElement>('.terminal-host')!.clientWidth })
+      }
+      look()
+    }))
+    await page.keyboard.press(key)
+    const { seen, host } = await widths
+    expect(seen, key).toHaveLength(2)
+    // It fills the pane, short of one column and the scrollbar.
+    expect(host - seen[1]!).toBeGreaterThanOrEqual(0)
+    expect(host - seen[1]!).toBeLessThan(20)
+  }
+})
+
 it('goes from settings back to the terminal with Escape', async () => {
   const settings = page.locator('main.settings')
   await page.locator('.xterm-helper-textarea').focus()
