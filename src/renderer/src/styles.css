@@ -2669,9 +2669,106 @@ button.link {
 .settings .form-error { color: var(--red) }
 .setting-control { justify-content: flex-end; min-width: 0; max-width: 62%; gap: 5px }
 .settings .setting-control input { width: min(162px,100%); min-width: 0; margin: 0 }
-.settings .setting-control input[type=range] { width: 96px; height: 20px; padding: 0; accent-color: var(--accent) }
 .settings .setting-control input[type=color] { width: 38px; padding: 3px }
-.setting-control output { font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; color: var(--muted) }
+.setting-range { display: flex; align-items: center; gap: 5px; min-width: 0 }
+.setting-slider {
+  --thumb: 12px;
+  position: relative;
+  width: 96px;
+  min-width: 36px;
+}
+.setting-track {
+  /* Match the thumb's travel between the centers of its two end positions. */
+  position: absolute;
+  inset: 50% calc(var(--thumb) / 2) auto;
+  translate: 0 -50%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--fill);
+    background: var(--accent-ink);
+    border-radius: inherit;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -1px auto -1px var(--default);
+    translate: -50% 0;
+    width: 1px;
+    background: var(--ink);
+    opacity: .55;
+  }
+}
+.setting-slider[data-hue] .setting-track {
+  background: linear-gradient(90deg,
+    hsl(0 70% var(--mark-l)), hsl(60 70% var(--mark-l)), hsl(120 70% var(--mark-l)),
+    hsl(180 70% var(--mark-l)), hsl(240 70% var(--mark-l)), hsl(300 70% var(--mark-l)), hsl(360 70% var(--mark-l)));
+  &::before { display: none }
+}
+.settings .setting-slider input[type=range] {
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 29px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  &:active { cursor: grabbing }
+  &:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    border-radius: 50%;
+    background: var(--ink);
+    transition: scale var(--t) var(--ease);
+  }
+  &:is(:hover, :active)::-webkit-slider-thumb { scale: 1.16 }
+}
+.setting-range-value {
+  display: flex;
+  flex: none;
+  width: calc(8ch + 14px);
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  height: 29px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--wash);
+  font-variant-numeric: tabular-nums;
+  &:focus-within { border-color: var(--accent-ink) }
+  & span { color: var(--muted) }
+}
+.settings .setting-range-value input {
+  appearance: textfield;
+  flex: 1;
+  width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button { appearance: none; margin: 0 }
+}
+.app[data-reduced='true'] .setting-slider input::-webkit-slider-thumb { transition: none }
+@media (prefers-reduced-motion: reduce) {
+  .setting-slider input::-webkit-slider-thumb { transition: none }
+}
 .setting-control button:not(.tool,.toggle,.choice) { padding: 4px 7px; background: var(--wash); border: 1px solid var(--line) }
 .setting-control .chord { gap: 5px }
 .chord span { color: var(--muted) }
