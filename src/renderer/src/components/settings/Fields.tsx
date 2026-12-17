@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { DEFAULT_SETTINGS, type FontFamily, type Settings } from '@shared/contract'
 import { settingsWrites, useData } from '../../state/data'
 import { Choice, Toggle } from '../Choice'
@@ -97,6 +97,77 @@ export function TextField({
   )
 }
 
+function RangeField({
+  label,
+  value,
+  initial,
+  range: [min, max, step, unit],
+  hue,
+  preview,
+  save
+}: {
+  label: string
+  value: number
+  initial: number
+  range: [number, number, number, string?]
+  hue: boolean
+  preview: (value: number) => void
+  save: (value: number) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const scale = unit === '%' ? 100 : 1
+  const display = unit === '%' ? Math.round(value * scale) : value
+  const position = (v: number) => ((v - min) / (max - min)) * 100 + '%'
+  return (
+    <div className="setting-range">
+      <div
+        className="setting-slider"
+        data-hue={hue || undefined}
+        style={{ '--fill': position(value), '--default': position(initial) } as CSSProperties}
+      >
+        <span className="setting-track" aria-hidden="true" />
+        <input
+          aria-label={label}
+          aria-valuetext={unit ? display + unit : undefined}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => preview(e.currentTarget.valueAsNumber)}
+          onPointerUp={() => void settingsWrites.flush()}
+          onBlur={() => void settingsWrites.flush()}
+        />
+      </div>
+      <div className="setting-range-value">
+        <input
+          aria-label={label + ' value' + (unit === '%' ? ' in percent' : unit ? ' (' + unit.trim() + ')' : '')}
+          type="number"
+          min={min * scale}
+          max={max * scale}
+          step={step * scale}
+          value={draft ?? display}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setDraft(e.currentTarget.value)}
+          onBlur={(e) => {
+            const typed = e.currentTarget.valueAsNumber
+            if (draft !== null && Number.isFinite(typed)) {
+              const bounded = Math.min(max, Math.max(min, typed / scale))
+              const next = Number((min + Math.round((bounded - min) / step) * step).toFixed(12))
+              if (next !== value) save(next)
+            }
+            setDraft(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+          }}
+        />
+        {unit && <span aria-hidden="true">{unit.trim()}</span>}
+      </div>
+    </div>
+  )
+}
+
 export function Field<S extends keyof Settings>({
   section,
   field,
@@ -139,23 +210,15 @@ export function Field<S extends keyof Settings>({
           onChange={save}
         />
       ) : range ? (
-        <>
-          <input
-            aria-label={label}
-            type="range"
-            min={range[0]}
-            max={range[1]}
-            step={range[2]}
-            value={Number(value)}
-            onChange={(e) => save(Number(e.target.value), id)}
-            onPointerUp={() => void settingsWrites.flush()}
-            onBlur={() => void settingsWrites.flush()}
-          />
-          <output>
-            {range[3] === '%' ? Math.round(Number(value) * 100) : Number(value)}
-            {range[3]}
-          </output>
-        </>
+        <RangeField
+          label={label}
+          value={Number(value)}
+          initial={Number(initial)}
+          range={range}
+          hue={id === 'appearance-tintHue'}
+          preview={(next) => save(next, id)}
+          save={save}
+        />
       ) : typeof value === 'boolean' ? (
         <Toggle label={label} on={value} onChange={save} />
       ) : field === 'accent' ? (
