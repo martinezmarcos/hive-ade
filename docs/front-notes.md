@@ -4,6 +4,8 @@ The renderer uses the shared bridge and the bundled fake backend. Orca's project
 
 ## Contract requests
 
+**Agent menu clicks after terminal attach.** The PTY host's `Session.attach()` uses xterm's SerializeAddon, which restores mouse tracking (such as DECSET 1000) but omits the active mouse encoding (such as SGR, DECSET 1006). A fresh renderer then emits legacy reports on `onBinary` instead of SGR reports on `onData`. Preserve the active mouse encoding in the terminal snapshot, including on the first attach, and expose a byte-preserving write path for legacy mouse reports. The current `terminals.write` path writes UTF-8 strings to the PTY. Cover clicks after a tab switch and in columns beyond the ASCII range.
+
 Done: worktree rename and persistent clear. Reopen came later, see Closing below.
 
 Explorer, Search and Source Control have view selectors and Build 2 placeholders. The status bar shows worktree and terminal context and reserves space for Build 3 usage.

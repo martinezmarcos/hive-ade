@@ -241,6 +241,15 @@ p {
 .app:has(.divider:active) :is(.slide, .title-rail) {
   transition: none;
 }
+.side-divider {
+  width: 5px;
+  flex: none;
+  overflow: hidden;
+  transition: width var(--t) var(--ease);
+}
+.side-divider[inert] {
+  width: 0;
+}
 .card {
   display: flex;
   flex: 1;

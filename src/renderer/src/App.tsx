@@ -219,12 +219,16 @@ export function App() {
         <Slide className="left-slot" open={ui.leftSidebar.open} width={ui.leftSidebar.width}>
           <Projects active={w?.id} />
         </Slide>
-        {ui.leftSidebar.open && side(true)}
+        <div className="side-divider" inert={!ui.leftSidebar.open}>
+          {side(true)}
+        </div>
         <div className="card">
           <Suspense fallback={<main className="view empty quiet" role="status">Loading…</main>}>
             {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
           </Suspense>
-          {inspecting && side(false)}
+          <div className="side-divider" inert={!inspecting}>
+            {side(false)}
+          </div>
           <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
             <Inspector view={ui.rightSidebar.view} w={w} />
           </Slide>

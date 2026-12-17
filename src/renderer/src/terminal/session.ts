@@ -64,13 +64,14 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   let mode: string | undefined
   let live = true
   let attached = false
-  let fitTimer: ReturnType<typeof setTimeout> | undefined
+  let fitFrame: number | undefined
   const resize = () => {
-    // Panels slide. Wait for the size to settle, so programs redraw once and not on every frame.
-    clearTimeout(fitTimer)
-    fitTimer = setTimeout(() => {
+    if (fitFrame !== undefined) return
+    // Fit with the sliding panel so the agent's footer follows the changing grid.
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = undefined
       if (host.clientWidth && host.clientHeight) fit.fit()
-    }, 60)
+    })
   }
   function configure(s: Settings, light: boolean) {
     const t = s.terminal
@@ -174,7 +175,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
       live = false
       off()
       observer.disconnect()
-      clearTimeout(fitTimer)
+      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame)
       screens.delete(id)
       term.element?.remove()
       enqueue(id, async () => {
