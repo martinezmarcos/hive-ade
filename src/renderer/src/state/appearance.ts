@@ -65,7 +65,7 @@ export function useAppearance(s: Settings, transparent: boolean) {
       '--update-base-alpha': light || solid ? 0 : updateBaseAlpha(background, shell, ink),
       '--update-hover-base-alpha': light || solid ? 0 : updateBaseAlpha(background, shell, ink, .14),
       '--panel-alpha': solid ? 1 : a.panelOpacity,
-      '--modal-alpha': solid ? 1 : modal,
+      '--modal-alpha': solid || a.blur === 0 ? 1 : modal,
       '--blur': (solid ? 0 : a.blur) + 'px',
       '--ui-font': '"' + a.uiFont + '", "SF Pro Text", -apple-system, "Inter Variable", system-ui, sans-serif',
       '--size': a.uiFontSize + 'px',

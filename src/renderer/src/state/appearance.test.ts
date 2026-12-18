@@ -65,14 +65,14 @@ it.each(wallpapers)('maintains text contrast across wallpaper colors %j', (...ch
     const pole: RGB = light ? [255,255,255] : [0,0,0]
     const veilAlpha = (name: string) => Number(token(selector, name).match(/([\d.]+)%/)?.[1]) / 100
     const hover = veilAlpha('--hover'), selected = veilAlpha('--selected'), wash = veilAlpha('--wash')
-    expect([hover, selected]).toEqual(light ? [.15,.3] : [.09,.18])
+    expect([hover, selected]).toEqual(light ? [.05,.3] : [.06,.18])
     const group = veilAlpha('--selected-group'), session = veilAlpha('--selected-session')
     expect(group).toBe(light ? .15 : .08)
     expect(group + (1 - group) * session).toBeCloseTo(selected, 4)
     expect(group + (1 - group) * session).toBeLessThanOrEqual(selected)
     for (const background of [smoked, modal]) {
-      const backgrounds = [background, mixRgb(pole, background, wash), mixRgb(pole, background, hover),
-        mixRgb(pole, background, selected), mixRgb(pole, mixRgb(pole, background, selected), hover),
+      const backgrounds = [background, mixRgb(pole, background, wash), mixRgb(ink, background, hover),
+        mixRgb(pole, background, selected), mixRgb(ink, mixRgb(pole, background, group), hover),
         mixRgb(pole, mixRgb(pole, background, group), session),
         mixRgb(ink, background, .03)]
       for (const actual of backgrounds) {

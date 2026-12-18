@@ -234,7 +234,7 @@ export function Explorer({ w }: { w: Worktree }) {
                   (state ?? (folder && marks.folders.has(entry.path) ? 'touched' : '')) +
                   (entry.ignored ? ' ignored' : '')
                 }
-                style={{ paddingLeft: 6 + depth * 13 }}
+                style={{ paddingLeft: 10 + depth * 13 }}
                 title={entry.path}
                 onClick={() => open(entry, false)}
                 onDoubleClick={() => {

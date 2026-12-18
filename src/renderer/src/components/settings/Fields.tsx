@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, type FontFamily, type Settings } from '@shared/contra
 import { settingsWrites, useData } from '../../state/data'
 import { Choice, Toggle } from '../Choice'
 import { Tool } from '../Icons'
+import { FontField } from './FontField'
 
 export const Search = createContext('')
 export const Fonts = createContext<FontFamily[]>([])
@@ -44,17 +45,13 @@ export function TextField({
   label,
   value,
   save,
-  list,
   limit,
-  font,
   placeholder
 }: {
   label: string
   value: string
   save: (s: string) => void
-  list?: string
   limit?: number
-  font?: boolean
   placeholder?: string
 }) {
   const [draft, setDraft] = useState(value)
@@ -69,9 +66,7 @@ export function TextField({
         aria-label={label}
         value={draft}
         placeholder={placeholder}
-        list={list}
         maxLength={limit}
-        style={font ? { fontFamily: draft } : undefined}
         onChange={(e) => {
           setDraft(e.target.value)
           setError('')
@@ -223,24 +218,10 @@ export function Field<S extends keyof Settings>({
         <Toggle label={label} on={value} onChange={save} />
       ) : field === 'accent' ? (
         <input type="color" aria-label={label} value={String(value)} onChange={(e) => save(e.target.value)} />
+      ) : font ? (
+        <FontField label={label} value={String(value)} fonts={fonts.map(f => f.name)} save={save}/>
       ) : (
-        <>
-          <TextField
-            label={label}
-            value={String(value)}
-            save={save}
-            limit={4096}
-            list={font ? id : undefined}
-            font={font}
-          />
-          {font && (
-            <datalist id={id}>
-              {fonts.map((f) => (
-                <option key={f.name} value={f.name} />
-              ))}
-            </datalist>
-          )}
-        </>
+        <TextField label={label} value={String(value)} save={save} limit={4096}/>
       )}
       {children}
     </Row>

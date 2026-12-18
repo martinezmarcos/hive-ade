@@ -75,30 +75,33 @@ export function glassPalette(light: boolean, alpha: number, shell: RGB, wallpape
     const tint = combined ? mixRgb(ink, shell, veil / combined) : shell
     return worstSurface(tint, measure, combined, light)
   }
-  // Hover and selection darken dark glass and lighten light glass, so
-  // only the colored diff line and word washes need an adverse-veil budget.
-  const diffVeil = .03
+  // Hover is an ink veil; the selected veil improves contrast and does
+  // not stack with hover. Diff highlights use a smaller independent wash.
+  const adverseVeil = light ? .05 : .06
   const passes = (background: RGB, target: number) => colors.every(color => contrastRatio(color, background) >= target)
   const search = (surface: number, measure: WallpaperMeasure, target: number, extra = (_background: RGB) => true) => {
-    for (let step = 0; step <= 100; step++) {
-      const total = surface + (1 - surface) * step / 100
-      const background = at(total, diffVeil, measure)
-      if (passes(background, target) && extra(background)) return step / 100
+    let low = 0, high = 1000
+    while (low < high) {
+      const step = Math.floor((low + high) / 2)
+      const total = surface + (1 - surface) * step / 1000
+      const background = at(total, adverseVeil, measure)
+      if (passes(background, target) && extra(background)) high = step
+      else low = step + 1
     }
-    return 1
+    return low / 1000
   }
   const smoke = search(alpha, wallpaper, 4.5)
   const preferred = search(alpha, wallpaper, 5)
   const chosen = smoke === 0 || preferred - smoke > .02 ? smoke : preferred
   const total = alpha + (1 - alpha) * chosen
   const background = at(total, 0, wallpaper)
-  const textBackground = at(total, diffVeil, wallpaper)
-  const solidBackground = at(1, diffVeil, unknown)
+  const textBackground = at(total, adverseVeil, wallpaper)
+  const solidBackground = at(1, adverseVeil, unknown)
   // A modal cannot become lighter (or darker) than its fully opaque shell.
   const stateBackground = (light ? luminance(textBackground) < luminance(solidBackground) : luminance(textBackground) > luminance(solidBackground)) ? textBackground : solidBackground
   const states = stateColors(light, ink, stateBackground)
   const modal = search(0, unknown, 4.5, bg => states.every(state => contrastRatio(state.text, bg) >= 4.5 && contrastRatio(state.mark, bg) >= 3))
-  const modalBackground = at(modal, diffVeil, unknown)
+  const modalBackground = at(modal, adverseVeil, unknown)
   const contrastBackground = (light ? luminance(textBackground) < luminance(modalBackground) : luminance(textBackground) > luminance(modalBackground)) ? textBackground : modalBackground
   return { smoke: chosen, background, modal, ink, contrastBackground, states }
 }
