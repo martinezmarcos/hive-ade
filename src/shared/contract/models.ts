@@ -85,6 +85,8 @@ export type SpendRow = TokenCounts & {
   projectId: string | null
   /** Where the agent ran. */
   folder: string
+  /** Ran by an agent of OpenBot. */
+  openbot: boolean
   /** Model replies. */
   messages: number
   /** US dollars at API prices. 0 for a model without a known price: see `StatsState.unpriced`. */
@@ -101,6 +103,7 @@ export type SpendSession = TokenCounts & {
   accountId: string | null
   projectId: string | null
   folder: string
+  openbot: boolean
   branch: string | null
   /** Unix ms. */
   start: number
@@ -115,6 +118,7 @@ export type ActivityRow = {
   projectId: string | null
   agentId: AgentId
   accountId: string | null
+  openbot: boolean
   /** Conversations begun, without the helpers agents start themselves. */
   agentsStarted: number
   /** Time spent working. An estimate for agents read from logs. */
@@ -122,7 +126,7 @@ export type ActivityRow = {
 }
 
 /** Opened by an agent with `gh pr create`. */
-export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: AgentId; accountId: string | null }
+export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: AgentId; accountId: string | null; openbot: boolean }
 
 export type StatsState = {
   /** `scanning` while logs are read for the first time; totals grow meanwhile. */
@@ -250,7 +254,32 @@ export type AgentActivity = {
   failure: string | null
 }
 
-// OpenBot: another app of the user that runs agents. Hive only looks at what it wrote to disk.
+// OpenBot: another app of the user that runs agents. What they do is read from its files. Answering and
+// sending go through its own API, only for agents the user turned "Local scripts" on for, in OpenBot.
+
+export type OpenBotQuestion = {
+  id: string
+  /** A word or two. May be empty. */
+  title: string
+  text: string
+  detail: string | null
+  /** Null takes typed text. */
+  options: { label: string; description: string }[] | null
+  multiple: boolean
+}
+export type OpenBotRequest =
+  | { kind: 'question'; id: string; questions: OpenBotQuestion[] }
+  /** All of it has to be on screen before the user can accept. */
+  | {
+      kind: 'approval'; id: string; about: 'command' | 'file-change' | 'permissions'
+      command: string | null; cwd: string | null; reason: string | null
+      /** Where a file change writes. Null when OpenBot does not know. */
+      folder: string | null
+      /** Paths it wants to read and write, and whether it wants the network. */
+      read: string[]; write: string[]; network: boolean
+    }
+  /** Only OpenBot can take it, such as a password. */
+  | { kind: 'elsewhere'; id: string }
 
 /** `stopped` was interrupted, also by OpenBot closing. `idle` has not worked in the last week. */
 export type OpenBotAgentState = 'working' | 'needs-input' | 'done' | 'failed' | 'stopped' | 'idle'
@@ -272,8 +301,12 @@ export type OpenBotAgent = {
   /** Of its last turn, oldest first. Empty when that was over a day ago. */
   steps: AgentStep[]
   next: string[]
-  /** What it waits for. It has to be answered in OpenBot. */
+  /** In short, what it waits for. Null when that is not known or is secret. */
   question: string | null
+  /** True when Hive can answer it and send it work: OpenBot is open and has Local scripts on for it. */
+  reachable: boolean
+  /** What it waits for, whole. Empty unless `reachable`. */
+  requests: OpenBotRequest[]
   failure: string | null
 }
 export type OpenBotRun = {

@@ -122,6 +122,19 @@ describe('the stats service', () => {
     return { stats, data, home, log: join(claudeDir, 'c1.jsonl') }
   }
 
+  it('tells what agents of OpenBot spent', async () => {
+    const { stats, home, log } = setup()
+    const usage = { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const folder = join(home, 'OpenBot', 'Agents', 'ada')
+    writeFileSync(log, claudeReply('m1', 'r1', usage) + '\n')
+    writeFileSync(log.replace('c1', 'c2'), JSON.stringify({ ...JSON.parse(claudeReply('m2', 'r2', usage)), sessionId: 'c2', cwd: folder }) + '\n')
+    await stats.scan()
+    const state = stats.state()
+    expect(state.spend.map((row) => [row.folder === folder, row.openbot]).sort()).toEqual([[false, false], [true, true]])
+    expect(state.sessions.filter((s) => s.openbot).map((s) => s.id)).toEqual(['c2'])
+    expect(state.activity.map((row) => row.openbot).sort()).toEqual([false, true])
+  })
+
   it('counts each reply once across reads, links and repeated lines, and only whole lines', async () => {
     const { stats, log } = setup([{ agentId: 'claude', sessionId: 'c1', accountId: 'a2' }])
     const usage = { input_tokens: 10, output_tokens: 1_000_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }

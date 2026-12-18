@@ -7,12 +7,15 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const began = deps.now()
   let timer: ReturnType<typeof setInterval> | null = null
   let ran = 0
+  /** What the user answered or sent, by agent. */
+  const answered = new Set<string>()
+  const sent = new Map<string, string>()
 
   const step = (id: string, title: string, from: number, seconds: number, lines: string[] = [], status: AgentStep['status'] = 'done'): AgentStep => ({
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, ...rest
+    id, name, role, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, requests: [], ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -22,20 +25,35 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       status: 'running',
       agents: [
         agent('b-ada', 'Ada', 'Triage', {
-          state: 'working', since: start, task: 'Sort the new issues and tell me what matters', routineId: 'r-triage',
+          reachable: true, state: 'working', since: start, task: 'Sort the new issues and tell me what matters', routineId: 'r-triage',
           steps: titles.slice(0, at + 1).map((title, i) => step(`ada-${i}`, title, start + i * 50_000, 48, i === 0 ? ['23 open issues', '6 new since yesterday'] : [], i === at ? 'working' : 'done')),
           next: titles.slice(at + 1)
         }),
         agent('b-rex', 'Rex', 'Reviewer', {
-          agent: 'codex', provider: 'codex', state: 'needs-input', since: began - 2 * MINUTE, task: 'Review the checkout branch',
+          agent: 'codex', provider: 'codex', state: answered.has('b-rex') ? 'working' : 'needs-input', since: began - 2 * MINUTE, task: 'Review the checkout branch', reachable: true,
+          requests: answered.has('b-rex') ? [] : [{
+            kind: 'question', id: 'q-rex', questions: [
+              { id: 'where', title: 'Comments', text: 'Should I leave comments on the pull request, or only tell you?', detail: null, multiple: false, options: [{ label: 'On the pull request', description: 'Everyone sees them.' }, { label: 'Only tell me', description: 'They stay in this chat.' }] },
+              { id: 'areas', title: 'Areas', text: 'Which parts should I look at first?', detail: null, multiple: true, options: [{ label: 'Totals', description: '' }, { label: 'Payment', description: '' }, { label: 'Tests', description: '' }] },
+              { id: 'notes', title: 'Notes', text: 'Anything I should know?', detail: 'Such as what changed on purpose.', multiple: false, options: null }
+            ]
+          }],
           steps: [step('rex-0', 'Read the changes', began - 5 * MINUTE, 40), step('rex-1', 'Run the tests', began - 4 * MINUTE, 70, ['$ npm test', '48 passed'])],
-          question: 'Should I leave comments on the pull request, or only tell you?'
+          question: answered.has('b-rex') ? null : 'Should I leave comments on the pull request, or only tell you?'
         }),
         agent('b-mia', 'Mia', 'Research', {
           agent: 'opencode', provider: 'opencode', state: 'done', since: began - 35 * MINUTE, task: 'Compare three payment providers', steps: [step('mia-0', 'Compare the fees', began - 50 * MINUTE, 600)]
         }),
         agent('b-sol', 'Sol', '', { agent: null, provider: 'grok', state: 'failed', since: began - 3 * 60 * MINUTE, task: 'Draft the release post', failure: 'The provider reached its usage limit.' }),
-        agent('b-leo', 'Leo', 'Writer', {}),
+        agent('b-ivy', 'Ivy', 'Releases', {
+          reachable: true, state: answered.has('b-ivy') ? 'working' : 'needs-input', since: began - MINUTE, task: 'Publish the docs', question: answered.has('b-ivy') ? null : 'It has to push the docs branch.',
+          requests: answered.has('b-ivy') ? [] : [{
+            kind: 'approval', id: 'ap-ivy', about: 'command', command: 'git push origin docs/release-notes --force-with-lease', cwd: '/home/dev/code/acme-docs',
+            reason: 'It has to push the docs branch.', folder: null, read: [], write: [], network: true
+          }]
+        }),
+        agent('b-tom', 'Tom', 'Accounts', { reachable: true, state: 'needs-input', since: began - 3 * MINUTE, task: 'Download the invoices', requests: [{ kind: 'elsewhere', id: 'x-tom' }] }),
+        agent('b-leo', 'Leo', 'Writer', { reachable: true, ...(sent.has('b-leo') ? { state: 'working', since: deps.now(), task: sent.get('b-leo')! } : {}) }),
         agent('b-kai', 'Kai', 'Data', { agent: 'antigravity', provider: 'antigravity' })
       ],
       routines: [
@@ -51,6 +69,11 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       ]
     }
   }
+  const act = (agentId: string, change: () => void) => deps.reply(() => {
+    if (!state().agents.find((a) => a.id === agentId)?.reachable) throw new HiveError('not-found', 'Local scripts is off for this agent in OpenBot.')
+    change()
+    deps.emit(state())
+  })
   return {
     watch: () => deps.reply(() => {
       timer ??= setInterval(() => {
@@ -68,6 +91,9 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       if (!found) throw new HiveError('not-found', 'That step is gone.')
       return found.lines
     }),
-    open: () => deps.reply(() => undefined)
+    open: () => deps.reply(() => undefined),
+    answer: (agentId) => act(agentId, () => answered.add(agentId)),
+    decide: (agentId) => act(agentId, () => answered.add(agentId)),
+    send: (agentId, text) => act(agentId, () => sent.set(agentId, text))
   }
 }

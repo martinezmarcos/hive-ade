@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotAgentState, type OpenBotState, type Settings } from '@shared/contract'
+import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotAgentState, type OpenBotRequest, type OpenBotState, type Settings } from '@shared/contract'
 import type { Emit } from '../events'
 import { Follower } from '../activity/follow'
 import { readClaudeStep, readCodexStep, textLines, VISIBLE_LINES } from '../activity/steps'
 import { readOpenBot, type Bot, type BotData, type BotTurn } from './database'
+import { LocalScripts } from './scripts'
 
 const WATCHING_MS = 1_500
 /** Only for notifications. */
@@ -57,7 +59,7 @@ const stateOf = (turn: BotTurn | null, running: boolean): OpenBotAgentState => {
 
 const ABSENT: OpenBotState = { status: 'absent', agents: [], routines: [] }
 
-/** What the agents and routines of OpenBot are doing, read from its files. It never writes there. */
+/** What the agents and routines of OpenBot are doing, read from its files. It never writes there: what the user sends goes through its API. */
 export class OpenBot {
   private state = ABSENT
   private data: BotData | null = null
@@ -73,7 +75,11 @@ export class OpenBot {
   /** The last news of each agent and routine. Null until the first read, which is not news. */
   private known: Map<string, string> | null = null
 
-  constructor(private readonly deps: Deps) {}
+  private readonly scripts: LocalScripts
+
+  constructor(private readonly deps: Deps) {
+    this.scripts = new LocalScripts(deps.folder)
+  }
 
   private now = (): number => (this.deps.now ?? Date.now)()
 
@@ -120,9 +126,11 @@ export class OpenBot {
     }
     if (this.broken) return this.set({ status: 'unreadable', agents: [], routines: [] })
     if (!this.data) return this.set(ABSENT)
-    const { bots, routines } = this.data
+    const { routines } = this.data
+    const asks = running ? await this.asks(this.data.bots) : new Map<string, OpenBotRequest[]>()
+    const bots = this.data.bots.map((bot) => this.withAsks(bot, asks.get(bot.id) ?? []))
     this.tell(bots, running)
-    const agents = await Promise.all(bots.map((bot) => this.agent(bot, running)))
+    const agents = await Promise.all(bots.map((bot) => this.agent(bot, running, asks.get(bot.id))))
     return this.set({ status: running ? 'running' : 'closed', agents, routines })
   }
 
@@ -133,13 +141,45 @@ export class OpenBot {
     return next
   }
 
-  private async agent(bot: Bot, running: boolean): Promise<OpenBotAgent> {
+  /** What each agent that can be reached waits for. */
+  private async asks(bots: Bot[]): Promise<Map<string, OpenBotRequest[]>> {
+    const on = await this.scripts.agents()
+    const known = bots.filter((bot) => on.has(bot.id))
+    return new Map(await Promise.all(known.map(async ({ id }) => [id, await this.scripts.pending(id).catch(() => [])] as const)))
+  }
+
+  /** The database does not tell about approvals, nor about a choice left open by a turn that ended. */
+  private withAsks(bot: Bot, requests: OpenBotRequest[]): Bot {
+    const [first] = requests
+    if (!first || !bot.turn) return bot
+    const question = first.kind === 'question' ? first.questions[0]!.text : first.kind === 'approval' ? (first.reason ?? first.command ?? 'It wants your approval.') : bot.turn.question
+    return { ...bot, turn: { ...bot.turn, status: 'running', waiting: true, question } }
+  }
+
+  private pending(agentId: string, requestId: string): OpenBotRequest {
+    const request = this.state.agents.find((agent) => agent.id === agentId)?.requests.find((known) => known.id === requestId)
+    if (!request) throw new HiveError('conflict', 'That is no longer pending in OpenBot.')
+    return request
+  }
+
+  /** Whatever the answer was, what is on screen may have changed. */
+  private async then(done: Promise<void>): Promise<void> {
+    try {
+      await done
+    } finally {
+      await this.reading?.catch(() => {})
+      await this.refresh().catch(() => {})
+    }
+  }
+
+  private async agent(bot: Bot, running: boolean, requests?: OpenBotRequest[]): Promise<OpenBotAgent> {
     const { turn } = bot
     const state = stateOf(turn, running)
     const read = this.watching ? await this.steps(bot, state) : { steps: [], next: [] }
     return {
       id: bot.id, name: bot.name, role: bot.role, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
+      reachable: !!requests, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null
     }
   }
@@ -258,6 +298,26 @@ export class OpenBot {
       if (!note) throw new HiveError('not-found', 'That step is gone.')
       return textLines(note.text)
     },
-    open: () => this.deps.launch()
+    open: () => this.deps.launch(),
+    answer: async (agentId, requestId, answers) => {
+      const request = this.pending(agentId, requestId)
+      if (request.kind !== 'question') throw new HiveError('invalid', 'That has to be answered in OpenBot.')
+      const given = Object.fromEntries(request.questions.map(({ id, multiple, options }) => {
+        const values = (Array.isArray(answers?.[id]) ? answers[id] : []).filter((value) => typeof value === 'string' && value.trim())
+        if (!values.length || (options && !multiple && values.length > 1)) throw new HiveError('invalid', 'Every question needs an answer.')
+        return [id, values]
+      }))
+      await this.then(this.scripts.answer(agentId, requestId, given))
+    },
+    decide: async (agentId, requestId, decision) => {
+      if (decision !== 'accept' && decision !== 'decline') throw new HiveError('invalid', 'Accept or decline.')
+      if (this.pending(agentId, requestId).kind !== 'approval') throw new HiveError('invalid', 'That has to be answered in OpenBot.')
+      await this.then(this.scripts.decide(agentId, requestId, decision))
+    },
+    send: async (agentId, text) => {
+      if (typeof text !== 'string' || !text.trim()) throw new HiveError('invalid', 'Write a message first.')
+      if (!this.state.agents.some((agent) => agent.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
+      await this.then(this.scripts.send(agentId, text.trim(), randomUUID()))
+    }
   }
 }

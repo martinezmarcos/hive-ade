@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -160,6 +162,96 @@ describe('OpenBot', () => {
       db.close()
     }
     expect(notices).toEqual([])
+  })
+
+  describe('through Local scripts', () => {
+    let server: Server
+    let calls: { method: string; url: string; body: unknown }[]
+    let pending: object
+    let status: number
+    const script = (name: string, text: string) => writeFileSync(join(root, 'automation', name), text)
+
+    beforeEach(async () => {
+      calls = []
+      status = 200
+      pending = { prompts: [], approvals: [], browserTakeovers: [] }
+      server = createServer((request, response) => {
+        let text = ''
+        request.on('data', (part) => (text += part)).on('end', () => {
+          if (request.headers.authorization !== 'Bearer secret' || request.headers.origin) return response.writeHead(401).end()
+          if (request.method === 'POST') calls.push({ method: 'POST', url: request.url!, body: JSON.parse(text) })
+          response.writeHead(request.method === 'POST' ? status : 200, { 'Content-Type': 'application/json' })
+          response.end(JSON.stringify(request.url === '/v1/agents' ? [{ id: 'ada' }] : request.url!.endsWith('/pending') ? pending : { ok: true }))
+        })
+      })
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      mkdirSync(join(root, 'automation'))
+      script('url', `http://127.0.0.1:${(server.address() as AddressInfo).port}\n`)
+      script('token', 'secret\n')
+      create()
+      agent('ada')
+      agent('leo')
+      turn('t1', 'ada')
+    })
+    afterEach(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve) }))
+
+    const approval = { requestId: 'a/1', kind: 'command', command: 'rm -r build', cwd: '/work', reason: null, grantRoot: null, permissions: null }
+
+    it('reaches only the agents that allow it, and answers a question whole', async () => {
+      const ask = (id: string, more = {}) => ({ id, header: '', question: `${id}?`, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], ...more })
+      pending = { prompts: [{ requestId: 'p1', requiresOpenBot: false, questions: [ask('one'), ask('many', { multiSelect: true }), ask('typed', { options: null })] }], approvals: [], browserTakeovers: [] }
+      const bot = start()
+      const [ada, leo] = (await bot.api.watch()).agents
+      expect(ada).toMatchObject({ reachable: true, state: 'needs-input', question: 'one?', requests: [{ kind: 'question', questions: [{ multiple: false }, { multiple: true }, { options: null }] }] })
+      expect(leo).toMatchObject({ reachable: false, requests: [] })
+      await expect(bot.api.answer('ada', 'p1', { one: ['A'], many: ['A', 'B'] })).rejects.toMatchObject({ code: 'invalid' })
+      await expect(bot.api.answer('ada', 'p1', { one: ['A', 'B'], many: ['A'], typed: ['x'] })).rejects.toMatchObject({ code: 'invalid' })
+      expect(calls).toEqual([])
+      await bot.api.answer('ada', 'p1', { one: ['A'], many: ['A', 'B'], typed: ['fine'] })
+      expect(calls).toEqual([{ method: 'POST', url: '/v1/agents/ada/prompts/p1/answer', body: { answers: { one: ['A'], many: ['A', 'B'], typed: ['fine'] } } }])
+    })
+
+    it('accepts only an approval that was shown', async () => {
+      const bot = start()
+      expect((await bot.api.watch()).agents[0]!.state).toBe('working')
+      pending = { prompts: [], approvals: [approval], browserTakeovers: [] }
+      await expect(bot.api.decide('ada', 'a/1', 'accept')).rejects.toMatchObject({ code: 'conflict' })
+      expect(calls).toEqual([])
+      expect((await bot.api.watch()).agents[0]).toMatchObject({ state: 'needs-input', requests: [{ kind: 'approval', command: 'rm -r build', cwd: '/work' }] })
+      expect(notices).toMatchObject([{ title: 'ADA needs you', body: 'OpenBot · rm -r build' }])
+      pending = { prompts: [], approvals: [], browserTakeovers: [] }
+      await bot.api.decide('ada', 'a/1', 'decline')
+      expect(calls).toEqual([{ method: 'POST', url: '/v1/agents/ada/approvals/a%2F1/respond', body: { decision: 'decline' } }])
+      expect((await bot.api.watch()).agents[0]!.state).toBe('working')
+    })
+
+    it('leaves to OpenBot what cannot be shown whole', async () => {
+      pending = {
+        prompts: [{ requestId: 'p', requiresOpenBot: true, questions: [] }], browserTakeovers: [{ requestId: 'b', requiresOpenBot: true }],
+        approvals: [{ ...approval, requestId: 'new', kind: 'something-new' }, { ...approval, requestId: 'empty', command: null }]
+      }
+      const bot = start()
+      expect((await bot.api.watch()).agents[0]!.requests.map((r) => r.kind)).toEqual(['elsewhere', 'elsewhere', 'elsewhere', 'elsewhere'])
+      await expect(bot.api.decide('ada', 'new', 'accept')).rejects.toMatchObject({ code: 'invalid' })
+    })
+
+    it('sends work with a key, and says why it was refused', async () => {
+      const bot = start()
+      await bot.api.watch()
+      await bot.api.send('ada', ' Look at this ')
+      expect(calls).toMatchObject([{ url: '/v1/agents/ada/messages', body: { text: 'Look at this', clientMessageId: expect.stringMatching(/.{8}/) } }])
+      status = 429
+      await expect(bot.api.send('ada', 'More')).rejects.toMatchObject({ code: 'conflict' })
+      await expect(bot.api.send('ada', ' ')).rejects.toMatchObject({ code: 'invalid' })
+    })
+
+    it('never takes the token anywhere but this computer', async () => {
+      const port = (server.address() as AddressInfo).port
+      for (const url of [`http://127.0.0.1.example.com:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${port}@example.com`]) {
+        script('url', url)
+        expect((await start().api.watch()).agents[0]!.reachable).toBe(false)
+      }
+    })
   })
 
   it('names every kind of schedule', () => {

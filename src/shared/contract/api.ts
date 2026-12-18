@@ -93,6 +93,12 @@ export interface HiveApi {
     log(agentId: string, stepId: string): Promise<StepLine[]>
     /** Brings the app to the front, or starts it. It cannot be sent to one agent. */
     open(): Promise<void>
+    /** Every question of the request by its id, with one or more labels, or what was typed. `conflict`: it is no longer pending. */
+    answer(agentId: string, requestId: string, answers: Record<string, string[]>): Promise<void>
+    /** Only for an approval that is in the current state, so nobody accepts what was not shown. */
+    decide(agentId: string, requestId: string, decision: 'accept' | 'decline'): Promise<void>
+    /** Queues a message. It starts once the agent ends what it is doing. */
+    send(agentId: string, text: string): Promise<void>
   }
   agents: {
     list(): Promise<AgentInfo[]>
