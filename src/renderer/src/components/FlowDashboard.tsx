@@ -11,7 +11,7 @@ import { OpenBotFace } from './OpenBotFace'
 import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
 import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
 import { OpenBotMessage, OpenBotRequests, SendToOpenBot } from './OpenBotActions'
-import { worktreeDraft } from '../state/openbotActions'
+import { openBotMainAction, openBotMessageSetup, worktreeDraft } from '../state/openbotActions'
 
 function rowDetail(row: FlowRow) {
   const a = importantAgent(row.agents)
@@ -149,6 +149,8 @@ function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity;
   </section>
 }
 function BotMain({ bot, now, status }: { bot: OpenBotAgent; now: number; status: OpenBotState['status'] | undefined }) {
+  const action = openBotMainAction(bot, status)
+  const setup = openBotMessageSetup(bot, status)
   return <section className="flow-tile flow-main" key={openBotRowId(bot.id)}>
     <header className="flow-tile-head"><span className="flow-breadcrumb" title={['OpenBot', bot.role].filter(Boolean).join(' / ')}>
       <span>{['OpenBot', bot.role].filter(Boolean).join(' / ')}</span>
@@ -159,10 +161,10 @@ function BotMain({ bot, now, status }: { bot: OpenBotAgent; now: number; status:
       {bot.task && <p className="flow-bot-task" title={bot.task}>{bot.task}</p>}
       {bot.failure && <p className="flow-tone failed">{bot.failure}</p>}
     </div>
-    {bot.state === 'needs-input' && <OpenBotRequests agent={bot} status={status}/>}
+    {bot.state === 'needs-input' && (setup ? <p>{bot.question || 'It needs you in OpenBot'}</p> : <OpenBotRequests agent={bot} status={status}/>)}
     {!!bot.steps.length && <ol className="flow-steps">{bot.steps.map(step => <FlowStep key={step.id} activity={bot} step={step} now={now} openbot/>)}</ol>}
     <OpenBotMessage key={bot.id} agent={bot} status={status}/>
-    {bot.state !== 'needs-input' && <div className={'flow-main-actions' + (!bot.reachable ? ' openbot-unreachable-actions' : '')}><button className="flow-button flow-primary" onClick={() => run(hive.openbot.open())}>Open OpenBot</button></div>}
+    {action && <div className={'flow-main-actions' + (!bot.reachable ? ' openbot-unreachable-actions' : '')}><button className={'flow-button' + (action.primary ? ' flow-primary' : '')} onClick={() => run(hive.openbot.open())}>{action.label}</button></div>}
   </section>
 }
 function Needs({ rows, selected, choose, bots, selectedBot, chooseBot, status }: { rows: FlowRow[]; selected?: FlowRow; choose: (row: FlowRow, agent?: AgentActivity) => void; bots: OpenBotAgent[]; selectedBot?: OpenBotAgent; chooseBot: (a: OpenBotAgent) => void; status: OpenBotState['status'] | undefined }) {
