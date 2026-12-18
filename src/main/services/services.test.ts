@@ -46,7 +46,7 @@ function repo(name = 'shop'): string {
 }
 
 /** A whole backend on temporary files. Calling it twice on the same folder is an app restart. */
-async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
+async function start({ keepMs, typedMs, commands = {} }: { keepMs?: number; typedMs?: number; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
   const dataDir = join(dir, 'data')
   const store = new JsonFile(join(dataDir, 'state.json'), parseState)
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
@@ -64,7 +64,7 @@ async function start({ keepMs, commands = {} }: { keepMs?: number; commands?: Pa
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
     store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
-    ...(keepMs === undefined ? {} : { keepMs })
+    ...(keepMs === undefined ? {} : { keepMs }), ...(typedMs === undefined ? {} : { typedMs })
   })
   await terminals.restore()
   await projects.refresh()
@@ -388,6 +388,43 @@ describe.skipIf(windows)('agents that report their state', () => {
     await app.terminals.api.attach(id)
     await vi.waitFor(() => expect(startedWith(opencode)).toEqual(['']), 4000)
     await app.terminals.api.close(id)
+  })
+  it.runIf(process.platform === 'linux')('goes on with the Claude typed into a shell after the computer restarts', async () => {
+    const id = '0a1b2c3d-0000-4000-8000-000000000001'
+    const folder = join(dir, 'claude home')
+    const bin = join(dir, 'bin')
+    const path = repo()
+    mkdirSync(bin)
+    mkdirSync(join(folder, 'sessions'), { recursive: true })
+    mkdirSync(join(folder, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-')), { recursive: true })
+    writeFileSync(join(folder, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), '{}\n')
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho "$@" >> '${dir}/typed'\necho '{"sessionId":"${id}","cwd":"${path}"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"\nread end\n`)
+    chmodSync(join(bin, 'claude'), 0o755)
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`)
+    const typed = () => (existsSync(join(dir, 'typed')) ? readFileSync(join(dir, 'typed'), 'utf8').trim().split('\n') : [])
+
+    await startHost()
+    const app = await start({ typedMs: 50 })
+    const project = await app.projects.projectsApi.add(path)
+    const shell = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: null })
+    await app.terminals.api.attach(shell.id)
+    await app.terminals.api.write(shell.id, `CLAUDE_CONFIG_DIR='${folder}' claude -c --dangerously-skip-permissions 'a private message'\r`)
+    const kept = () => app.store.value.terminals[0]?.typed
+    await vi.waitFor(() => expect(kept()).toBe(`CLAUDE_CONFIG_DIR='${folder}' claude --resume ${id} --dangerously-skip-permissions`), 4000)
+    app.stop()
+
+    // Another runtime folder has no host, as after a restart.
+    vi.stubEnv('XDG_RUNTIME_DIR', join(dir, 'restarted'))
+    await startHost()
+    const second = await start({ typedMs: 50 })
+    await second.terminals.api.attach(shell.id)
+    await vi.waitFor(() => expect(typed()).toHaveLength(2), 4000)
+    expect(typed()[1]).toBe(`--resume ${id} --dangerously-skip-permissions`)
+    // Once the user leaves it, the next start is a plain shell again.
+    await vi.waitFor(() => expect(second.store.value.terminals[0]?.typed).toContain(id), 4000)
+    await second.terminals.api.write(shell.id, '\r')
+    await vi.waitFor(() => expect(second.store.value.terminals[0]?.typed).toBeNull(), 4000)
+    await second.terminals.api.close(shell.id)
   })
   it.runIf(process.platform === 'linux')('continues the conversation of Codex, not the one of its subagent', async () => {
     await startHost()

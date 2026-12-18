@@ -1,0 +1,65 @@
+import { readFile, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { agentUnder } from './activity/processes'
+import { codexConversation } from './conversations'
+import type { Env } from './shell-env'
+
+/** An agent typed into a shell is the shell's child, or a wrapper's. Deeper ones belong to a program. */
+const DEPTH = 3
+const ID = /^[\w-]{8,100}$/
+
+/** What decides how it runs. Anything else may be a message or a secret, and is neither kept nor repeated. */
+const FLAGS = {
+  claude: { alone: ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions'], value: ['--model', '--permission-mode', '--effort'] },
+  codex: {
+    alone: ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '--full-auto', '--search'],
+    value: ['--model', '-m', '--sandbox', '-s', '--ask-for-approval', '-a', '--profile', '-p']
+  }
+}
+/** These answer once and leave, or serve another program. */
+const ONCE = { claude: ['-p', '--print'], codex: ['exec', 'e', 'review', 'mcp-server', 'app-server'] }
+
+const quote = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`)
+
+export function keptFlags(agent: 'claude' | 'codex', args: string[]): string[] {
+  const { alone, value } = FLAGS[agent]
+  const kept: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--') break
+    if (alone.includes(arg) || value.some((flag) => flag.startsWith('--') && arg.startsWith(`${flag}=`))) kept.push(arg)
+    else if (value.includes(arg) && args[i + 1] !== undefined) kept.push(arg, args[++i]!)
+  }
+  return kept
+}
+
+async function claudeConversation(pid: number, root: string): Promise<string | null> {
+  try {
+    const { sessionId, cwd } = JSON.parse(await readFile(join(root, 'sessions', `${pid}.json`), 'utf8')) as { sessionId?: unknown; cwd?: unknown }
+    if (typeof sessionId !== 'string' || typeof cwd !== 'string' || !ID.test(sessionId)) return null
+    // Before the first message there is nothing to go on with, and Claude Code would refuse.
+    await stat(join(root, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`))
+    return sessionId
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The command that goes on with the conversation of an agent the user typed into a shell. Null when
+ * there is none, or it cannot be told: only Claude Code and Codex, and only where there is a /proc.
+ */
+export async function typedAgent(shell: number, base: Env): Promise<string | null> {
+  const found = await agentUnder(shell, DEPTH)
+  if (found?.agent !== 'claude' && found?.agent !== 'codex') return null
+  const { agent, pid, env } = found
+  const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0').slice(1, -1)
+  if (agent === 'claude' ? args.some((arg) => ONCE.claude.includes(arg)) : ONCE.codex.includes(args[0] ?? '')) return null
+  const variable = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
+  const folder = env[variable]
+  const id = agent === 'claude' ? await claudeConversation(pid, folder || join(homedir(), '.claude')) : await codexConversation(pid)
+  if (!id) return null
+  const elsewhere = folder && folder !== base[variable] ? [`${variable}=${quote(folder)}`] : []
+  return [...elsewhere, agent, ...(agent === 'claude' ? ['--resume', id] : ['resume', id]), ...keptFlags(agent, args).map(quote)].join(' ')
+}
