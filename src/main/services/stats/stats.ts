@@ -7,20 +7,22 @@ import type { ActivityRow, AgentId, AgentState, HiveApi, Project, SpendRow, Spen
 import type { Emit } from '../events'
 import type { JsonFile } from '../json-file'
 import { readOpenCode, openCodeDatabase } from './opencode'
-import { newReaderState, readClaudeLine, readCodexLine, type Found, type Provider, type ReaderState } from './logs'
+import { newReaderState, readClaudeLine, readCodexLine, type Found, type Provider, type ReaderState, type Worked } from './logs'
 import { costOf, findPrice, type Prices } from './prices'
 
 const EMIT_EVERY_MS = 2_000
 /** Claude Code deletes logs after 30 days by default, so a reply cannot come back after this. */
 const KEEP_KEYS_DAYS = 45
 const CHUNK = 1 << 20
+/** Their logs tell what they did wherever they ran. Hive watches the others in its own terminals. */
+const MEASURED: AgentId[] = ['claude', 'codex', 'opencode']
 
 const counts = {
   input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number(), messages: z.number(),
   reportedCost: z.number().catch(0)
 }
 const rowSchema = z.object(counts)
-const sessionSchema = z.object({ folder: z.string(), branch: z.string().nullable(), start: z.number(), end: z.number() })
+const sessionSchema = z.object({ folder: z.string(), branch: z.string().nullable(), start: z.number(), end: z.number(), helper: z.boolean().catch(false) })
 const activitySchema = z.object({ agentsStarted: z.number(), workMs: z.number() })
 const prSchema = z.object({ at: z.number(), folder: z.string(), provider: z.enum(['claude', 'codex', 'opencode']), session: z.string().catch('') })
 const loose = <T extends z.ZodType>(item: T) =>
@@ -38,7 +40,11 @@ const statsSchema = z.object({
   rows: loose(rowSchema),
   /** `provider:session`. */
   sessions: loose(sessionSchema),
-  /** `day|projectId|agentId|accountId`. */
+  /** `day|provider:session` to the time worked. */
+  work: loose(z.number()),
+  /** False until `work` covers the logs that were read before Hive timed them. */
+  timed: z.boolean().catch(false),
+  /** `day|projectId|agentId|accountId`, for agents without logs. */
   activity: loose(activitySchema),
   /** By URL. */
   pullRequests: loose(prSchema),
@@ -51,7 +57,10 @@ export const parseStats = (raw: unknown): StoredStats => statsSchema.parse(raw &
 const readerSchema = z.object({
   session: z.string(), model: z.string(), folder: z.string(), branch: z.string().nullable(),
   total: z.object({ input: z.number(), cached: z.number(), write: z.number(), output: z.number() }).nullable(),
-  pending: z.array(z.string())
+  pending: z.array(z.string()),
+  // Missing from files read by 0.1.7. Failing here would count those files again.
+  lastAt: z.number().catch(0), workMs: z.number().catch(0), lastKey: z.string().catch(''),
+  helperFile: z.boolean().catch(false), helperSession: z.boolean().catch(false)
 })
 const scanSchema = z.object({
   files: loose(z.object({ size: z.number(), offset: z.number(), reader: readerSchema })),
@@ -62,6 +71,11 @@ const scanSchema = z.object({
 })
 export type ScanState = z.infer<typeof scanSchema>
 export const parseScan = (raw: unknown): ScanState => scanSchema.parse(raw && typeof raw === 'object' ? raw : {})
+
+const addWork = (work: Record<string, number>, { provider, session, at, ms }: Worked): void => {
+  const key = `${dayOf(at)}|${provider}:${session}`
+  work[key] = (work[key] ?? 0) + ms
+}
 
 type Log = { path: string; provider: Provider }
 
@@ -156,10 +170,10 @@ export class Stats {
     this.deps.scan.flush()
   }
 
-  /** Counts started agents and the time they work. */
+  /** Counts started agents and the time they work, for those whose logs do not tell. */
   terminalChanged(info: TerminalInfo): void {
     const agent = info.agent
-    if (!agent) return
+    if (!agent || MEASURED.includes(agent.id)) return
     const now = this.now()
     const before = this.agents.get(info.id)
     const projectId = this.deps.projectOf(info.worktreeId)
@@ -231,6 +245,7 @@ export class Stats {
     if (this.disposed) return
     this.learnOwners()
     const logs = await this.logs()
+    if (!this.deps.store.value.timed) await this.timeOldLogs(logs)
     const files = this.deps.scan.value.files
     const todo = logs.filter((log) => files[log.path]?.size !== log.size)
     const total = todo.reduce((sum, log) => sum + Math.max(0, log.size - (files[log.path]?.offset ?? 0)), 0)
@@ -272,14 +287,28 @@ export class Stats {
     let offset = fresh ? 0 : saved.offset
     const reader: ReaderState = fresh ? newReaderState() : structuredClone(saved.reader)
     const readLine = log.provider === 'claude' ? readClaudeLine : readCodexLine
-    const handle = await open(log.path, 'r').catch(() => null)
-    if (!handle) return 0
     const start = offset
     const found: Found[] = []
+    const end = await this.readLines(log.path, start, Infinity, (line) => found.push(...readLine(line, reader)), (at) => progress(at - start))
+    if (end === null) return 0
+    offset = end
+    this.add(found)
+    const scan = this.deps.scan.value
+    this.deps.scan.set({ ...scan, files: { ...scan.files, [log.path]: { size: log.size, offset, reader } } })
+    return offset - start
+  }
+
+  /** Gives each whole line between two offsets. Returns where the last one ended, or null when the file cannot be opened. */
+  private async readLines(path: string, from: number, to: number, onLine: (line: string) => void, progress?: (offset: number) => void): Promise<number | null> {
+    const handle = await open(path, 'r').catch(() => null)
+    if (!handle) return null
+    let offset = from
     try {
       let carry = Buffer.alloc(0)
       for (;;) {
-        const { buffer, bytesRead } = await handle.read(Buffer.alloc(CHUNK), 0, CHUNK, offset + carry.length)
+        const size = Math.min(CHUNK, to - offset - carry.length)
+        if (size <= 0) break
+        const { buffer, bytesRead } = await handle.read(Buffer.alloc(size), 0, size, offset + carry.length)
         if (!bytesRead) break
         const data = carry.length ? Buffer.concat([carry, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead)
         const end = data.lastIndexOf(10)
@@ -287,20 +316,56 @@ export class Stats {
           carry = data
           continue
         }
-        for (const line of data.toString('utf8', 0, end).split('\n')) if (line) found.push(...readLine(line, reader))
+        for (const line of data.toString('utf8', 0, end).split('\n')) if (line) onLine(line)
         offset += end + 1
         carry = data.subarray(end + 1)
-        progress(offset - start)
+        progress?.(offset)
         // Keeps the window responsive through a large first read.
         await yieldToLoop()
       }
     } finally {
       await handle.close()
     }
-    this.add(found)
+    return offset
+  }
+
+  /** Once, adds the work in what 0.1.7 and before already read. Tokens stay as they are: reading those again would count them twice. */
+  private async timeOldLogs(logs: (Log & { size: number })[]): Promise<void> {
+    const work: Record<string, number> = {}
+    const helpers = new Set<string>()
+    const counted = new Set<string>()
+    const readers = new Map<string, ReaderState>()
+    const take = (found: Found[]) => {
+      for (const { spent, worked, key } of found) {
+        if (key && counted.has(key)) continue
+        if (key) counted.add(key)
+        if (worked) addWork(work, worked)
+        if (spent?.helper) helpers.add(`${spent.provider}:${spent.session}`)
+      }
+    }
+    for (const log of logs) {
+      const saved = this.deps.scan.value.files[log.path]
+      if (!saved || saved.offset > log.size) continue
+      const reader = newReaderState()
+      const readLine = log.provider === 'claude' ? readClaudeLine : readCodexLine
+      await this.readLines(log.path, 0, saved.offset, (line) => take(readLine(line, reader)))
+      if (this.disposed) return
+      readers.set(log.path, reader)
+    }
+    const path = openCodeDatabase(this.deps.home ?? homedir(), this.deps.env ?? process.env)
+    const cursor = this.deps.scan.value.cursors[path]
+    if (cursor) take((await readOpenCode(path, 0, cursor).catch(() => null))?.found ?? [])
+    if (this.disposed) return
+
     const scan = this.deps.scan.value
-    this.deps.scan.set({ ...scan, files: { ...scan.files, [log.path]: { size: log.size, offset, reader } } })
-    return offset - start
+    const files = { ...scan.files }
+    for (const [file, { lastAt, workMs, lastKey, helperFile, helperSession }] of readers)
+      files[file] = { ...files[file]!, reader: { ...files[file]!.reader, lastAt, workMs, lastKey, helperFile, helperSession } }
+    this.deps.scan.set({ ...scan, files })
+    const value = this.deps.store.value
+    const sessions = { ...value.sessions }
+    for (const id of helpers) if (sessions[id]) sessions[id] = { ...sessions[id], helper: true }
+    this.deps.store.set({ ...value, sessions, work, timed: true })
   }
 
   private add(found: Found[]): void {
@@ -311,13 +376,15 @@ export class Stats {
     const sessions = { ...value.sessions }
     const pullRequests = { ...value.pullRequests }
     const seen = { ...scan.seen }
-    for (const { spent, opened, key } of found) {
+    const work = { ...value.work }
+    for (const { spent, opened, worked, key } of found) {
       if (opened && !pullRequests[opened.url]) pullRequests[opened.url] = { at: opened.at, folder: opened.folder, provider: opened.provider, session: opened.session }
-      if (!spent) continue
       if (key) {
         if (seen[key] !== undefined) continue
-        seen[key] = Math.floor(spent.at / 86_400_000)
+        seen[key] = Math.floor((spent ?? worked)!.at / 86_400_000)
       }
+      if (worked) addWork(work, worked)
+      if (!spent) continue
       const id = `${spent.provider}:${spent.session}`
       const rowKey = `${dayOf(spent.at)}|${spent.provider}|${spent.model}|${spent.session}`
       const row = rows[rowKey] ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 0, reportedCost: 0 }
@@ -331,10 +398,11 @@ export class Stats {
         folder: spent.folder || session?.folder || '',
         branch: spent.branch ?? session?.branch ?? null,
         start: Math.min(session?.start ?? spent.at, spent.at),
-        end: Math.max(session?.end ?? spent.at, spent.at)
+        end: Math.max(session?.end ?? spent.at, spent.at),
+        helper: (session?.helper ?? true) && !!spent.helper
       }
     }
-    this.deps.store.set({ ...value, rows, sessions, pullRequests })
+    this.deps.store.set({ ...value, rows, sessions, work, pullRequests })
     this.deps.scan.set({ ...scan, seen })
     this.changed()
   }
@@ -355,7 +423,7 @@ export class Stats {
   }
 
   state(): StatsState {
-    const { rows, sessions, activity, pullRequests, owners } = this.deps.store.value
+    const { rows, sessions, work, activity, pullRequests, owners } = this.deps.store.value
     const projects = this.deps.projects()
     const projectOfFolder = new Map<string, string | null>()
     const projectFor = (folder: string) => {
@@ -401,11 +469,25 @@ export class Stats {
     const shown = [...perSession.values()]
       .sort((a, b) => b.end - a.end)
       .map(({ byModel, ...s }) => ({ ...s, model: [...byModel].sort((a, b) => b[1] - a[1])[0]?.[0] ?? s.model }))
-    const activityRows: ActivityRow[] = Object.entries(activity).map(([key, a]) => {
-      const [day, projectId, agentId, accountId] = key.split('|') as [string, string, string | undefined, string | undefined]
-      // Kept before agents were told apart: those were all counted the same way.
-      return { day, projectId: projectId || null, agentId: (agentId || 'claude') as AgentId, accountId: accountId || null, ...a }
-    })
+    const active = new Map<string, ActivityRow>()
+    const act = (day: string, id: string, agentsStarted: number, workMs: number) => {
+      const session = sessions[id]
+      if (!session) return
+      const agentId = id.slice(0, id.indexOf(':')) as AgentId
+      const projectId = projectFor(session.folder)
+      const accountId = owners[id] ?? null
+      const key = `${day}|${projectId ?? ''}|${agentId}|${accountId ?? ''}`
+      const row = active.get(key) ?? { day, projectId, agentId, accountId, agentsStarted: 0, workMs: 0 }
+      active.set(key, { ...row, agentsStarted: row.agentsStarted + agentsStarted, workMs: row.workMs + workMs })
+    }
+    for (const [id, session] of Object.entries(sessions)) if (!session.helper) act(dayOf(session.start), id, 1, 0)
+    for (const [key, ms] of Object.entries(work)) act(key.slice(0, 10), key.slice(11), 0, ms)
+    const activityRows = [...active.values()]
+    for (const [key, a] of Object.entries(activity)) {
+      const [day, projectId, agentId, accountId] = key.split('|') as [string, string, AgentId, string]
+      // 0.1.6 and 0.1.7 also watched agents whose logs are now counted.
+      if (agentId && !MEASURED.includes(agentId)) activityRows.push({ day, projectId: projectId || null, agentId, accountId: accountId || null, ...a })
+    }
     const starts = [...Object.values(sessions).map((s) => s.start), ...Object.values(pullRequests).map((p) => p.at)].filter((at) => at > 0)
     const firstActive = activityRows.map((a) => a.day).sort()[0]
     if (firstActive) starts.push(new Date(firstActive + 'T00:00:00').getTime())
@@ -421,7 +503,7 @@ export class Stats {
         .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder), accountId: owners[`${p.provider}:${p.session}`] ?? null }))
         .sort((a, b) => b.at - a.at),
       unpriced: [...unpriced].sort(),
-      measured: ['claude', 'codex', 'opencode']
+      measured: MEASURED
     }
   }
 }

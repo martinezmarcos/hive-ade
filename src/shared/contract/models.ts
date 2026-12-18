@@ -109,14 +109,15 @@ export type SpendSession = TokenCounts & {
   cost: number
 }
 
-/** What Hive saw its agents do on one local day, in one project. */
+/** What agents did on one local day, in one project. From their logs for `measured` agents, wherever they ran; for others, what Hive saw in its terminals. */
 export type ActivityRow = {
   day: string
   projectId: string | null
   agentId: AgentId
   accountId: string | null
+  /** Conversations begun, without the helpers agents start themselves. */
   agentsStarted: number
-  /** Time agents spent in `working`. */
+  /** Time spent working. An estimate for agents read from logs. */
   workMs: number
 }
 

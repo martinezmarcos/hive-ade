@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -58,9 +58,9 @@ describe('OpenCode', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hive-opencode-'))
     const path = join(dir, 'opencode.db')
     const db = new DatabaseSync(path)
-    db.exec(`create table session_v2 (id text primary key, directory text not null);
+    db.exec(`create table session_v2 (id text primary key, directory text not null, parent_id text);
       create table session_message (id text primary key, session_id text not null, type text not null, time_updated integer not null, data text not null);
-      insert into session_v2 values ('s1', '/work/bot');`)
+      insert into session_v2 values ('s1', '/work/bot', null);`)
     const reply = (id: string, updated: number, completed: number | null) =>
       db.prepare('insert into session_message values (?, ?, ?, ?, ?)').run(id, 's1', 'assistant', updated, JSON.stringify({
         time: { created: updated - 5, completed }, model: { id: 'free-model' }, cost: 0.25,
@@ -71,7 +71,7 @@ describe('OpenCode', () => {
     db.close()
     const read = await readOpenCode(path, 0)
     expect(read?.cursor).toBe(100)
-    expect(read?.found).toEqual([{ key: 'opencode:m1', spent: expect.objectContaining({ provider: 'opencode', session: 's1', folder: '/work/bot', model: 'free-model', input: 10, output: 7, cacheRead: 100, cacheWrite: 1, reportedCost: 0.25 }) }])
+    expect(read?.found).toEqual([{ key: 'opencode:m1', worked: { provider: 'opencode', session: 's1', at: 100, ms: 5 }, spent: expect.objectContaining({ provider: 'opencode', session: 's1', folder: '/work/bot', model: 'free-model', input: 10, output: 7, cacheRead: 100, cacheWrite: 1, reportedCost: 0.25 }) }])
     expect(await readOpenCode(join(dir, 'none.db'), 0)).toBeNull()
     rmSync(dir, { recursive: true, force: true })
   })
@@ -119,7 +119,7 @@ describe('the stats service', () => {
       prices, emit: (event, payload) => event === 'stats.changed' && events.push(payload as StatsState),
       projects: () => projects, projectOf: () => 'p1', conversations: () => conversations, accountsDir: join(data, 'accounts'), home, env: {}, now: () => now()
     })
-    return { stats, log: join(claudeDir, 'c1.jsonl') }
+    return { stats, data, home, log: join(claudeDir, 'c1.jsonl') }
   }
 
   it('counts each reply once across reads, links and repeated lines, and only whole lines', async () => {
@@ -138,17 +138,83 @@ describe('the stats service', () => {
     stats.dispose()
   })
 
-  it('times how long agents work and counts the ones started', () => {
+  const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const at = (minutes: number) => ({ timestamp: new Date(Date.parse('2026-12-10T15:00:00.000Z') + minutes * 60_000).toISOString() })
+  const user = (minutes: number, content: unknown) => JSON.stringify({ type: 'user', ...at(minutes), sessionId: 'c1', cwd: '/work/shop', message: { role: 'user', content } })
+  const tool = [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }]
+  // 1 + 2 + 3 minutes of work; an hour waiting for the user and 30 minutes of silence are not.
+  const conversation = [
+    user(0, 'go'), claudeReply('m1', 'r1', usage, at(1)), user(3, tool), claudeReply('m2', 'r2', usage, at(6)),
+    user(66, 'more'), claudeReply('m3', 'r3', usage, at(96)), claudeReply('h1', 'r4', usage, { ...at(99), isSidechain: true })
+  ].join('\n') + '\n'
+
+  it('counts agents run anywhere from their logs, without waits, forks or helpers', async () => {
+    const { stats, log, home } = setup()
+    writeFileSync(log, conversation)
+    writeFileSync(log.replace('c1', 'fork'), conversation.replaceAll('"c1"', '"fork"'))
+    const codex = join(home, '.codex', 'sessions')
+    mkdirSync(codex, { recursive: true })
+    const session = (id: string, source: unknown) =>
+      [codexLine('session_meta', { id, cwd: '/work/shop', source }), codexLine('turn_context', { model: 'gpt-6-sol' }), codexLine('event_msg', { type: 'task_started' }),
+        total(10, 0, 5), codexLine('event_msg', { type: 'task_complete' }, at(4).timestamp)].join('\n') + '\n'
+    writeFileSync(join(codex, 'a.jsonl'), session('x1', 'cli'))
+    writeFileSync(join(codex, 'b.jsonl'), session('x2', { subagent: { other: 'guardian' } }))
+    await stats.scan()
+    const { activity } = stats.state()
+    expect(activity).toHaveLength(2)
+    expect(activity).toContainEqual(expect.objectContaining({ agentId: 'claude', projectId: 'p1', agentsStarted: 1, workMs: 6 * 60_000 }))
+    expect(activity).toContainEqual(expect.objectContaining({ agentId: 'codex', agentsStarted: 1, workMs: 4 * 60_000 }))
+    stats.dispose()
+  })
+
+  it('times logs an older version already read, once, without counting their tokens again', async () => {
+    const { stats, log, data, home } = setup()
+    writeFileSync(log, conversation)
+    const codex = join(home, '.codex', 'sessions')
+    mkdirSync(codex, { recursive: true })
+    const codexLog = join(codex, 'a.jsonl')
+    writeFileSync(codexLog, [codexLine('session_meta', { id: 'x1', cwd: '/work/shop' }), codexLine('turn_context', { model: 'gpt-6-sol' }),
+      codexLine('event_msg', { type: 'task_started' }), total(10, 0, 5), ''].join('\n'))
+    await stats.scan()
+    stats.dispose()
+    const before = stats.state()
+
+    // As 0.1.7 left them.
+    const [storePath, scanPath] = [join(data, 'stats.json'), join(data, 'stats-scan.json')]
+    const { work: _work, timed: _timed, ...store } = JSON.parse(readFileSync(storePath, 'utf8'))
+    for (const s of Object.values<Record<string, unknown>>(store.sessions)) delete s.helper
+    writeFileSync(storePath, JSON.stringify(store))
+    const scan = JSON.parse(readFileSync(scanPath, 'utf8'))
+    for (const { reader } of Object.values<{ reader: Record<string, unknown> }>(scan.files))
+      for (const key of ['lastAt', 'workMs', 'lastKey', 'helperFile', 'helperSession']) delete reader[key]
+    writeFileSync(scanPath, JSON.stringify(scan))
+
+    const next = new Stats({
+      store: new JsonFile(storePath, parseStats), scan: new JsonFile(scanPath, parseScan), prices: new Prices(join(data, 'prices.json'), async () => ({})),
+      emit: () => {}, projects: () => [], projectOf: () => null, conversations: () => [], accountsDir: join(data, 'accounts'), home, env: {}
+    })
+    // The turn that was open when the old version stopped reading ends now.
+    appendFileSync(codexLog, codexLine('event_msg', { type: 'task_complete' }, at(4).timestamp) + '\n')
+    await next.scan()
+    await next.scan()
+    const after = next.state()
+    expect(after.spend.map((r) => [r.provider, r.output, r.messages])).toEqual(before.spend.map((r) => [r.provider, r.output, r.messages]))
+    expect(Object.fromEntries(after.activity.map((a) => [a.agentId, [a.agentsStarted, a.workMs / 60_000]]))).toEqual({ claude: [1, 6], codex: [1, 4] })
+    next.dispose()
+  })
+
+  it('watches agents without logs, and leaves the others to theirs', () => {
     let now = Date.now()
     const { stats } = setup([], () => now)
-    const info = (state: 'starting' | 'working' | 'done') =>
-      ({ id: 't1', worktreeId: 'w1', title: '', cwd: '', cols: 80, rows: 24, exitCode: null, agent: { id: 'claude', state, accountId: null, since: now } }) as const
+    const info = (state: 'starting' | 'working' | 'done', agentId: 'antigravity' | 'claude' = 'antigravity') =>
+      ({ id: agentId, worktreeId: 'w1', title: '', cwd: '', cols: 80, rows: 24, exitCode: null, agent: { id: agentId, state, accountId: null, since: now } }) as const
+    stats.terminalChanged(info('starting', 'claude'))
     stats.terminalChanged(info('starting'))
     now += 1000
     stats.terminalChanged(info('working'))
     now += 60_000
     stats.terminalChanged(info('done'))
-    expect(stats.state().activity).toEqual([expect.objectContaining({ projectId: 'p1', agentId: 'claude', accountId: null, agentsStarted: 1 })])
+    expect(stats.state().activity).toEqual([expect.objectContaining({ projectId: 'p1', agentId: 'antigravity', accountId: null, agentsStarted: 1 })])
     expect(stats.state().activity[0]!.workMs).toBe(60_000)
     stats.dispose()
   })
