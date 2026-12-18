@@ -6,7 +6,7 @@ import { useOpenBot, revealOpenBot } from '../state/openbot'
 import { openBotAgents } from '../state/openbotRules'
 import { Choice } from './Choice'
 import { OpenBotFace } from './OpenBotFace'
-import { answersComplete, approvalDetails, canAllow, openBotMessageNote, openBotQuestionNote, openBotSendNote, type Answers } from '../state/openbotActions'
+import { answersComplete, approvalDetails, canAllow, openBotButtonLabel, openBotMessageNote, openBotMessageSetup, openBotQuestionNote, openBotSendNote, type Answers } from '../state/openbotActions'
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 const openBot = () => run(hive.openbot.open())
@@ -120,6 +120,13 @@ export function OpenBotMessage({ agent, status }: { agent: OpenBotAgent; status:
     finally { sending.current = false; setBusy(false) }
   }
   if (!agent.reachable) {
+    const setup = openBotMessageSetup(agent, status)
+    if (setup) return <section className="openbot-message">
+      <strong>{setup.title}</strong>
+      <p>{setup.instructions}</p>
+      <small className="flow-muted">{setup.warning}</small>
+      <small className="flow-muted">{setup.followup}</small>
+    </section>
     const note = openBotMessageNote(agent, status)
     return note && <p className="flow-muted">{note}</p>
   }
@@ -129,7 +136,7 @@ export function OpenBotMessage({ agent, status }: { agent: OpenBotAgent; status:
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
       }}/>
     {agent.state === 'working' && <small className="flow-muted">Your message waits for it to finish.</small>}
-    <button className="flow-button" disabled={busy || !agent.reachable || !text.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+    <button className="flow-button flow-primary" disabled={busy || !agent.reachable || !text.trim()}>{busy ? 'Sending…' : 'Send'}</button>
     {sent && <p role="status">Message sent to {agent.name}.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </form>
@@ -189,7 +196,7 @@ function SendDialog({ agents, status, draft, close }: { agents: OpenBotAgent[]; 
       </>}
       <footer><button type="button" disabled={busy} onClick={close}>{sent ? 'Close' : 'Cancel'}</button>
         {sent ? <button type="button" className="primary" onClick={() => { close(); revealOpenBot({ agentId: sent.id, routineId: null }) }}>View in Flow</button>
-          : note ? <button type="button" className="primary" disabled={busy} onClick={openBot}>Open OpenBot</button>
+          : note ? <button type="button" className="primary" disabled={busy} onClick={openBot}>{openBotButtonLabel(status)}</button>
           : <button className="primary" disabled={busy || !agent || !text.trim()}>{busy ? 'Sending…' : 'Send'}</button>}
       </footer>
     </form>
