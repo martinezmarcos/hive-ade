@@ -13,6 +13,7 @@ import { ask } from './Dialogs'
 import { Icon } from './Icons'
 import { ago } from '../state/time'
 import { clearOpenBotReveal, useOpenBot, useOpenBotReveal } from '../state/openbot'
+import { OpenBotFace } from './OpenBotFace'
 import { nextRoutineRun, routineTimezone } from '../state/openbotRules'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
@@ -138,6 +139,7 @@ function OpenBotRoutines({ state, loaded }: { state: OpenBotState | null; loaded
     {state?.status === 'closed' && <p className="view-note">OpenBot is closed. Its routines run only while it is open.</p>}
     <ul className="connections">
       {routines.map(routine => {
+        const agent = state?.agents.find(a => a.id === routine.agentId)
         const next = nextRoutineRun(routine, now)
         const last = routine.lastRun
         const status = last && ({ queued: 'Queued', running: 'Running', 'needs-attention': 'Needs attention', succeeded: 'Succeeded', failed: 'Failed', interrupted: 'Interrupted', cancelled: 'Cancelled' })[last.status]
@@ -145,8 +147,8 @@ function OpenBotRoutines({ state, loaded }: { state: OpenBotState | null; loaded
         const elapsed = at === null ? null : Math.max(0, Math.floor((now - at) / 60_000))
         const time = elapsed === null ? '' : elapsed < 1 ? 'just now' : elapsed < 60 ? elapsed + ' min ago' : elapsed < 1440 ? Math.floor(elapsed / 60) + ' h ago' : Math.floor(elapsed / 1440) + ' d ago'
         return <li key={routine.id} id={'openbot-routine-' + routine.id} tabIndex={-1} className="openbot-routine">
-          <strong>{routine.name}</strong>
-          <small>{routine.agentName} · {routine.schedule}{routineTimezone(routine.timezone, localZone) ? ' · ' + routine.timezone : ''}</small>
+          <strong className="openbot-name"><OpenBotFace avatar={agent?.avatar}/><span>{routine.name}</span></strong>
+          <small>{agent?.name ?? routine.agentName} · {routine.schedule}{routineTimezone(routine.timezone, localZone) ? ' · ' + routine.timezone : ''}</small>
           <small>{next.label}{next.at !== null ? ' · ' + when(next.at) : ''}</small>
           {last && <small className={last.status === 'failed' ? 'openbot-run-error' : ''}>{status} · {time}</small>}
           {last?.error && <p className="openbot-run-error">{last.error}</p>}

@@ -226,6 +226,11 @@ describe('OpenBot', () => {
       expect((await bot.api.watch()).agents[0]!.state).toBe('working')
     })
 
+    it('believes the API over the database once something was answered', async () => {
+      activity('t1', 'ada', 'prompt.requested', 'q1')
+      expect((await start().api.watch()).agents[0]).toMatchObject({ reachable: true, state: 'working', question: null })
+    })
+
     it('leaves to OpenBot what cannot be shown whole', async () => {
       pending = {
         prompts: [{ requestId: 'p', requiresOpenBot: true, questions: [] }], browserTakeovers: [{ requestId: 'b', requiresOpenBot: true }],

@@ -4,6 +4,8 @@ import { hive } from '../api'
 import { run } from '../state/data'
 import { useOpenBot, revealOpenBot } from '../state/openbot'
 import { openBotAgents } from '../state/openbotRules'
+import { Choice } from './Choice'
+import { OpenBotFace } from './OpenBotFace'
 import { answersComplete, canAllow, type Answers } from '../state/openbotActions'
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -141,7 +143,7 @@ export function SendToOpenBot({ draft }: { draft: string }) {
   </>
 }
 function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: string; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
   const [text, setText] = useState(draft)
   const [busy, setBusy] = useState(false)
@@ -150,10 +152,10 @@ function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: s
   const sending = useRef(false)
   const agent = agents.find(a => a.id === agentId)
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
+    if (!dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [dialog])
   async function send() {
     if (sending.current || !agent || !text.trim()) return
     sending.current = true
@@ -162,14 +164,16 @@ function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: s
     catch (reason) { setError(messageOf(reason)) }
     finally { sending.current = false; setBusy(false) }
   }
-  return <dialog ref={dialog} className="openbot-send-dialog" aria-label="Send to OpenBot" onCancel={e => { e.preventDefault(); if (!busy) close() }}>
+  return <dialog ref={setDialog} className="openbot-send-dialog" aria-label="Send to OpenBot" onCancel={e => { e.preventDefault(); if (!busy) close() }}>
     <form onSubmit={e => { e.preventDefault(); void send() }}>
       <h2>Send to OpenBot</h2>
-      {sent ? <p role="status">Message sent to {sent.name}.</p> : <>
-        <label>Agent<select value={agentId} disabled={busy} onChange={e => setAgentId(e.target.value)}>
-          {!agent && <option value={agentId}>Agent unavailable</option>}
-          {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select></label>
+      {sent ? <p role="status" className="openbot-name"><OpenBotFace avatar={(agents.find(a => a.id === sent.id) ?? sent).avatar}/><span>Message sent to {(agents.find(a => a.id === sent.id) ?? sent).name}.</span></p> : <>
+        <div className="openbot-agent-picker"><span>Agent</span>
+          <Choice label="Agent" value={agentId} disabled={busy} container={dialog} onChange={setAgentId} options={[
+            ...(!agent ? [{ value: agentId, label: 'Agent unavailable' }] : []),
+            ...agents.map(a => ({ value: a.id, label: a.name, icon: <OpenBotFace avatar={a.avatar}/> }))
+          ]}/>
+        </div>
         <label>Message<textarea rows={6} value={text} disabled={busy} onChange={e => setText(e.target.value)}/></label>
         {agent?.state === 'working' && <p>Your message waits for it to finish.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}

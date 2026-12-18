@@ -5,7 +5,7 @@ import { buildFlow, chooseFlow, flowCounts, flowRows, flowTiles } from './flow'
 
 const now = 2 * 86_400_000
 const bot = (id: string, patch: Partial<OpenBotAgent> = {}): OpenBotAgent => ({
-  id, name: id, role: 'Reviewer', agent: null, provider: 'unknown', state: 'idle', since: now,
+  id, name: id, role: 'Reviewer', avatar: { shape: 'cercle', expression: 'neutre', color: '#804020' }, agent: null, provider: 'unknown', state: 'idle', since: now,
   task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, requests: [], ...patch
 })
 const project: Project = { id: 'p', name: 'Repo', path: '/repo', collapsed: false, color: null, isGitRepo: true,

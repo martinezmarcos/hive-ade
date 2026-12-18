@@ -127,8 +127,8 @@ export class OpenBot {
     if (this.broken) return this.set({ status: 'unreadable', agents: [], routines: [] })
     if (!this.data) return this.set(ABSENT)
     const { routines } = this.data
-    const asks = running ? await this.asks(this.data.bots) : new Map<string, OpenBotRequest[]>()
-    const bots = this.data.bots.map((bot) => this.withAsks(bot, asks.get(bot.id) ?? []))
+    const asks = running ? await this.asks(this.data.bots) : new Map<string, OpenBotRequest[] | null>()
+    const bots = this.data.bots.map((bot) => this.withAsks(bot, asks.get(bot.id) ?? null))
     this.tell(bots, running)
     const agents = await Promise.all(bots.map((bot) => this.agent(bot, running, asks.get(bot.id))))
     return this.set({ status: running ? 'running' : 'closed', agents, routines })
@@ -141,17 +141,19 @@ export class OpenBot {
     return next
   }
 
-  /** What each agent that can be reached waits for. */
-  private async asks(bots: Bot[]): Promise<Map<string, OpenBotRequest[]>> {
+  /** What each agent that can be reached waits for. Null when it did not say. */
+  private async asks(bots: Bot[]): Promise<Map<string, OpenBotRequest[] | null>> {
     const on = await this.scripts.agents()
     const known = bots.filter((bot) => on.has(bot.id))
-    return new Map(await Promise.all(known.map(async ({ id }) => [id, await this.scripts.pending(id).catch(() => [])] as const)))
+    return new Map(await Promise.all(known.map(async ({ id }) => [id, await this.scripts.pending(id).catch(() => null)] as const)))
   }
 
   /** The database does not tell about approvals, nor about a choice left open by a turn that ended. */
-  private withAsks(bot: Bot, requests: OpenBotRequest[]): Bot {
+  private withAsks(bot: Bot, requests: OpenBotRequest[] | null): Bot {
+    if (!requests || !bot.turn) return bot
     const [first] = requests
-    if (!first || !bot.turn) return bot
+    // It knows of an answer before the database does.
+    if (!first) return bot.turn.waiting ? { ...bot, turn: { ...bot.turn, waiting: false, question: null } } : bot
     const question = first.kind === 'question' ? first.questions[0]!.text : first.kind === 'approval' ? (first.reason ?? first.command ?? 'It wants your approval.') : bot.turn.question
     return { ...bot, turn: { ...bot.turn, status: 'running', waiting: true, question } }
   }
@@ -172,14 +174,14 @@ export class OpenBot {
     }
   }
 
-  private async agent(bot: Bot, running: boolean, requests?: OpenBotRequest[]): Promise<OpenBotAgent> {
+  private async agent(bot: Bot, running: boolean, requests?: OpenBotRequest[] | null): Promise<OpenBotAgent> {
     const { turn } = bot
     const state = stateOf(turn, running)
     const read = this.watching ? await this.steps(bot, state) : { steps: [], next: [] }
     return {
       id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
-      reachable: !!requests, requests: requests ?? [],
+      reachable: requests !== undefined, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null
     }
   }

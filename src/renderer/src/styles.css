@@ -3223,7 +3223,7 @@ button.link {
 .flow-openbot h3 small { font-size: .8em; font-weight: 400; margin-left: auto }
 .flow-openbot-note { margin-top: 12px !important }
 .flow-bot-task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; user-select: text; }
-.flow-openbot .flow-worktree-row > .agent-mark { margin-left: auto; flex: none }
+.flow-openbot .flow-worktree-row > .openbot-face { margin-left: auto }
 .flow-dashboard:not(:has(.flow-middle)):not(.has-side) { grid-template-columns: minmax(0, 1fr) }
 .openbot-routines > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 26px; margin-bottom: 10px }
 .openbot-routines > header h2 { margin: 0 }
@@ -3275,3 +3275,13 @@ button.link {
 .openbot-send-dialog { max-height: 90vh; overflow: auto }
 .openbot-send-dialog button { min-height: 44px }
 .openbot-send-dialog footer { flex-wrap: wrap }
+
+.openbot-face { display: inline-flex; flex: none; align-items: center; justify-content: center; vertical-align: middle }
+.openbot-face img { display: block; width: 100%; height: 100%; object-fit: contain }
+.openbot-name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere }
+.openbot-name > :not(.openbot-face) { min-width: 0 }
+.openbot-provider { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.app .openbot-provider .agent-mark { color: inherit }
+.openbot-agent-picker { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; min-width: 0 }
+.openbot-agent-picker .choice { width: 100%; max-width: 100%; min-height: 44px; justify-content: flex-start }
+.openbot-agent-picker .choice > svg:last-child { margin-left: auto }

@@ -7,6 +7,7 @@ import { showSession } from '../state/projects'
 import { FlowQuestion, FlowStep, StateIcon } from './FlowActivity'
 import { Icon } from './Icons'
 import { AgentMark } from './AgentMark'
+import { OpenBotFace } from './OpenBotFace'
 import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
 import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
 import { OpenBotMessage, OpenBotRequests, SendToOpenBot } from './OpenBotActions'
@@ -37,7 +38,7 @@ function Worktrees({ groups, selected, userRowId, choose, openbot, bots, selecte
       <button className="flow-worktree-row" aria-current={selectedBot?.id === bot.id ? 'true' : undefined} onClick={() => chooseBot(bot)}>
         <StateIcon state={activityState(bot)}/>
         <span className="flow-row-label"><strong title={bot.name}>{bot.name}</strong><small className={'flow-tone ' + activityState(bot)} title={detail}>{detail}</small></span>
-        {bot.agent && <AgentMark agent={bot.agent} size={14}/>}
+        <OpenBotFace avatar={bot.avatar}/>
       </button>
     </li>
   }
@@ -139,11 +140,11 @@ function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity;
 function BotMain({ bot, now }: { bot: OpenBotAgent; now: number }) {
   return <section className="flow-tile flow-main" key={openBotRowId(bot.id)}>
     <header className="flow-tile-head"><span className="flow-breadcrumb" title={['OpenBot', bot.role].filter(Boolean).join(' / ')}>
-      {bot.agent && <AgentMark agent={bot.agent}/>}<span>{['OpenBot', bot.role].filter(Boolean).join(' / ')}</span>
-    </span><small className="flow-muted">{bot.provider}</small></header>
+      <span>{['OpenBot', bot.role].filter(Boolean).join(' / ')}</span>
+    </span><small className="flow-muted openbot-provider">{bot.agent && <AgentMark agent={bot.agent} size={14}/>}<span>{bot.provider}</span></small></header>
     <div className="flow-main-title">
       <span className={'flow-tone flow-state-label ' + activityState(bot)}><StateIcon state={activityState(bot)}/>{activityTimeLabel(bot, now)}</span>
-      <h2 className="flow-focus-target" tabIndex={-1} title={bot.name}>{bot.name}</h2>
+      <div className="openbot-name"><OpenBotFace avatar={bot.avatar} size={32}/><h2 className="flow-focus-target" tabIndex={-1} title={bot.name}>{bot.name}</h2></div>
       {bot.task && <p className="flow-bot-task" title={bot.task}>{bot.task}</p>}
       {bot.failure && <p className="flow-tone failed">{bot.failure}</p>}
     </div>
@@ -161,7 +162,7 @@ function Needs({ rows, selected, choose, bots, selectedBot, chooseBot }: { rows:
   return <section className="flow-tile flow-needs">
     <h2 className="flow-focus-target flow-tone needs-input" tabIndex={-1}><StateIcon state="needs-input"/>Needs you</h2>
     {items.map(item => item.kind === 'openbot' ? <div key={openBotRowId(item.agent.id)} className="flow-need-item">
-      <h3>{item.agent.name}</h3><OpenBotRequests agent={item.agent}/>
+      <h3 className="openbot-name"><OpenBotFace avatar={item.agent.avatar}/><span>{item.agent.name}</span></h3><OpenBotRequests agent={item.agent}/>
       <button className="flow-branch-link" onClick={() => chooseBot(item.agent)}>OpenBot / {item.agent.name}</button>
     </div> : <div key={'hive:' + item.agent.id} className="flow-need-item">
       <h3>{item.agent.title}</h3>

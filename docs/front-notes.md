@@ -128,3 +128,7 @@ Flow renders all parts of reachable OpenBot questions and approval requests in t
 Reachable agents can receive a message from Flow, or an editable draft from an Inbox item or Hive worktree. Drafts include only the item title and link, or the worktree folder and branch. The send dialog confirms success and can reveal the recipient in Flow. Stats exposes Source only when OpenBot appears in the snapshot and applies it across spend, sessions, activity and PRs.
 
 The update button uses the glass ink wash, a hairline and a top highlight in every phase. Dark glass has a translucent shell-colored backing for readability over bright desktops, and reduced effects uses the solid shell color. The renderer tests cover the minimum-opacity contrast calculation, answer completeness, approval timing, draft content and source filtering. Real OpenBot requests and desktop rendering remain to be verified.
+
+### OpenBot faces
+
+Flow, routine rows and the send picker display OpenBot's own avatar from the snapshot. The two bundled WebP sheets are loaded once, and a canvas composites the tinted body and original eyes at 80 × 80 pixels, cached by shape, expression and color. The face reserves its display size while loading and is decorative beside the name. The provider mark is retained in the OpenBot main tile beside its provider name. The ramp, cell mapping and alpha adjustment have unit tests. Visual checks in both themes at 390 px remain outstanding because the sandbox blocked the local development server.
