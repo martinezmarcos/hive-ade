@@ -38,8 +38,27 @@ type MessageAgent = Pick<OpenBotAgent, 'name' | 'reachable' | 'state'>
 export function openBotMessageNote(agent: MessageAgent, status: OpenBotStatus) {
   if (agent.reachable || agent.state === 'needs-input') return null
   if (status === 'closed') return 'Open OpenBot to message ' + agent.name + '.'
-  if (status === 'running') return 'To message ' + agent.name + ' from Hive, open its settings in OpenBot and turn on Local scripts under Permissions. Any program on this computer can then message it too, and answer its approvals.'
   return null
+}
+
+export function openBotMessageSetup(agent: MessageAgent, status: OpenBotStatus) {
+  if (status !== 'running' || agent.reachable) return null
+  return {
+    title: 'Turn on messages for ' + agent.name,
+    instructions: 'In OpenBot, open the settings of ' + agent.name + ', go to Permissions, and turn on Local scripts.',
+    warning: 'Any program on this computer can then message it too, and answer its approvals.',
+    followup: 'The message box appears here right after.'
+  }
+}
+
+export function openBotButtonLabel(status: OpenBotStatus) {
+  return status === 'running' ? 'Show OpenBot' : 'Open OpenBot'
+}
+
+export function openBotMainAction(agent: Pick<OpenBotAgent, 'reachable' | 'state' | 'requests'>, status: OpenBotStatus) {
+  if (agent.state === 'needs-input' && !(status === 'running' && !agent.reachable) &&
+      (!agent.reachable || !agent.requests.length || agent.requests.some(request => request.kind === 'elsewhere'))) return null
+  return { label: openBotButtonLabel(status), primary: status === 'closed' && !agent.reachable }
 }
 
 export function openBotQuestionNote(agent: MessageAgent, status: OpenBotStatus) {

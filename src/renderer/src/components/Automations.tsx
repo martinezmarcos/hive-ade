@@ -15,6 +15,7 @@ import { ago } from '../state/time'
 import { clearOpenBotReveal, useOpenBot, useOpenBotReveal } from '../state/openbot'
 import { OpenBotFace } from './OpenBotFace'
 import { nextRoutineRun, routineTimezone } from '../state/openbotRules'
+import { openBotButtonLabel } from '../state/openbotActions'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
 
@@ -135,7 +136,7 @@ function OpenBotRoutines({ state, loaded }: { state: OpenBotState | null; loaded
   if (!routines.length) return null
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   return <section className="openbot-routines">
-    <header><h2 className="view-section">OpenBot routines</h2><button onClick={() => run(hive.openbot.open())}>Open OpenBot</button></header>
+    <header><h2 className="view-section">OpenBot routines</h2><button onClick={() => run(hive.openbot.open())}>{openBotButtonLabel(state?.status)}</button></header>
     {state?.status === 'closed' && <p className="view-note">OpenBot is closed. Its routines run only while it is open.</p>}
     <ul className="connections">
       {routines.map(routine => {
