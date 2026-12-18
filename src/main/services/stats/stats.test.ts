@@ -37,7 +37,7 @@ describe('reading logs', () => {
       JSON.stringify({ type: 'user', timestamp: '2026-12-10T15:00:05.000Z', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'https://github.com/acme/shop/pull/7\n' }] } })
     readClaudeLine(call, state)
     expect(readClaudeLine(result('other'), state)).toEqual([])
-    expect(readClaudeLine(result('t1'), state)).toEqual([{ opened: { url: 'https://github.com/acme/shop/pull/7', at: Date.parse('2026-12-10T15:00:05.000Z'), folder: '/work/shop', provider: 'claude' } }])
+    expect(readClaudeLine(result('t1'), state)).toEqual([{ opened: { url: 'https://github.com/acme/shop/pull/7', at: Date.parse('2026-12-10T15:00:05.000Z'), folder: '/work/shop', provider: 'claude', session: '' } }])
   })
 
   it('turns Codex running totals into what each turn added, cached input apart', () => {
@@ -122,7 +122,7 @@ describe('the stats service', () => {
     stats.terminalChanged(info('working'))
     now += 60_000
     stats.terminalChanged(info('done'))
-    expect(stats.state().activity).toEqual([expect.objectContaining({ projectId: 'p1', agentsStarted: 1 })])
+    expect(stats.state().activity).toEqual([expect.objectContaining({ projectId: 'p1', agentId: 'claude', accountId: null, agentsStarted: 1 })])
     expect(stats.state().activity[0]!.workMs).toBe(60_000)
     stats.dispose()
   })

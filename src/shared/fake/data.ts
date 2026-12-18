@@ -189,17 +189,18 @@ export function fakeStats(now: number): StatsState {
           })
       }
     for (const projectId of ['p-shop', 'p-api', null])
-      if (random() < busy * 0.8)
-        activity.push({ day: day(at), projectId, agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
+      for (const [agentId, accountId] of [['claude', 'a-claude-1'], ['claude', 'a-claude-2'], ['codex', 'a-codex-1']] as const)
+        if (random() < busy * 0.5)
+          activity.push({ day: day(at), projectId, agentId, accountId, agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
   }
   return {
     status: 'ready', progress: null, since: now - 59 * DAY, updatedAt: now - MINUTE, spend,
     sessions: sessions.sort((a, b) => b.end - a.end),
     activity,
     pullRequests: [
-      { url: 'https://github.com/acme/acme-shop/pull/42', at: now - 2 * HOUR, projectId: 'p-shop', provider: 'claude' },
-      { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex' },
-      { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude' }
+      { url: 'https://github.com/acme/acme-shop/pull/42', at: now - 2 * HOUR, projectId: 'p-shop', provider: 'claude', accountId: 'a-claude-1' },
+      { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex', accountId: 'a-codex-1' },
+      { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude', accountId: null }
     ],
     unpriced: ['gpt-6.3-nova']
   }

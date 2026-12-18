@@ -21,7 +21,7 @@ export type Spent = {
   cacheWrite1h: number
 }
 
-export type Opened = { url: string; at: number; folder: string; provider: Provider }
+export type Opened = { url: string; at: number; folder: string; provider: Provider; session: string }
 
 /** What a file's reader remembers between reads, since a later line depends on earlier ones. */
 export type ReaderState = {
@@ -93,7 +93,7 @@ export function readClaudeLine(line: string, state: ReaderState): Found[] {
       if (block.type !== 'tool_result' || !state.pending.includes(id)) continue
       state.pending = state.pending.filter((p) => p !== id)
       const url = PULL.exec(JSON.stringify(block.content ?? ''))?.[0]
-      if (url) found.push({ opened: { url, at, folder: state.folder, provider: 'claude' } })
+      if (url) found.push({ opened: { url, at, folder: state.folder, provider: 'claude', session: state.session } })
     }
   }
   return found
@@ -147,7 +147,7 @@ export function readCodexLine(line: string, state: ReaderState): Found[] {
     } else if ((payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') && state.pending.includes(id)) {
       state.pending = state.pending.filter((p) => p !== id)
       const url = PULL.exec(JSON.stringify(payload.output ?? ''))?.[0]
-      if (url) return [{ opened: { url, at, folder: state.folder, provider: 'codex' } }]
+      if (url) return [{ opened: { url, at, folder: state.folder, provider: 'codex', session: state.session } }]
     }
   }
   return []

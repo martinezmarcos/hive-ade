@@ -113,13 +113,15 @@ export type SpendSession = TokenCounts & {
 export type ActivityRow = {
   day: string
   projectId: string | null
+  agentId: AgentId
+  accountId: string | null
   agentsStarted: number
   /** Time agents spent in `working`. */
   workMs: number
 }
 
 /** Opened by an agent with `gh pr create`. */
-export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: 'claude' | 'codex' }
+export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: 'claude' | 'codex'; accountId: string | null }
 
 export type StatsState = {
   /** `scanning` while logs are read for the first time; totals grow meanwhile. */

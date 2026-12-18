@@ -21,7 +21,7 @@ const counts = { input: z.number(), output: z.number(), cacheRead: z.number(), c
 const rowSchema = z.object(counts)
 const sessionSchema = z.object({ folder: z.string(), branch: z.string().nullable(), start: z.number(), end: z.number() })
 const activitySchema = z.object({ agentsStarted: z.number(), workMs: z.number() })
-const prSchema = z.object({ at: z.number(), folder: z.string(), provider: z.enum(['claude', 'codex']) })
+const prSchema = z.object({ at: z.number(), folder: z.string(), provider: z.enum(['claude', 'codex']), session: z.string().catch('') })
 const loose = <T extends z.ZodType>(item: T) =>
   z.record(z.string(), z.unknown()).catch({}).transform((all) => {
     const kept: Record<string, z.infer<T>> = {}
@@ -37,7 +37,7 @@ const statsSchema = z.object({
   rows: loose(rowSchema),
   /** `provider:session`. */
   sessions: loose(sessionSchema),
-  /** `day|projectId`. */
+  /** `day|projectId|agentId|accountId`. */
   activity: loose(activitySchema),
   /** By URL. */
   pullRequests: loose(prSchema),
@@ -124,7 +124,7 @@ export class Stats {
   private status: StatsState['status']
   private progress: number | null = null
   private updatedAt: number | null = null
-  private agents = new Map<string, { state: AgentState; since: number; projectId: string | null }>()
+  private agents = new Map<string, { state: AgentState; since: number; projectId: string | null; agentId: AgentId; accountId: string | null }>()
   private disposed = false
 
   constructor(private readonly deps: Deps) {
@@ -163,10 +163,11 @@ export class Stats {
     const before = this.agents.get(info.id)
     const projectId = this.deps.projectOf(info.worktreeId)
     // A terminal restored at launch is not a new agent.
-    if (!before && agent.state === 'starting' && now - agent.since < 15_000) this.addActivity(now, projectId, { agentsStarted: 1, workMs: 0 })
-    if (before?.state === 'working' && agent.state !== 'working') this.addActivity(now, before.projectId, { agentsStarted: 0, workMs: now - before.since })
+    const who = { projectId, agentId: agent.id, accountId: agent.accountId }
+    if (!before && agent.state === 'starting' && now - agent.since < 15_000) this.addActivity(now, who, { agentsStarted: 1, workMs: 0 })
+    if (before?.state === 'working' && agent.state !== 'working') this.addActivity(now, before, { agentsStarted: 0, workMs: now - before.since })
     const since = agent.state === 'working' && before?.state === 'working' ? before.since : now
-    this.agents.set(info.id, { state: agent.state, since, projectId })
+    this.agents.set(info.id, { state: agent.state, since, ...who })
     // The logs have the turn's tokens once it ends.
     if (before?.state === 'working' && agent.state !== 'working') {
       if (this.soon) clearTimeout(this.soon)
@@ -176,13 +177,17 @@ export class Stats {
 
   terminalClosed(id: string): void {
     const before = this.agents.get(id)
-    if (before?.state === 'working') this.addActivity(this.now(), before.projectId, { agentsStarted: 0, workMs: this.now() - before.since })
+    if (before?.state === 'working') this.addActivity(this.now(), before, { agentsStarted: 0, workMs: this.now() - before.since })
     this.agents.delete(id)
   }
 
-  private addActivity(at: number, projectId: string | null, add: { agentsStarted: number; workMs: number }): void {
+  private addActivity(
+    at: number,
+    { projectId, agentId, accountId }: { projectId: string | null; agentId: AgentId; accountId: string | null },
+    add: { agentsStarted: number; workMs: number }
+  ): void {
     const value = this.deps.store.value
-    const key = `${dayOf(at)}|${projectId ?? ''}`
+    const key = `${dayOf(at)}|${projectId ?? ''}|${agentId}|${accountId ?? ''}`
     const old = value.activity[key] ?? { agentsStarted: 0, workMs: 0 }
     this.deps.store.set({ ...value, activity: { ...value.activity, [key]: { agentsStarted: old.agentsStarted + add.agentsStarted, workMs: old.workMs + Math.max(0, add.workMs) } } })
     this.changed()
@@ -298,7 +303,7 @@ export class Stats {
     const pullRequests = { ...value.pullRequests }
     const seen = { ...scan.seen }
     for (const { spent, opened, key } of found) {
-      if (opened && !pullRequests[opened.url]) pullRequests[opened.url] = { at: opened.at, folder: opened.folder, provider: opened.provider }
+      if (opened && !pullRequests[opened.url]) pullRequests[opened.url] = { at: opened.at, folder: opened.folder, provider: opened.provider, session: opened.session }
       if (!spent) continue
       if (key) {
         if (seen[key] !== undefined) continue
@@ -387,8 +392,9 @@ export class Stats {
       .slice(0, SESSIONS_SHOWN)
       .map(({ byModel, ...s }) => ({ ...s, model: [...byModel].sort((a, b) => b[1] - a[1])[0]?.[0] ?? s.model }))
     const activityRows: ActivityRow[] = Object.entries(activity).map(([key, a]) => {
-      const [day, projectId] = key.split('|') as [string, string]
-      return { day, projectId: projectId || null, ...a }
+      const [day, projectId, agentId, accountId] = key.split('|') as [string, string, string | undefined, string | undefined]
+      // Kept before agents were told apart: those were all counted the same way.
+      return { day, projectId: projectId || null, agentId: (agentId || 'claude') as AgentId, accountId: accountId || null, ...a }
     })
     const starts = [...Object.values(sessions).map((s) => s.start), ...Object.values(pullRequests).map((p) => p.at)].filter((at) => at > 0)
     const firstActive = activityRows.map((a) => a.day).sort()[0]
@@ -402,7 +408,7 @@ export class Stats {
       sessions: shown,
       activity: activityRows.sort((a, b) => a.day.localeCompare(b.day)),
       pullRequests: Object.entries(pullRequests)
-        .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder) }))
+        .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder), accountId: owners[`${p.provider}:${p.session}`] ?? null }))
         .sort((a, b) => b.at - a.at),
       unpriced: [...unpriced].sort()
     }
