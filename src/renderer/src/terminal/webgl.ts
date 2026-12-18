@@ -1,7 +1,8 @@
-import type { Terminal } from '@xterm/xterm'
+import type { IBufferCell, Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { dimForegroundColor } from './theme'
 import type { MessageBoxes } from './messageBoxes'
+import type { RGB } from '../state/color'
 
 type Vertices = { attributes: Float32Array }
 type Painter = { updateBackgrounds?: (model: unknown) => void; _updateRectangle: (v: Vertices, at: number, fg: number, bg: number, ...rest: number[]) => void }
@@ -104,7 +105,18 @@ export function patchWebgl(gpu: WebglAddon, boxes?: MessageBoxes) {
           for (let x = start; x < end; x++) if (selection.isCellSelected(terminal, x, y)) return true
           return false
         } })
-        changed = boxes.prepare()
+        const atlas = renderer._charAtlas
+        const foreground = atlas?._getForegroundColor
+        changed = boxes.prepare(foreground && ((cell: IBufferCell): RGB => {
+          const fgMode = cell.getFgColorMode(), bgMode = cell.getBgColorMode()
+          const fgColor = cell.getFgColor(), bgColor = cell.getBgColor()
+          // The atlas uses the packed attributes as its contrast-cache key.
+          const packed = cell as IBufferCell & { fg?: number; bg?: number }
+          const fg = packed.fg ?? (fgMode | Math.max(0, fgColor) | cell.isBold())
+          const bg = packed.bg ?? (bgMode | Math.max(0, bgColor) | cell.isDim())
+          const { rgba } = foreground.call(atlas, bg, bgMode, bgColor, fg, fgMode, fgColor, false, !!cell.isDim(), !!cell.isBold(), false)
+          return [rgba >>> 24, (rgba >>> 16) & 255, (rgba >>> 8) & 255]
+        }))
       } else boxes.dispose()
       rows.call(this, start, end)
     }

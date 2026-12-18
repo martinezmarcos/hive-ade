@@ -1,5 +1,5 @@
-import type { Terminal } from '@xterm/xterm'
-import { scanMessageGroups } from './messageGroups'
+import type { IBufferCell, Terminal } from '@xterm/xterm'
+import { blankMessageNeighbour, messageBoxBounds, scanMessageGroups } from './messageGroups'
 import { rgbFromHex, type RGB } from '../state/color'
 import { messageColor, type MessageBackdrop } from './messageColor'
 
@@ -12,7 +12,7 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
   layer.className = 'terminal-message-boxes'
   layer.setAttribute('aria-hidden', 'true')
   let screen: HTMLElement | null = null
-  let groups: { top: number; bottom: number; clippedTop: boolean; clippedBottom: boolean; color: string }[] = []
+  let groups: { top: number; bottom: number; clippedTop: boolean; clippedBottom: boolean; blankAbove: boolean; blankBelow: boolean; color: string }[] = []
   let shell: RGB = [12, 12, 12], accent: RGB = [76, 157, 248]
   let backdrop: MessageBackdrop = { darkest: [0, 0, 0], brightest: [255, 255, 255] }
   let wallpaperHue: number | undefined
@@ -20,7 +20,7 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
   function configure(nextShell: RGB, nextAccent: string, nextBackdrop: MessageBackdrop, nextWallpaperHue?: number) {
     shell = nextShell; accent = rgbFromHex(nextAccent); backdrop = nextBackdrop; wallpaperHue = nextWallpaperHue
   }
-  function prepare() {
+  function prepare(resolveForeground?: (cell: IBufferCell) => RGB) {
     const previous = new Map(rectangles)
     rectangles.clear()
     groups = []
@@ -35,9 +35,26 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
     for (const group of scanned.groups) {
       const original = rgbFromHex('#' + group.background.toString(16).padStart(6, '0'))
       const top = Math.max(0, group.start), bottom = Math.min(term.rows, group.end)
-      const paint = messageColor(original, shell, accent, backdrop, wallpaperHue)
+      if (!resolveForeground) continue
+      const buffer = term.buffer.active
+      const cell = buffer.getNullCell()
+      const colors = new Map<string, RGB>()
+      // Measure visible glyphs only. Blank padding does not constrain the veil.
+      for (let row = top; row < bottom; row++) {
+        const line = buffer.getLine(buffer.viewportY + row)
+        for (let x = 0; line && x < term.cols; x++) {
+          const glyph = line.getCell(x, cell)
+          if (!glyph || glyph.isInvisible() || (!glyph.getChars().trim() && !glyph.isUnderline() && !glyph.isStrikethrough() && !glyph.isOverline())) continue
+          const key = [glyph.getFgColorMode(), glyph.getFgColor(), glyph.isBold(), glyph.isDim()].join('/')
+          if (!colors.has(key)) colors.set(key, resolveForeground(glyph))
+        }
+      }
+      const paint = messageColor(original, shell, accent, backdrop, [...colors.values()], wallpaperHue)
       if (!paint) continue
-      groups.push({ top, bottom, clippedTop: group.clippedTop === true || group.start < 0, clippedBottom: group.end > term.rows, color: paint.css })
+      groups.push({
+        top, bottom, clippedTop: group.clippedTop === true || group.start < 0, clippedBottom: group.end > term.rows,
+        blankAbove: blankMessageNeighbour(term, top - 1), blankBelow: blankMessageNeighbour(term, bottom), color: paint.css
+      })
       for (let y = top; y < bottom; y++) rectangles.set(y, group.background)
     }
     return previous.size !== rectangles.size || [...rectangles].some(([row, color]) => previous.get(row) !== color)
@@ -52,8 +69,9 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
         layer.append(box); elements.push(box)
       }
       box.hidden = false
-      box.style.top = (group.top * height + (group.clippedTop ? 0 : 1)) + 'px'
-      box.style.height = Math.max(0, (group.bottom - group.top) * height - (group.clippedTop ? 0 : 1) - (group.clippedBottom ? 0 : 1)) + 'px'
+      const bounds = messageBoxBounds(group.top, group.bottom, height, group.clippedTop, group.clippedBottom, group.blankAbove, group.blankBelow)
+      box.style.top = bounds.top + 'px'
+      box.style.height = bounds.height + 'px'
       box.style.borderRadius = `${group.clippedTop ? 0 : 8}px ${group.clippedTop ? 0 : 8}px ${group.clippedBottom ? 0 : 8}px ${group.clippedBottom ? 0 : 8}px`
       box.style.background = group.color
     })

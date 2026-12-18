@@ -1,54 +1,39 @@
-import { contrastRatio, luminance, mixRgb, rgbHue, type RGB } from '../state/color'
+import { contrastRatio, luminance, rgbHue, type RGB } from '../state/color'
 import { rgbHex, worstSurface } from '../state/glass'
 
 export type MessageBackdrop = { darkest: RGB; brightest: RGB }
 
-const BLACK: RGB = [0, 0, 0]
-const WHITE: RGB = [255, 255, 255]
-
-function hueColor(hue: number): RGB {
+function softTint(hue: number, lightness: number): RGB {
+  const amplitude = Math.min(lightness, 1 - lightness) * .15
   const channel = (n: number) => {
-    const k = (n + hue / 60) % 6
-    return 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))
+    const k = (n + hue / 30) % 12
+    return Math.round(255 * (lightness - amplitude * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
   }
-  return [channel(5), channel(3), channel(1)]
+  return [channel(0), channel(8), channel(4)]
 }
 
-function tintedLuminance(hue: number, target: number): RGB {
-  const chromatic = hueColor(hue)
-  const base = mixRgb(chromatic, [128, 128, 128], .8)
-  const pole = luminance(base) > target ? BLACK : WHITE
-  let low = 0, high = 1
-  for (let i = 0; i < 16; i++) {
-    const middle = (low + high) / 2
-    const color = mixRgb(base, pole, middle)
-    if (pole === BLACK ? luminance(color) < target : luminance(color) > target) low = middle
-    else high = middle
-  }
-  return mixRgb(base, pole, low).map(Math.round) as RGB
-}
-
-/** Keep the contrast xterm calculated against the original explicit cell.
- * The box follows that cell's polarity even when Hive uses the other theme.
- * The tint stays near its original luminance so dark boxes are distinguishable
- * against dark panes; a stronger alpha is used over the opposite wallpaper. */
-export function messageColor(original: RGB, shell: RGB, accent: RGB, backdrop: MessageBackdrop, wallpaperHue?: number) {
-  const dark = contrastRatio(WHITE, original) >= contrastRatio(BLACK, original)
-  const originalLum = luminance(original)
-  const foreground = dark ? WHITE : BLACK
-  const opposite = dark ? BLACK : WHITE
-  if (contrastRatio(foreground, original) < 4.5 || contrastRatio(opposite, original) >= 4.5) return undefined
+/** Polarity comes from Claude. Contrast is measured against the foreground
+ * actually rendered by xterm, using the worst possible composited backdrop. */
+export function messageColor(original: RGB, shell: RGB, accent: RGB, backdrop: MessageBackdrop, foregrounds: RGB[], wallpaperHue?: number) {
+  if (!foregrounds.length) return undefined
+  const dark = contrastRatio([255, 255, 255], original) >= contrastRatio([0, 0, 0], original)
   const hue = rgbHue(accent) ?? wallpaperHue ?? rgbHue(shell) ?? 210
-  const target = tintedLuminance(hue, dark ? originalLum * .85 : originalLum + (1 - originalLum) * .15)
-  const darkest = luminance(backdrop.darkest), brightest = luminance(backdrop.brightest)
-  for (let alpha = 166; alpha <= 255; alpha++) {
-    const opacity = alpha / 255
-    // Luminance is convex in sRGB, giving a safe upper bound for dark
-    // boxes. For light boxes use the lower bound over possible wallpaper hues.
-    const worst = dark ? opacity * luminance(target) + (1 - opacity) * brightest
-      : luminance(worstSurface(target, { darkest, brightest }, opacity, true))
-    if (dark ? worst <= originalLum : worst >= originalLum) {
-      return { color: target, opacity, css: rgbHex(target) + alpha.toString(16).padStart(2, '0') }
+  const range = { darkest: luminance(backdrop.darkest), brightest: luminance(backdrop.brightest) }
+  const readable = (worst: RGB) => {
+    const worstLum = luminance(worst)
+    return foregrounds.every(fg => (dark ? luminance(fg) > worstLum : luminance(fg) < worstLum) && contrastRatio(fg, worst) >= 4.5)
+  }
+  // Start with a visible glass veil like the sidebar's selected surface.
+  // The hairline provides separation even when the pane and tint are alike.
+  // Only depart from the preferred lightness if no opacity can make it readable.
+  const preferred = dark ? 10 : 94
+  for (let level = preferred; level >= 0 && level <= 100; level += dark ? -1 : 1) {
+    const target = softTint(hue, level / 100)
+    for (let alpha = Math.ceil(.45 * 255); alpha <= 255; alpha++) {
+      const opacity = alpha / 255
+      const worst = worstSurface(target, range, opacity, !dark)
+      if (readable(worst)) return { color: target, opacity, css: rgbHex(target) + alpha.toString(16).padStart(2, '0') }
+      if (alpha === Math.ceil(.45 * 255) && !readable(target)) break
     }
   }
   return undefined

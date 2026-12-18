@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { patchWebgl } from './webgl'
+import type { IBufferCell } from '@xterm/xterm'
+import type { RGB } from '../state/color'
 import { dimForegroundColor } from './theme'
 
 class Atlas {
@@ -121,4 +123,31 @@ it('clears only matching explicit message rectangles and refreshes their backgro
   renderer.renderRows(0, 2)
   painter._updateRectangle(vertices, 0, 0, 0x3323232, 0, 80, 1)
   expect(vertices.attributes[7]).toBe(1)
+})
+
+it('measures the foreground color xterm actually resolves for message cells', () => {
+  const foreground = vi.fn(() => ({ css: '#a8b0b8', rgba: 0xa8b0b8ff }))
+  const painter = Object.assign(new Painter(), { updateBackgrounds: vi.fn() })
+  const renderer = {
+    _charAtlas: { _getForegroundColor: foreground },
+    _rectangleRenderer: { value: painter }, _model: {},
+    _updateModel(_start: number, _end: number) {},
+    renderRows(start: number, end: number) { this._updateModel(start, end) }
+  }
+  const cell = {
+    getFgColorMode: () => 0x3000000, getBgColorMode: () => 0x3000000,
+    getFgColor: () => 0xffffff, getBgColor: () => 0x323232,
+    isDim: () => 0, isBold: () => 0,
+    fg: 0x3ffffff, bg: 0x3323232
+  } as unknown as IBufferCell
+  const boxes = {
+    rectangles: new Map<number, number>(), dispose: vi.fn(),
+    prepare: (resolve?: (cell: IBufferCell) => RGB) => {
+      expect(resolve?.(cell)).toEqual([168, 176, 184])
+      return false
+    }
+  }
+  patchWebgl({ _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0], boxes as unknown as Parameters<typeof patchWebgl>[1])
+  renderer.renderRows(0, 1)
+  expect(foreground).toHaveBeenCalledWith(0x3323232, 0x3000000, 0x323232, 0x3ffffff, 0x3000000, 0xffffff, false, false, false, false)
 })

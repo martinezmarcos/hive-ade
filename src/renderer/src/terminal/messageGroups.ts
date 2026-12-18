@@ -66,3 +66,24 @@ export function scanMessageGroups(term: Pick<Terminal, 'buffer' | 'cols' | 'rows
     groups: groups.map(group => ({ ...group, start: group.start - start, end: group.end - start }))
   }
 }
+
+export function blankMessageNeighbour(term: Pick<Terminal, 'buffer' | 'rows' | 'cols'>, row: number) {
+  if (row < 0 || row >= term.rows) return false
+  const buffer = term.buffer.active
+  const line = buffer.getLine(buffer.viewportY + row)
+  if (!line || line.translateToString(true).trim()) return false
+  const cell = buffer.getNullCell()
+  for (let x = 0; x < term.cols; x++) {
+    const current = line.getCell(x, cell)
+    if (!current || !current.isBgDefault() || current.isInverse() || current.isUnderline() || current.isStrikethrough() || current.isOverline()) return false
+  }
+  return true
+}
+
+export function messageBoxBounds(top: number, bottom: number, rowHeight: number,
+  clippedTop: boolean, clippedBottom: boolean, blankAbove: boolean, blankBelow: boolean) {
+  const air = Math.min(3, rowHeight / 2)
+  const start = top * rowHeight + (clippedTop ? 0 : blankAbove ? -air : 1)
+  const end = bottom * rowHeight + (clippedBottom ? 0 : blankBelow ? air : -1)
+  return { top: start, height: Math.max(0, end - start) }
+}
