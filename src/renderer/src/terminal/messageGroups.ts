@@ -87,3 +87,20 @@ export function messageBoxBounds(top: number, bottom: number, rowHeight: number,
   const end = bottom * rowHeight + (clippedBottom ? 0 : blankBelow ? air : -1)
   return { top: start, height: Math.max(0, end - start) }
 }
+
+
+/** Coordinates in CSS pixels inside the terminal frame, including its
+ * margin and the unused space after the last fitted column. */
+export function messageBoxHorizontalBounds(frameWidth: number, screenLeft: number, screenWidth: number) {
+  const screenRight = screenLeft + screenWidth
+  const gap = Math.max(0, Math.min(screenLeft - 7, frameWidth - screenRight))
+  const leftAir = Math.max(0, screenLeft - gap)
+  const rightAir = Math.max(0, frameWidth - gap - screenRight)
+  return {
+    left: gap,
+    right: gap,
+    radius: Math.min(8, leftAir, rightAir),
+    leftBorder: leftAir >= 1,
+    rightBorder: rightAir >= 1
+  }
+}

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import headless from '@xterm/headless'
 import { claudeMessageFixture } from './claudeMessageFixture'
-import { blankMessageNeighbour, messageBoxBounds, messageGroups, scanMessageGroups } from './messageGroups'
+import { blankMessageNeighbour, messageBoxBounds, messageBoxHorizontalBounds, messageGroups, scanMessageGroups } from './messageGroups'
 const box = (text: string) => ({ text, background: 0x323232 })
 const plain = (text: string) => ({ text, background: null })
 it('joins wrapped messages and splits adjacent prompts of the same color', () => {
@@ -53,4 +53,31 @@ it('adds three pixels of air only beside blank rows and keeps clipped edges flus
   expect(messageBoxBounds(6, 8, 20, false, false, false, false)).toEqual({ top: 121, height: 38 })
   expect(messageBoxBounds(0, 2, 20, true, false, true, true)).toEqual({ top: 0, height: 43 })
   expect(messageBoxBounds(38, 40, 20, false, true, true, true)).toEqual({ top: 757, height: 43 })
+})
+
+it('extends message boxes seven pixels into the terminal margin with equal pane gaps', () => {
+  // The fitted grid can leave a different remainder on every resize.
+  for (const screenWidth of [760, 769, 775.5, 780]) {
+    expect(messageBoxHorizontalBounds(800, 10, screenWidth)).toEqual({
+      left: 3, right: 3, radius: 7, leftBorder: true, rightBorder: true
+    })
+  }
+  expect(messageBoxHorizontalBounds(800, 32, 730)).toEqual({
+    left: 25, right: 25, radius: 7, leftBorder: true, rightBorder: true
+  })
+})
+
+it('uses only available margin and keeps borders clear of the first and last cells', () => {
+  expect(messageBoxHorizontalBounds(800, 3, 790)).toEqual({
+    left: 0, right: 0, radius: 3, leftBorder: true, rightBorder: true
+  })
+  expect(messageBoxHorizontalBounds(800, 0, 793)).toEqual({
+    left: 0, right: 0, radius: 0, leftBorder: false, rightBorder: true
+  })
+  expect(messageBoxHorizontalBounds(800, 0, 800)).toEqual({
+    left: 0, right: 0, radius: 0, leftBorder: false, rightBorder: false
+  })
+  expect(messageBoxHorizontalBounds(800, 10, 789.5)).toEqual({
+    left: .5, right: .5, radius: 0, leftBorder: true, rightBorder: false
+  })
 })

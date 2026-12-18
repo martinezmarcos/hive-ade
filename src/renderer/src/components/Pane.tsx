@@ -46,12 +46,13 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
   )
 }
 function Screen({ id, focused, light }: { id: string; focused: boolean; light: boolean }) {
+  const frame = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const session = useRef<ReturnType<typeof mountTerminal> | null>(null)
   const settings = useData((s) => s.settings)
   const wallpaper = useWallpaper()
   useEffect(() => {
-    const mounted = mountTerminal(id, host.current!)
+    const mounted = mountTerminal(id, host.current!, frame.current!)
     session.current = mounted
     return () => {
       mounted.dispose()
@@ -68,7 +69,9 @@ function Screen({ id, focused, light }: { id: string; focused: boolean; light: b
   useEffect(() => {
     if (focused && !document.querySelector('dialog[open]')) screens.get(id)?.focus()
   }, [focused, id])
-  return <div ref={host} className="terminal-host" aria-label="Terminal input and output" />
+  return <div ref={frame} className="terminal-frame">
+    <div ref={host} className="terminal-host" aria-label="Terminal input and output" />
+  </div>
 }
 type Props = { worktree: string; tab: Tab; light: boolean }
 function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {

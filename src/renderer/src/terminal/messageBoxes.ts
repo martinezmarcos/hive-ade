@@ -1,11 +1,11 @@
 import type { IBufferCell, Terminal } from '@xterm/xterm'
-import { blankMessageNeighbour, messageBoxBounds, scanMessageGroups } from './messageGroups'
+import { blankMessageNeighbour, messageBoxBounds, messageBoxHorizontalBounds, scanMessageGroups } from './messageGroups'
 import { rgbFromHex, type RGB } from '../state/color'
 import { messageColor, type MessageBackdrop } from './messageColor'
 
 export type MessageBoxes = ReturnType<typeof createMessageBoxes>
 
-export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: () => boolean) {
+export function createMessageBoxes(term: Terminal, host: HTMLElement, frame: HTMLElement, enabled: () => boolean) {
   const rectangles = new Map<number, number>()
   const elements: HTMLDivElement[] = []
   const layer = document.createElement('div')
@@ -29,7 +29,7 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
       lastColor = undefined
       return previous.size > 0
     }
-    if (layer.parentElement !== screen) screen.prepend(layer)
+    if (layer.parentElement !== frame) frame.prepend(layer)
     const scanned = scanMessageGroups(term, lastColor)
     lastColor = scanned.lastColor
     for (const group of scanned.groups) {
@@ -60,8 +60,17 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
     return previous.size !== rectangles.size || [...rectangles].some(([row, color]) => previous.get(row) !== color)
   }
   function render() {
-    if (!layer.isConnected) return
-    const height = (screen?.clientHeight ?? 0) / term.rows
+    if (!layer.isConnected || !screen) return
+    // The layer is outside the clipped xterm host. Measure the real cell grid
+    // every render, including any fractional pixels left over after fitting.
+    const frameRect = frame.getBoundingClientRect()
+    const screenRect = screen.getBoundingClientRect()
+    const zoom = frame.currentCSSZoom || 1
+    const screenHeight = screenRect.height / zoom
+    const height = screenHeight / term.rows
+    const horizontal = messageBoxHorizontalBounds(frameRect.width / zoom, (screenRect.left - frameRect.left) / zoom, screenRect.width / zoom)
+    layer.style.top = (screenRect.top - frameRect.top) / zoom + 'px'
+    layer.style.height = screenHeight + 'px'
     groups.forEach((group, i) => {
       let box = elements[i]
       if (!box) {
@@ -72,7 +81,13 @@ export function createMessageBoxes(term: Terminal, host: HTMLElement, enabled: (
       const bounds = messageBoxBounds(group.top, group.bottom, height, group.clippedTop, group.clippedBottom, group.blankAbove, group.blankBelow)
       box.style.top = bounds.top + 'px'
       box.style.height = bounds.height + 'px'
-      box.style.borderRadius = `${group.clippedTop ? 0 : 8}px ${group.clippedTop ? 0 : 8}px ${group.clippedBottom ? 0 : 8}px ${group.clippedBottom ? 0 : 8}px`
+      box.style.left = horizontal.left + 'px'
+      box.style.right = horizontal.right + 'px'
+      box.style.borderLeftWidth = horizontal.leftBorder ? '1px' : '0'
+      box.style.borderRightWidth = horizontal.rightBorder ? '1px' : '0'
+      const topRadius = group.clippedTop ? 0 : horizontal.radius
+      const bottomRadius = group.clippedBottom ? 0 : horizontal.radius
+      box.style.borderRadius = topRadius + 'px ' + topRadius + 'px ' + bottomRadius + 'px ' + bottomRadius + 'px'
       box.style.background = group.color
     })
     for (let i = groups.length; i < elements.length; i++) elements[i]!.hidden = true

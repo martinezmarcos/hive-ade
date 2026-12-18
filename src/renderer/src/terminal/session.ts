@@ -46,7 +46,7 @@ function settled<T>(measure: () => T): T {
   }
 }
 
-export function mountTerminal(id: string, host: HTMLDivElement) {
+export function mountTerminal(id: string, host: HTMLDivElement, frame: HTMLDivElement) {
   const term = new Terminal({ allowTransparency: true, screenReaderMode: false, overviewRuler: { width: 4 },
     // The same console the PTY host uses there.
     ...(data().system?.platform === 'win32' ? { windowsPty: { backend: 'conpty', buildNumber: 26100 } as const } : {}) })
@@ -55,7 +55,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   term.open(host)
   screens.set(id, term)
   let gpu: WebglAddon | undefined
-  const boxes = createMessageBoxes(term, host, () => {
+  const boxes = createMessageBoxes(term, host, frame, () => {
     const info = data().terminals.find(terminal => terminal.id === id)
     return (info?.agent?.id ?? info?.shellAgent) === 'claude'
   })
@@ -81,7 +81,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
     const total = glass.alpha + (1 - glass.alpha) * opacity
     const reference = worstSurface(glass.shell, wallpaper, total, light)
     const appearance = terminalTheme(light, t.theme, rgbHex(reference))
-    host.style.backgroundColor = appearance.hostBackground
+    frame.style.backgroundColor = appearance.hostBackground
     const forcedLight = !light && t.theme === 'hive-light'
     boxes.configure(glass.shell, s.appearance.accent, {
       darkest: forcedLight ? [245, 245, 245] : worstSurface(glass.shell, wallpaper, total, true),
@@ -152,7 +152,10 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   term.onResize(({ cols, rows }) => {
     if (attached) void hive.terminals.resize(id, cols, rows).catch(reportUnlessGone)
   })
-  const observer = new ResizeObserver(resize)
+  const observer = new ResizeObserver(() => {
+    boxes.render()
+    resize()
+  })
   observer.observe(host)
   let ack = Promise.resolve()
   const stream = orderedOutput((chunk) =>
