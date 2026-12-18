@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
 import { useData } from '../state/data'
+import { useWallpaper } from '../state/wallpaper'
 import { activate, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
 import { terminalIdentity } from '../state/terminalIdentity'
@@ -48,6 +49,7 @@ function Screen({ id, focused, light }: { id: string; focused: boolean; light: b
   const host = useRef<HTMLDivElement>(null)
   const session = useRef<ReturnType<typeof mountTerminal> | null>(null)
   const settings = useData((s) => s.settings)
+  const wallpaper = useWallpaper()
   useEffect(() => {
     const mounted = mountTerminal(id, host.current!)
     session.current = mounted
@@ -62,7 +64,7 @@ function Screen({ id, focused, light }: { id: string; focused: boolean; light: b
     configure()
     motion.addEventListener('change', configure)
     return () => motion.removeEventListener('change', configure)
-  }, [settings, light, id])
+  }, [settings, light, id, wallpaper])
   useEffect(() => {
     if (focused && !document.querySelector('dialog[open]')) screens.get(id)?.focus()
   }, [focused, id])

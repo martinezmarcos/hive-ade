@@ -1,208 +1,138 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { accentStrength, surfaceAlpha, textOnAccent, updateBaseAlpha } from './appearance'
-import { LIGHT_CONTRAST_BACKGROUND, terminalTheme } from '../terminal/theme'
-
-it('chooses the higher contrast text from accent luminance', () => {
-  expect(textOnAccent('#ffffff')).toBe('#000000')
-  expect(textOnAccent('#000000')).toBe('#ffffff')
-  expect(textOnAccent('#ffff00')).toBe('#000000')
-  expect(textOnAccent('#14265a')).toBe('#ffffff')
-  expect(textOnAccent('#757575')).toBe('#ffffff')
-  expect(textOnAccent('#767676')).toBe('#000000')
-})
-
+import { contrastRatio, luminance, mixRgb, rgbFromHex, type RGB } from './color'
+import { glassPalette, shellRgb, rgbHex } from './glass'
+import { connectWallpaper, getWallpaper, measureCells, UNKNOWN_WALLPAPER } from './wallpaper'
+import { terminalTheme } from '../terminal/theme'
+import type { HiveApi } from '@shared/contract'
 
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
-
-function block(selector: string) {
-  const start = css.indexOf(selector + ' {')
-  expect(start, selector).toBeGreaterThanOrEqual(0)
-  return css.slice(start, css.indexOf('}', start))
-}
-
 function token(selector: string, name: string) {
-  const value = block(selector).match(new RegExp(name + ':\\s*([^;]+);'))?.[1]
+  const start = css.indexOf(selector + ' {')
+  const value = css.slice(start, css.indexOf('}', start)).match(new RegExp(name + ':\\s*([^;]+);'))?.[1]
   expect(value, selector + ' ' + name).toBeDefined()
   return value!
 }
 
-type RGB = number[]
-const rgb = (hex: string): RGB => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
-const percent = (value: string) => Number(value.match(/([\d.]+)%/)?.[1]) / 100
-
-function composite(top: RGB, bottom: RGB, alpha: number): RGB {
-  return top.map((channel, i) => channel * alpha + bottom[i]! * (1 - alpha))
-}
-
-function luminance(color: RGB) {
-  const [r, g, b] = color.map(c => {
-    const v = c / 255
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  })
-  return .2126 * r! + .7152 * g! + .0722 * b!
-}
-
-function contrast(a: RGB, b: RGB) {
-  const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
-  return (high! + .05) / (low! + .05)
-}
-
-// The user's achromatic tint and white accent. Include the card's zero panel
-// alpha, then the same wash used in both Flow and Stats, and a nested hover.
-function lightSurfaces(desktop: string, accent = '#ffffff') {
-  const light = '.app.light'
-  const ink = rgb(token(light, '--ink'))
-  const shellLevel = percent(token(light, '--shell-l')) * 255
-  const cardLevel = percent(token(light, '--card-l')) * 255
-  const shell = composite(rgb(accent), Array(3).fill(shellLevel), percent(token('.app', '--shell')))
-  const surface = composite(shell, rgb(desktop), surfaceAlpha(.15, true, false))
-  const panel = composite(Array(3).fill(cardLevel), surface, 0)
-  const tile = composite(ink, panel, percent(token(light, '--wash')))
-  const hover = composite(ink, tile, percent(token('.app', '--hover')))
-  return { ink, tile, hover }
-}
-
-it('keeps enough surface behind the text across the slider range, and solid stays solid', () => {
-  expect(surfaceAlpha(.15, true, false)).toBeCloseTo(.7875)
-  expect(surfaceAlpha(.72, true, false)).toBeCloseTo(.93)
-  expect(surfaceAlpha(1, true, false)).toBe(1)
-  expect(surfaceAlpha(.15, false, false)).toBeCloseTo(.745)
-  expect(surfaceAlpha(1, false, false)).toBe(1)
-  expect(surfaceAlpha(.15, true, true)).toBe(1)
-  expect(surfaceAlpha(.15, false, true)).toBe(1)
-  expect(accentStrength('#ffffff', false)).toBe(68)
+it('chooses the higher contrast text from accent luminance', () => {
+  for (const accent of ['#ffffff', '#000000', '#ffff00', '#14265a', '#2563eb', '#757575', '#767676'])
+    expect(contrastRatio(rgbFromHex(textOnAccent(accent)), rgbFromHex(accent))).toBeGreaterThanOrEqual(4.5)
 })
 
-it.each(['#000000', '#ffffff'])('keeps light palette text readable over %s desktop, including a hovered tile', desktop => {
-  const { ink, tile, hover } = lightSurfaces(desktop)
-  const colors = ['--muted', '--faint', '--green', '--red', '--amber', '--syn-keyword', '--syn-string',
-    '--syn-number', '--syn-function', '--syn-type', '--syn-property']
-  const flowColors = ['--flow-secondary', '--flow-working', '--flow-needs', '--flow-pull', '--flow-added', '--flow-removed']
-  for (const background of [tile, hover]) {
-    expect(contrast(ink, background), '--ink').toBeGreaterThanOrEqual(7)
-    for (const name of colors) expect(contrast(rgb(token('.app.light', name)), background), name).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(rgb(token('.app.light .flow', '--flow-text')), background), '--flow-text').toBeGreaterThanOrEqual(7)
-    for (const name of flowColors) expect(contrast(rgb(token('.app.light .flow', name)), background), name).toBeGreaterThanOrEqual(4.5)
-    expect(token('.app', '--accent-ink')).toBe('color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink))')
-    const accent = composite(rgb('#ffffff'), ink, accentStrength('#ffffff', true) / 100)
-    expect(contrast(accent, background), '--accent-ink').toBeGreaterThanOrEqual(4.5)
-  }
-  expect(contrast(rgb(token('.app.light .flow', '--flow-on-primary')), rgb(token('.app.light .flow', '--flow-text')))).toBeGreaterThanOrEqual(4.5)
-})
-
-function darkSurfaces(desktop: string, accent = '#ffffff') {
-  const app = '.app'
-  const ink = rgb(token(app, '--ink'))
-  const shell = composite(rgb(accent), Array(3).fill(percent(token(app, '--shell-l')) * 255), percent(token(app, '--shell')))
-  const surface = composite(shell, rgb(desktop), surfaceAlpha(.15, false, false))
-  const tile = composite([0, 0, 0], surface, percent(token(app, '--wash')))
-  const hover = (under: RGB) => composite(ink, under, percent(token(app, '--hover')))
-  return { ink, surface, tile, hoveredSurface: hover(surface), hoveredTile: hover(tile) }
-}
-
-it.each(['#000000', '#ffffff'])('keeps dark palette text readable over %s desktop, including a hovered tile', desktop => {
-  const { ink, surface, tile, hoveredSurface, hoveredTile } = darkSurfaces(desktop)
-  const colors = ['--muted', '--faint', '--green', '--red', '--amber', '--syn-keyword', '--syn-string',
-    '--syn-number', '--syn-function', '--syn-type', '--syn-property']
-  const flowColors = ['--flow-text', '--flow-secondary', '--flow-working', '--flow-needs', '--flow-pull', '--flow-added', '--flow-removed']
-  expect(contrast(ink, hoveredSurface), '--ink').toBeGreaterThanOrEqual(4.5)
-  for (const background of [surface, tile, hoveredTile]) {
-    for (const name of colors) expect(contrast(rgb(token('.app', name)), background), name).toBeGreaterThanOrEqual(4.5)
-  }
-  for (const background of [tile, hoveredTile]) {
-    for (const name of flowColors) expect(contrast(rgb(token('.flow', name)), background), name).toBeGreaterThanOrEqual(4.5)
+it('uses the requested glass opacity in both themes and keeps solid surfaces solid', () => {
+  for (const light of [false, true]) for (const opacity of [.15, .49, .72, 1]) {
+    expect(surfaceAlpha(opacity, light, false)).toBe(opacity)
+    expect(surfaceAlpha(opacity, light, true)).toBe(1)
   }
 })
 
-it.each(['#ffffff', '#000000', '#2563eb', '#ffff00', '#16a34a'])('uses a legible dark accent strength for %s', accent => {
-  const { ink, surface } = darkSurfaces('#ffffff', accent)
-  expect(contrast(composite(rgb(accent), ink, accentStrength(accent, false) / 100), surface)).toBeGreaterThanOrEqual(4.5)
-})
-
-it('uses the same translucent wash for Flow tiles and Stats cards', () => {
-  expect(token('.flow', '--flow-card')).toBe('var(--wash)')
-  expect(block('.stats-card, .stats-agent')).toContain('background: var(--wash)')
-  expect(block('.flow')).not.toMatch(/\n\s*background:/)
-})
-
-it('uses transparent, contrast-aware terminal colors in both light paths', () => {
-  const light = terminalTheme(true, 'hive-dark')
-  const forced = terminalTheme(false, 'hive-light')
-  const dark = terminalTheme(false, 'hive-dark')
-  expect(light.minimumContrastRatio).toBe(4.5)
-  expect(forced.minimumContrastRatio).toBe(4.5)
-  expect(dark.minimumContrastRatio).toBe(1)
-  expect(light.hostBackground).toBe('transparent')
-  expect(forced.hostBackground).toBe('#f5f5f5')
-  expect(dark.hostBackground).toBe('transparent')
-  expect(light.theme).toEqual(forced.theme)
-  expect(light.theme.background).toBe(LIGHT_CONTRAST_BACKGROUND + '00')
-  expect(dark.theme.background).toBe('#00000000')
-  const { tile } = lightSurfaces('#000000')
-  expect(rgb(LIGHT_CONTRAST_BACKGROUND)).toEqual(tile.map(Math.round))
-  for (const name of ['foreground', 'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
-    'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const) {
-    expect(contrast(rgb(light.theme[name]!), rgb(LIGHT_CONTRAST_BACKGROUND)), name).toBeGreaterThanOrEqual(4.5)
+it('measures the percentile luminance without retaining image data', () => {
+  const pixels = new Uint8ClampedArray(400 * 4)
+  for (let i = 0; i < 400; i++) {
+    const channel = i === 0 ? 0 : i === 399 ? 255 : i < 200 ? 64 : 192
+    pixels.set([channel, channel, channel, 255], i * 4)
   }
+  expect(measureCells(pixels)).toEqual({ darkest: luminance([64,64,64]), brightest: luminance([192,192,192]) })
+  expect(measureCells(new Uint8ClampedArray([30,160,30,255,90,220,90,255])).hue).toBe(120)
+  expect(measureCells(new Uint8ClampedArray())).toEqual(UNKNOWN_WALLPAPER)
+  expect(measureCells(new Uint8ClampedArray([255,255,255,0]))).toEqual(UNKNOWN_WALLPAPER)
 })
 
-it.each(['#ffffff', '#000000', '#2563eb', '#ffff00', '#16a34a'])('uses a legible light accent strength for %s', accent => {
-  const strength = accentStrength(accent, true)
-  expect(strength).toBeLessThanOrEqual(68)
-  const { ink, hover } = lightSurfaces('#000000', accent)
-  expect(contrast(composite(rgb(accent), ink, strength / 100), hover)).toBeGreaterThanOrEqual(4.5)
-  if (accent === '#ffffff') expect(strength).toBe(10)
-  else {
-    expect(strength).toBeGreaterThan(10)
-    if (strength < 68) expect(contrast(composite(rgb(accent), ink, (strength + 1) / 100), hover)).toBeLessThan(4.5)
-  }
-})
+const names = ['--ink', '--muted', '--faint', '--green', '--red', '--amber', '--syn-keyword', '--syn-string',
+  '--syn-number', '--syn-function', '--syn-type', '--syn-property']
+const flowNames = ['--flow-text', '--flow-secondary', '--flow-working', '--flow-needs', '--flow-pull', '--flow-added', '--flow-removed']
+const wallpapers: RGB[] = [[0,0,0], [255,255,255], [204,219,197], [20,220,90], [0,0,255]]
 
-it.each(['#000000', '#ffffff'])('keeps the update button legible at all tested opacities over %s', desktop => {
-  const darkButton = '.app:not(.light):not([data-reduced=true]) .update'
-  const darkVeils = [percent(token(darkButton, '--update-veil')), percent(token(darkButton + ':enabled:hover', '--update-veil'))]
-  expect(darkVeils).toEqual([.12, .14])
-  expect(token('.update', '--update-base')).toContain('var(--update-base-alpha, 0)')
-  expect(token(darkButton + ':enabled:hover', '--update-base')).toContain('var(--update-hover-base-alpha, 0)')
-  expect(token('.update', '--update-veil')).toBe('var(--wash)')
-  expect(block('.update:enabled:hover')).toContain('--update-veil: var(--hover)')
-  expect(block('.app[data-reduced=true] .update')).toContain('--update-base: var(--shell)')
-  for (const light of [false, true]) {
+it.each(wallpapers)('maintains text contrast across wallpaper colors %j', (...channels) => {
+  const wallpaper = channels as RGB
+  const measure = { darkest: luminance(wallpaper), brightest: luminance(wallpaper) }
+  for (const light of [false, true]) for (const alpha of [.15,.49,.72,1]) for (const accent of ['#ffffff','#000000','#2563eb']) {
     const selector = light ? '.app.light' : '.app'
-    const ink = rgb(token(selector, '--ink'))
-    const shellLevel = percent(token(selector, '--shell-l')) * 255
-    for (const accent of ['#000000', '#ffffff']) {
-      const shell = composite(rgb(accent), Array(3).fill(shellLevel), percent(token('.app', '--shell')))
-      for (const veil of light ? ['--wash', '--hover'].map(name => percent(token('.app', name))) : darkVeils) {
-        let lastBacking = 1
-        for (const opacity of [.15, .4, .72, 1]) {
-          const alpha = surfaceAlpha(opacity, light, false)
-          const backing = light ? 0 : updateBaseAlpha(alpha, accent, 240, 0, veil)
-          expect(backing).toBeLessThanOrEqual(lastBacking)
-          lastBacking = backing
-          const surface = composite(shell, rgb(desktop), alpha)
-          const base = composite(shell, surface, backing)
-          expect(contrast(ink, composite(ink, base, veil))).toBeGreaterThanOrEqual(4.5)
-          if (!light && backing > 0) {
-            const whiteSurface = composite(shell, rgb('#ffffff'), alpha)
-            const weaker = composite(ink, composite(shell, whiteSurface, backing - .01), veil)
-            expect(contrast(ink, weaker.map(Math.ceil))).toBeLessThan(4.5)
-          }
-          if (opacity === 1) expect(backing).toBe(0)
+    const shell = shellRgb(light, accent, 240, 0)
+    const glass = glassPalette(light, alpha, shell, measure)
+    const surface = mixRgb(shell, wallpaper, alpha)
+    const smoked = mixRgb(shell, surface, glass.smoke)
+    const modal = mixRgb(shell, light ? [0,0,0] : [255,255,255], glass.modal)
+    const color = (value: string) => {
+      const state = glass.states.find(state => value.startsWith('var(--state-' + state.name + '-text,'))
+      return state?.text ?? rgbFromHex(value)
+    }
+    const colors = [...names.map(name => color(token(selector, name))),
+      ...flowNames.map(name => color(token(light ? '.app.light .flow' : '.flow', name)))]
+    const ink = colors[0]!
+    const accentInk = mixRgb(rgbFromHex(accent), ink, accentStrength(accent, light, glass.contrastBackground) / 100)
+    const pole: RGB = light ? [255,255,255] : [0,0,0]
+    const veilAlpha = (name: string) => Number(token(selector, name).match(/([\d.]+)%/)?.[1]) / 100
+    const hover = veilAlpha('--hover'), selected = veilAlpha('--selected'), wash = veilAlpha('--wash')
+    expect([hover, selected]).toEqual(light ? [.225,.45] : [.15,.3])
+    for (const background of [smoked, modal]) {
+      const backgrounds = [background, mixRgb(pole, background, wash), mixRgb(pole, background, hover),
+        mixRgb(pole, background, selected), mixRgb(pole, mixRgb(pole, background, selected), hover),
+        mixRgb(ink, background, .03)]
+      for (const actual of backgrounds) {
+        for (const color of [...colors, accentInk]) expect(contrastRatio(color, actual), JSON.stringify({color,actual,alpha,light,accent})).toBeGreaterThanOrEqual(4.5)
+        for (const state of glass.states) {
+          expect(contrastRatio(state.text, actual), state.name + ' text').toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(state.mark, actual), state.name + ' mark').toBeGreaterThanOrEqual(3)
         }
       }
-      for (const veil of ['--wash', '--hover']) {
-        expect(contrast(ink, composite(ink, shell, percent(token('.app', veil))))).toBeGreaterThanOrEqual(4.5)
-      }
     }
+    for (const veil of [.12,.14]) {
+      const backing = updateBaseAlpha(glass.background, shell, ink, veil)
+      expect(contrastRatio(ink, mixRgb(ink, mixRgb(shell, smoked, backing), veil))).toBeGreaterThanOrEqual(4.5)
+    }
+    const terminal = terminalTheme(light, 'hive-dark', rgbHex(glass.background))
+    expect(terminal.minimumContrastRatio).toBe(4.5)
+    expect(terminal.theme.background).toBe(rgbHex(glass.background) + '00')
   }
 })
 
-it('removes the dark backing when the ink veil alone has enough contrast', () => {
-  expect(updateBaseAlpha(.72, '#000000', 240, 0)).toBe(0)
-  expect(updateBaseAlpha(.8, '#4c9df8', 240, 0)).toBe(0)
-  expect(updateBaseAlpha(.8, '#4c9df8', 240, 0, .14)).toBe(0)
-  expect(updateBaseAlpha(.72, '#ffffff', 240, 0)).toBeGreaterThan(0)
-  expect(updateBaseAlpha(.85, '#ffffff', 240, 0, .14)).toBe(0)
+it('keeps dark glass clear on black and below 60% total opacity on mid green', () => {
+  for (const accent of ['#ffffff','#000000','#2563eb']) {
+    const shell = shellRgb(false, accent, 240, 0)
+    expect(glassPalette(false, .15, shell, { darkest: 0, brightest: 0 }).smoke).toBe(0)
+    const green = luminance([204,219,197])
+    const smoke = glassPalette(false, .15, shell, { darkest: green, brightest: green }).smoke
+    expect(.15 + .85 * smoke).toBeLessThanOrEqual(.6)
+  }
+})
+
+it('subscribes before fetching wallpaper and ignores older reads', async () => {
+  let changed: (() => void) | undefined
+  const reads: ((bytes: Uint8Array) => void)[] = []
+  const api = {
+    on: (_event: string, listener: () => void) => { changed = listener; return () => { changed = undefined } },
+    system: { wallpaper: () => {
+      expect(changed).toBeDefined()
+      return new Promise<Uint8Array>(resolve => reads.push(resolve))
+    } }
+  } as unknown as HiveApi
+  const disconnect = connectWallpaper(api, async bytes => ({ darkest: bytes![0]! / 10, brightest: bytes![0]! / 10 }))
+  changed!()
+  reads[1]!(new Uint8Array([8]))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(getWallpaper()).toEqual({ darkest: .8, brightest: .8 })
+  reads[0]!(new Uint8Array([1]))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(getWallpaper()).toEqual({ darkest: .8, brightest: .8 })
+  changed!()
+  disconnect()
+  reads[2]!(new Uint8Array([2]))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(getWallpaper()).toEqual({ darkest: .8, brightest: .8 })
+})
+
+it('keeps state marks more colorful while adjusting state text for contrast', () => {
+  for (const light of [false, true]) {
+    const shell = shellRgb(light, '#ffffff', 240, 0)
+    const backdrop = light ? 0 : 1
+    const palette = glassPalette(light, .15, shell, { darkest: backdrop, brightest: backdrop })
+    expect(palette.states.some(state => state.mark.some((channel, i) => channel !== state.text[i]))).toBe(true)
+    for (const state of palette.states) {
+      const chroma = (rgb: RGB) => Math.max(...rgb) - Math.min(...rgb)
+      expect(chroma(state.mark), state.name).toBeGreaterThanOrEqual(chroma(state.text))
+      expect(chroma(state.mark), state.name).toBeGreaterThan(30)
+    }
+  }
 })

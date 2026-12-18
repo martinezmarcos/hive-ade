@@ -43,7 +43,7 @@ export function useGlide(container: RefObject<HTMLElement | null>, scope: string
       const to = places.get(el.dataset.glide!)
       const from = before.places.get(el.dataset.glide!)
       if (!to) continue
-      if (!from) el.animate([{ opacity: 0 }, {}], TIMING)
+      if (!from) el.animate([{ transform: "translateY(2px)" }, { transform: "none" }], TIMING)
       else if (from[0] !== to[0] || from[1] !== to[1])
         // Added on top of a slide still under way, so a second change never makes it jump.
         el.animate([{ transform: `translate(${from[0] - to[0]}px, ${from[1] - to[1]}px)` }, { transform: 'none' }], {

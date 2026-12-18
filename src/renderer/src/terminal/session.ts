@@ -7,7 +7,11 @@ import { hive } from '../api'
 import { data, report, run } from '../state/data'
 import { orderedOutput } from './stream'
 import { terminalTheme } from './theme'
+import { appearanceGlass } from '../state/appearance'
+import { getWallpaper } from '../state/wallpaper'
+import { rgbHex, worstSurface } from '../state/glass'
 import { patchWebgl } from './webgl'
+import { createMessageBoxes } from './messageBoxes'
 
 export const screens = new Map<string, Terminal>()
 export const pasteClipboard = new WeakMap<Terminal, () => void>()
@@ -51,6 +55,11 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   term.open(host)
   screens.set(id, term)
   let gpu: WebglAddon | undefined
+  const boxes = createMessageBoxes(term, host, () => {
+    const info = data().terminals.find(terminal => terminal.id === id)
+    return (info?.agent?.id ?? info?.shellAgent) === 'claude'
+  })
+  term.onRender(() => boxes.render())
   let mode: string | undefined
   let live = true
   let attached = false
@@ -66,8 +75,18 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   }
   function configure(s: Settings, light: boolean) {
     const t = s.terminal
-    const appearance = terminalTheme(light, t.theme)
+    const wallpaper = getWallpaper()
+    const glass = appearanceGlass(s, light, data().system?.transparentWindow ?? true, wallpaper)
+    const opacity = Math.max(glass.smoke, s.appearance.panelOpacity, t.backgroundOpacity)
+    const total = glass.alpha + (1 - glass.alpha) * opacity
+    const reference = worstSurface(glass.shell, wallpaper, total, light)
+    const appearance = terminalTheme(light, t.theme, rgbHex(reference))
     host.style.backgroundColor = appearance.hostBackground
+    const forcedLight = !light && t.theme === 'hive-light'
+    boxes.configure(glass.shell, s.appearance.accent, {
+      darkest: forcedLight ? [245, 245, 245] : worstSurface(glass.shell, wallpaper, total, true),
+      brightest: forcedLight ? [245, 245, 245] : worstSurface(glass.shell, wallpaper, total, false)
+    }, wallpaper.hue)
     const reduced = s.appearance.reduceEffects || matchMedia('(prefers-reduced-motion: reduce)').matches
     term.options = {
       fontFamily: '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, "Cascadia Mono", Consolas, monospace',
@@ -81,15 +100,17 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
     }
     if (mode !== t.gpu) {
       gpu?.dispose()
+      boxes.dispose()
       gpu = undefined
       mode = t.gpu
       if (mode !== 'off') {
         try {
           gpu = new WebglAddon()
           term.loadAddon(gpu)
-          patchWebgl(gpu)
+          patchWebgl(gpu, boxes)
           gpu.onContextLoss(() => {
             gpu?.dispose()
+            boxes.dispose()
             gpu = undefined
           })
         } catch {
@@ -158,6 +179,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
     configure,
     dispose() {
       live = false
+      boxes.dispose()
       off()
       observer.disconnect()
       clearTimeout(fitTimer)

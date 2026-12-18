@@ -16,7 +16,7 @@ class Atlas {
 }
 
 class Painter {
-  _updateRectangle(vertices: { attributes: Float32Array }, at: number, _fg: number, _bg: number) {
+  _updateRectangle(vertices: { attributes: Float32Array }, at: number, _fg: number, _bg: number, ..._rest: number[]) {
     vertices.attributes[at + 7] = 1
   }
 }
@@ -88,4 +88,37 @@ it('patches an atlas acquired after the addon has loaded', () => {
   patchWebgl({ _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0])
   renderer._refreshCharAtlas()
   expect(glyph(renderer._charAtlas!)).toEqual(dimForegroundColor(0xffffffff, 0xb0b0b000))
+})
+
+it('clears only matching explicit message rectangles and refreshes their background model when boundaries change', () => {
+  const painter = Object.assign(new Painter(), { updateBackgrounds: vi.fn() })
+  const renderer = {
+    _rectangleRenderer: { value: painter },
+    _model: {},
+    _updateModel(_start: number, _end: number) {},
+    renderRows(start: number, end: number) { this._updateModel(start, end) }
+  }
+  const boxes = { rectangles: new Map([[1, 0x323232]]), prepare: vi.fn(() => true), dispose: vi.fn(), selectionIntersects: vi.fn((_row: number, _start: number, _end: number) => false) }
+  patchWebgl({ _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0], boxes as unknown as Parameters<typeof patchWebgl>[1])
+  renderer.renderRows(0, 2)
+  expect(painter.updateBackgrounds).toHaveBeenCalledWith(renderer._model)
+  const vertices = { attributes: new Float32Array(8) }
+  painter._updateRectangle(vertices, 0, 0, 0x3323232, 0, 80, 1)
+  expect(vertices.attributes[7]).toBe(0)
+  painter._updateRectangle(vertices, 0, 0, 0x3323232, 0, 80, 2)
+  expect(vertices.attributes[7]).toBe(1)
+  painter._updateRectangle(vertices, 0, 0, 0x3333333, 0, 80, 1)
+  expect(vertices.attributes[7]).toBe(1)
+  painter._updateRectangle(vertices, 0, 0x4000000, 0x3323232, 0, 80, 1)
+  expect(vertices.attributes[7]).toBe(1)
+  boxes.selectionIntersects.mockImplementation((row, start, end) => row === 1 && start < 12 && end > 4)
+  renderer.renderRows(0, 2)
+  painter._updateRectangle(vertices, 0, 0, 0x3323232, 4, 12, 1)
+  expect(vertices.attributes[7]).toBe(1)
+  painter._updateRectangle(vertices, 0, 0, 0x3323232, 12, 80, 1)
+  expect(vertices.attributes[7]).toBe(0)
+  boxes.rectangles.clear()
+  renderer.renderRows(0, 2)
+  painter._updateRectangle(vertices, 0, 0, 0x3323232, 0, 80, 1)
+  expect(vertices.attributes[7]).toBe(1)
 })

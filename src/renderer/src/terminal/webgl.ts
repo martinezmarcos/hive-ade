@@ -1,11 +1,14 @@
+import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
-import { dimForegroundColor, LIGHT_CONTRAST_BACKGROUND } from './theme'
+import { dimForegroundColor } from './theme'
+import type { MessageBoxes } from './messageBoxes'
 
 type Vertices = { attributes: Float32Array }
-type Painter = { _updateRectangle: (v: Vertices, at: number, fg: number, bg: number, ...rest: number[]) => void }
+type Painter = { updateBackgrounds?: (model: unknown) => void; _updateRectangle: (v: Vertices, at: number, fg: number, bg: number, ...rest: number[]) => void }
 type Color = { css: string; rgba: number }
 type Atlas = {
   _config?: { minimumContrastRatio: number; colors?: { background?: Color } }
+  _resolveBackgroundRgba?: (bgColorMode: number, bgColor: number, inverse: boolean) => number
   _getForegroundColor?: (bg: number, bgColorMode: number, bgColor: number, fg: number, fgColorMode: number,
     fgColor: number, inverse: boolean, dim: boolean, bold: boolean, exclude: boolean) => Color
 }
@@ -13,10 +16,15 @@ type Renderer = {
   _rectangleRenderer?: { value?: Painter }
   _gl?: WebGL2RenderingContext
   _charAtlas?: Atlas
+  _terminal?: Terminal
+  _model?: { selection?: { isCellSelected: (terminal: Terminal, x: number, y: number) => boolean } }
+  _updateModel?: (start: number, end: number) => void
+  renderRows?: (start: number, end: number) => void
   _refreshCharAtlas?: () => void
   _initializeWebGLState?: () => unknown
 }
 
+const messagePainters = new WeakMap<object, { boxes: MessageBoxes; selected: (row: number, start: number, end: number) => boolean }>()
 const patchedPainters = new WeakSet<object>()
 const patchedAtlases = new WeakSet<object>()
 const patchedRenderers = new WeakSet<object>()
@@ -35,7 +43,12 @@ function clearDefaultBackground(renderer: Renderer) {
   const INVERSE = 0x4000000, COLOR_MODE = 0x3000000, ALPHA = 7
   proto._updateRectangle = function (vertices, at, fg, bg, ...rest) {
     original.call(this, vertices, at, fg, bg, ...rest)
-    if (!(fg & INVERSE) && !(bg & COLOR_MODE)) vertices.attributes[at + ALPHA] = 0
+    const message = messagePainters.get(this)
+    if (!(fg & INVERSE) && (!(bg & COLOR_MODE) ||
+        ((bg & COLOR_MODE) === COLOR_MODE && message?.boxes.rectangles.get(rest[2]!) === (bg & 0xffffff) &&
+          !message.selected(rest[2]!, rest[0]!, rest[1]!)))) {
+      vertices.attributes[at + ALPHA] = 0
+    }
   }
 }
 
@@ -52,16 +65,15 @@ function fixDim(renderer: Renderer) {
   const original = proto?._getForegroundColor
   if (!proto || !original || patchedAtlases.has(proto)) return
   patchedAtlases.add(proto)
-  const lightBackground = Number.parseInt(LIGHT_CONTRAST_BACKGROUND.slice(1), 16)
   proto._getForegroundColor = function (bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, dim, bold, exclude) {
     const config = this._config
     const background = config?.colors?.background
-    if (dim && !inverse && bgColorMode === 0 && config?.minimumContrastRatio === 4.5 &&
-        background && background.rgba >>> 8 === lightBackground) {
+    const reference = bgColorMode === 0 ? background?.rgba : this._resolveBackgroundRgba?.(bgColorMode, bgColor, inverse)
+    if (dim && !inverse && config?.minimumContrastRatio === 4.5 && reference !== undefined) {
       // Bypass both xterm's half-contrast cache and its dim opacity, preserving
       // the original RGB (including bold ANSI selection).
       const color = original.call(this, bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, false, bold, true)
-      return dimForegroundColor(color.rgba, background.rgba)
+      return dimForegroundColor(color.rgba, reference)
     }
     return original.call(this, bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, dim, bold, exclude)
   }
@@ -69,13 +81,43 @@ function fixDim(renderer: Renderer) {
 
 /** Private addon-webgl 0.19 hooks. Atlas prototypes are shared, but the renderer
  * and its context belong to a single addon. Reapply after context restoration. */
-export function patchWebgl(gpu: WebglAddon) {
+export function patchWebgl(gpu: WebglAddon, boxes?: MessageBoxes) {
   const renderer = (gpu as unknown as { _renderer?: Renderer })._renderer
   if (!renderer || patchedRenderers.has(renderer)) return
   patchedRenderers.add(renderer)
   clearDefaultBackground(renderer)
   fixBlend(renderer)
   fixDim(renderer)
+  const rows = renderer.renderRows
+  const updateModel = renderer._updateModel
+  let changed = false
+  if (rows && updateModel && boxes && renderer._model) {
+    renderer.renderRows = function (start, end) {
+      const painter = renderer._rectangleRenderer?.value
+      if (painter?.updateBackgrounds && patchedPainters.has(Object.getPrototypeOf(painter))) {
+        messagePainters.set(painter, { boxes, selected: (row, start, end) => {
+          const terminal = renderer._terminal
+          const selection = renderer._model?.selection
+          if (!terminal || !selection) return boxes.selectionIntersects?.(row, start, end) ?? false
+          if (!terminal.hasSelection()) return false
+          const y = row + terminal.buffer.active.viewportY
+          for (let x = start; x < end; x++) if (selection.isCellSelected(terminal, x, y)) return true
+          return false
+        } })
+        changed = boxes.prepare()
+      } else boxes.dispose()
+      rows.call(this, start, end)
+    }
+    renderer._updateModel = function (start, end) {
+      updateModel.call(this, start, end)
+      // The xterm cell model can be identical when only the group boundary
+      // changes (for example when a prompt scrolls out of the lookback).
+      if (changed) {
+        renderer._rectangleRenderer?.value?.updateBackgrounds?.(renderer._model)
+        changed = false
+      }
+    }
+  }
   const refresh = renderer._refreshCharAtlas
   if (refresh) renderer._refreshCharAtlas = function () {
     refresh.call(this)
