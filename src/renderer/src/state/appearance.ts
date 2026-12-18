@@ -7,12 +7,19 @@ export function textOnAccent(accent: string) {
 }
 
 export function surfaceAlpha(opacity: number, light: boolean, solid: boolean) {
-  return solid ? 1 : light ? 0.75 + 0.25 * opacity : opacity
+  // Clear glass over a bright desktop leaves no text colour that can be read, not even white.
+  return solid ? 1 : light ? 0.75 + 0.25 * opacity : 0.7 + 0.3 * opacity
 }
 
 export function accentStrength(accent: string, light: boolean) {
   const color = rgbFromHex(accent)
-  if (!light) return luminance(color) > .30 ? 68 : 35
+  if (!light) {
+    const shell = mixRgb(color, [12.75, 12.75, 12.75], .09)
+    const surface = mixRgb(shell, [255, 255, 255], surfaceAlpha(.15, false, false))
+    let strength = luminance(color) > .30 ? 68 : 35
+    while (strength > 0 && contrastRatio(mixRgb(color, rgbFromHex('#f5f6f7'), strength / 100), surface) < 4.5) strength--
+    return strength
+  }
   // Preserve the approved white accent. For other accents, use as much color
   // as the minimum-opacity glass and nested hover can support.
   if (color.every(channel => channel === 255)) return 10

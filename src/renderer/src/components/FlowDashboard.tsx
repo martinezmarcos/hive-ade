@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { AgentActivity, PullRequest } from '@shared/contract'
 import { hive } from '../api'
 import { run } from '../state/data'
@@ -14,7 +14,23 @@ function rowDetail(row: FlowRow) {
   if (p) return { state: ended(p) ? 'idle' : 'pull', text: 'PR ' + p.number + ' · ' + pullSubtitle(p) }
   return { state: 'idle', text: 'Nothing running' }
 }
-function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[]; selected?: FlowRow; userRowId: string | null; choose: (row: FlowRow) => void }) {
+type WorktreeRowProps = { row: FlowRow; current: boolean; choose: (row: FlowRow) => void }
+// Rows are built again with every step an agent takes. Only what a row shows, and the agent a click opens, count as a change.
+const WorktreeRow = memo(function WorktreeRow({ row, current, choose }: WorktreeRowProps) {
+  const detail = rowDetail(row)
+  return <li className="flow-rail-item">
+    <button className="flow-worktree-row" aria-current={current ? 'true' : undefined} onClick={() => choose(row)}>
+      <StateIcon state={detail.state}/>
+      <span className="flow-row-label"><strong title={row.name}>{row.name}</strong><small className={'flow-tone ' + detail.state} title={detail.text}>{detail.text}</small></span>
+    </button>
+  </li>
+}, (a, b) => {
+  const before = rowDetail(a.row), after = rowDetail(b.row)
+  return a.current === b.current && a.choose === b.choose && a.row.id === b.row.id && a.row.name === b.row.name &&
+    before.state === after.state && before.text === after.text && importantAgent(a.row.agents)?.id === importantAgent(b.row.agents)?.id
+})
+// The clock of the agent ticks every second. What is memoized here stays out of it, so scrolling never waits for it.
+const Worktrees = memo(function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[]; selected?: FlowRow; userRowId: string | null; choose: (row: FlowRow) => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const rows = flowRows(groups)
   const quietProject = quietProjectForChoice(groups, selected?.id, userRowId)
@@ -28,15 +44,7 @@ function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[
     { state: 'failed', label: 'Failed', count: agents.filter(a => activityState(a) === 'failed').length },
     { state: 'idle', label: 'Idle or done', count: agents.filter(a => !['needs-input', 'working', 'failed'].includes(activityState(a))).length }
   ]
-  const renderRow = (row: FlowRow) => {
-    const detail = rowDetail(row)
-    return <li key={row.id} className="flow-rail-item">
-      <button className="flow-worktree-row" aria-current={row.id === selected?.id ? 'true' : undefined} onClick={() => choose(row)}>
-        <StateIcon state={detail.state}/>
-        <span className="flow-row-label"><strong title={row.name}>{row.name}</strong><small className={'flow-tone ' + detail.state} title={detail.text}>{detail.text}</small></span>
-      </button>
-    </li>
-  }
+  const renderRow = (row: FlowRow) => <WorktreeRow key={row.id} row={row} current={row.id === selected?.id} choose={choose}/>
   return <section className="flow-tile flow-worktrees">
     <header className="flow-tile-head"><h2>Worktrees</h2><div className="flow-counts">{counts.filter(c => c.count > 0).map(c =>
       <span key={c.state} className={'flow-tone ' + c.state} title={c.label + ': ' + c.count}><StateIcon state={c.state}/><span className="flow-sr">{c.label}: </span>{c.count}</span>)}</div></header>
@@ -58,7 +66,7 @@ function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[
       </section>)}
     </div>
   </section>
-}
+})
 function ChangesSummary({ row }: { row: FlowRow }) {
   const changes = row.tree?.changes
   return changes ? <span className="flow-delta"><span className="flow-added">+{changes.additions}</span><span className="flow-removed">−{changes.deletions}</span></span> : null
@@ -73,12 +81,15 @@ function Changes({ row }: { row: FlowRow }) {
       <i style={{ flex: changes.additions }}/><i style={{ flex: changes.deletions }}/></div>}
   </section>
 }
-function PullRow({ pull, project }: { pull: PullRequest; project?: string }) {
+const PullRow = memo(function PullRow({ pull, project }: { pull: PullRequest; project?: string }) {
   return <button className="flow-pull-row" onClick={() => run(hive.system.openExternal(pull.url))} title={'Open PR ' + pull.number + ' on GitHub'}>
     <span className={'flow-tone ' + (ended(pull) ? 'idle' : 'pull')}><Icon name="pullRequest" size={16}/></span>
     <span className="flow-row-label"><strong title={pull.title}>{pull.title}</strong><small>PR {pull.number} · {pullSubtitle(pull)}{project && ' · ' + project}</small></span>
   </button>
-}
+})
+const Pulls = memo(function Pulls({ groups, pulls }: { groups: FlowGroup[]; pulls: PullRequest[] }) {
+  return <section className="flow-tile flow-pulls"><h2>Pull requests</h2><div className="flow-pull-list">{visiblePulls(pulls).map(p => <PullRow key={p.projectId + ':' + p.number} pull={p} project={groups.find(g => g.project.id === p.projectId)?.project.name}/>)}</div></section>
+})
 function MainTile({ row, agent, choose, now }: { row: FlowRow; agent?: AgentActivity; choose: (row: FlowRow, a?: AgentActivity) => void; now: number }) {
   const parent = row.agents.find(a => a.id === agent?.parentId)
   const roots = rootAgents(row)
@@ -143,10 +154,10 @@ export function FlowDashboard({ groups, pulls, activityReady }: { groups: FlowGr
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
   }, [agent?.id, agent?.state])
-  const choose = (row: FlowRow, a = importantAgent(row.agents)) => {
+  const choose = useCallback((row: FlowRow, a = importantAgent(row.agents)) => {
     setUserRowId(row.id)
     setChoice({ rowId: row.id, agentId: a?.id ?? null })
-  }
+  }, [])
   const side = tiles.needs || tiles.changes || tiles.pulls
   const calm = !!row && !agent?.question && !agent?.steps.length && !tiles.next && !tiles.subagents
   return <div className="flow-scroll"><div className={'flow-dashboard' + (side ? ' has-side' : '') + (calm ? ' is-calm' : '')}>
@@ -161,7 +172,7 @@ export function FlowDashboard({ groups, pulls, activityReady }: { groups: FlowGr
     {side && <div className="flow-side">
       {tiles.needs && <Needs rows={rows} selected={row} choose={choose}/>}
       {tiles.changes && row && <Changes row={row} key={row.id}/>}
-      {tiles.pulls && <section className="flow-tile flow-pulls"><h2>Pull requests</h2><div className="flow-pull-list">{visiblePulls(pulls).map(p => <PullRow key={p.projectId + ':' + p.number} pull={p} project={groups.find(g => g.project.id === p.projectId)?.project.name}/>)}</div></section>}
+      {tiles.pulls && <Pulls groups={groups} pulls={pulls}/>}
     </div>}
     {!row && !side && <p className="flow-muted">No worktrees yet.</p>}
   </div></div>

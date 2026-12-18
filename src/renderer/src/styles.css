@@ -13,27 +13,28 @@ body,
   background: transparent;
 }
 .app {
-  --ink: #e7e8e9;
-  --muted: #c4c6cb;
-  --faint: #b6b9bf;
-  --shell-l: 9%;
+  --ink: #f5f6f7;
+  --muted: #d8dade;
+  --faint: #d4d6da;
+  --shell-l: 5%;
   --card-l: 7%;
   --modal-l: 14%;
   --line-opacity: 12%;
   --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
-  --wash: color-mix(in srgb, var(--ink) 6%, transparent);
+  /* Smoked, so a tile is darker than the glass around it and its text reads over a bright desktop. */
+  --wash: rgb(0 0 0 / 22%);
   --hover: color-mix(in srgb, var(--ink) 10%, transparent);
   --accent-ink: color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink));
-  --green: #98c6a2;
-  --red: #e2a197;
-  --amber: #e7bf7d;
+  --green: #bfdcc5;
+  --red: #f0cdc8;
+  --amber: #eed1a1;
   --mark-l: 68%;
-  --syn-keyword: #c8a5ee;
-  --syn-string: #a5d0a0;
-  --syn-number: #e5b683;
-  --syn-function: #8fbdf2;
-  --syn-type: #e3cc8c;
-  --syn-property: #9fd2d6;
+  --syn-keyword: #e0cdf5;
+  --syn-string: #bdddba;
+  --syn-number: #eed0ae;
+  --syn-function: #bcd7f7;
+  --syn-type: #e7d49d;
+  --syn-property: #b4dcdf;
   /* One pace for everything that moves or appears. See components/glide.ts. */
   --t: 0.24s;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
@@ -64,6 +65,7 @@ body,
   --red: #611e19;
   --amber: #4d2d00;
   --mark-l: 38%;
+  --wash: color-mix(in srgb, var(--ink) 6%, transparent);
   --syn-keyword: #482065;
   --syn-string: #183e25;
   --syn-number: #4d2b00;
@@ -2180,14 +2182,30 @@ mark {
   }
 }
 .view button.primary:not(:disabled) {
-  background: var(--ink);
-  border-color: transparent;
   color: hsl(var(--hue) var(--sat) var(--card-l));
   font-weight: 550;
-  &:hover {
-    background: color-mix(in srgb, var(--ink) 86%, transparent);
-  }
 }
+/* Light falls on the filled buttons from above: a bright rim, a sheen that ends halfway and a darker foot. */
+.view button.primary:not(:disabled),
+.flow button.flow-primary {
+  --fill: var(--ink);
+  --sheen: 75%;
+  --foot: 14%;
+  background: linear-gradient(
+    color-mix(in srgb, white var(--sheen), var(--fill)),
+    color-mix(in srgb, white calc(var(--sheen) / 3), var(--fill)) 49%,
+    var(--fill) 51%,
+    color-mix(in srgb, black var(--foot), var(--fill))
+  );
+  border-color: color-mix(in srgb, black 20%, var(--fill));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 18%);
+}
+.app.light :is(.view button.primary:not(:disabled), .flow button.flow-primary) {
+  --sheen: 24%;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 14%);
+}
+:is(.view button.primary, .flow button.flow-primary):not(:disabled):hover { filter: brightness(1.06) }
+:is(.view button.primary, .flow button.flow-primary):not(:disabled):active { filter: brightness(.92) }
 .prose {
   margin-top: 18px;
   white-space: pre-wrap;
@@ -3015,17 +3033,17 @@ button.link {
 .flow {
   --flow-on-primary: #141414;
   --flow-card: var(--wash);
-  --flow-text: #f2f2f2;
-  --flow-secondary: #a6a6a6;
+  --flow-text: #f5f6f7;
+  --flow-secondary: #d4d6da;
   --flow-border: var(--line);
   --flow-soft: var(--hover);
   --flow-line: color-mix(in srgb, var(--ink) 25%, transparent);
   --flow-log: color-mix(in srgb, var(--ink) 4%, transparent);
-  --flow-working: #5cc9b5;
-  --flow-needs: #f08cb0;
-  --flow-pull: #b3a1f7;
-  --flow-added: #8fce7e;
-  --flow-removed: #ee8a80;
+  --flow-working: #a0e0d4;
+  --flow-needs: #f8c6d8;
+  --flow-pull: #d7cdfb;
+  --flow-added: #b5dfaa;
+  --flow-removed: #f7c8c3;
   --accent-ink: var(--flow-text);
   container-type: size;
   position: relative;
@@ -3087,12 +3105,12 @@ button.link {
 .flow button { min-height: 44px; min-width: 44px; border-radius: 8px; color: inherit; text-align: left; }
 .flow button:focus-visible, .flow pre:focus-visible, .flow-focus-target:focus-visible { outline: 2px solid var(--flow-text); outline-offset: -2px }
 .flow button:disabled { opacity: 1; cursor: default }
-.flow button:not(:disabled):is(:hover, :active) { background: var(--flow-soft) }
+.flow button:not(:disabled, .flow-primary):is(:hover, :active) { background: var(--flow-soft) }
 .flow-button, .flow-load-error button {
   display: inline-flex; align-items: center; justify-content: center; padding: 0 16px;
   background: var(--flow-soft); border: 1px solid var(--flow-border); font-size: .933em; font-weight: 500; overflow-wrap: anywhere;
 }
-.flow button.flow-primary, .flow button.flow-primary:not(:disabled):is(:hover, :active) { background: var(--flow-text); color: var(--flow-on-primary); border-color: var(--flow-text) }
+.flow button.flow-primary { color: var(--flow-on-primary) }
 .flow button.flow-primary:focus-visible { outline-color: var(--flow-on-primary); outline-offset: -4px }
 .flow-load-error { padding: 0 20px; color: var(--flow-secondary) }
 .flow-load-error button { margin-left: 8px }
@@ -3178,7 +3196,7 @@ button.link {
 @container (width >= 1080px) {
   /* List contents must not set the dashboard's intrinsic height. */
   .flow-side > .flow-pulls { contain: size; min-height: 120px }
-  .flow-pull-list { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-color: var(--flow-line) transparent }
+  .flow-pull-list { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--flow-line) transparent }
   .flow-pulls > h2 { flex: none }
   .flow-dashboard.is-calm { grid-template-columns: minmax(0, 372fr) minmax(0, 992fr); grid-template-rows: auto minmax(0, 1fr) }
   .flow-dashboard.is-calm .flow-worktrees { grid-column: 1; grid-row: 1 / span 2 }
@@ -3190,7 +3208,9 @@ button.link {
 @container (700px <= width < 1080px) {
   .flow-scroll { padding: 20px }
   .flow-dashboard, .flow-dashboard.has-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) }
-  .flow-worktrees { grid-column: 1; grid-row: 1 / span 2; height: max(300px, calc(100cqh - 40px)) }
+  .flow-worktrees { grid-column: 1; grid-row: 1 / span 2; height: auto; position: static }
+  /* The page is what scrolls here. A list scrolling inside it would hold the wheel at each end. */
+  .flow-worktree-scroll { overflow: visible }
   .flow-middle, .flow-side { grid-column: 2 }
   .flow-dashboard:not(.has-side) .flow-worktrees { grid-row: 1 }
   .flow-dashboard:not(:has(.flow-worktrees)) { grid-template-columns: minmax(0, 1fr) }
@@ -3203,7 +3223,8 @@ button.link {
   .flow-middle, .flow-side, .flow-extras { display: contents }
   .flow-needs { order: 0 }
   .flow-main { order: 1; padding: 16px }
-  .flow-worktrees { order: 2; height: auto; max-height: max(270px, min(420px, 65cqh)); align-self: stretch; position: static }
+  .flow-worktrees { order: 2; height: auto; align-self: stretch; position: static }
+  .flow-worktree-scroll { overflow: visible }
   .flow-next, .flow-subagents, .flow-changes, .flow-pulls { order: 3; min-height: 0 !important }
   .flow-tile { flex: none !important }
 }
