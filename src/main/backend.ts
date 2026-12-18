@@ -16,6 +16,7 @@ import { createEvents } from './services/events'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
 import { createInstaller, reopen } from './services/installer'
+import { Wallpaper } from './services/wallpaper'
 import { Updates } from './services/updates'
 import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
@@ -186,6 +187,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   })
   openbot.start()
 
+  const wallpaper = new Wallpaper({ home: app.getPath('home'), emit })
+  if (transparentWindow) void wallpaper.start()
+
   const pulls = new Pulls({ projects: () => projects.list(), list: ghList(env), emit })
 
   const stats = new Stats({
@@ -234,6 +238,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         const result = await dialog.showOpenDialog(requireWindow(), { properties: ['openDirectory', 'createDirectory'] })
         return result.canceled ? null : (result.filePaths[0] ?? null)
       },
+      wallpaper: () => wallpaper.read(),
       openExternal: async (url) => {
         const protocol = URL.canParse(url) ? new URL(url).protocol : ''
         if (protocol !== 'http:' && protocol !== 'https:') throw new HiveError('invalid', 'Only web links can be opened.')
@@ -315,6 +320,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       automations.dispose()
       activity.dispose()
       openbot.dispose()
+      wallpaper.dispose()
       stats.dispose()
       accounts.dispose()
       updates.dispose()
