@@ -12,6 +12,7 @@ const BATCH_MS = 5
 /** Stop reading the process above this many unparsed characters, and go on below the lower mark. */
 const HIGH_WATER = 1_000_000
 const LOW_WATER = 200_000
+const ASK_CURSOR = '\x1b[6n'
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
 
@@ -34,6 +35,8 @@ export class Session {
   private seq = 0
   private batch = ''
   private batchTimer: NodeJS.Timeout | null = null
+  /** For each chunk the headless screen has not parsed yet, whether the window got it too. */
+  private readonly parsing: boolean[] = []
   /** Characters the headless screen has not parsed yet. */
   private unparsed = 0
   /** Chunks sent to the window and not confirmed yet. */
@@ -79,13 +82,26 @@ export class Session {
       }
       return true
     })
-    // Programs ask the terminal questions (cursor position, colors). With no window, answer here.
+    // Programs ask the terminal questions (cursor position, colors). The window answers those it
+    // gets. What was here before it attached reaches it as a snapshot, which has no questions in it.
     this.screen.onData((reply) => {
-      if (!this.attached) this.write(reply)
+      if (!this.parsing[0]) this.write(reply)
     })
 
     let initialInput = spec.initialInput
-    this.pty.onData((data) => {
+    // A console that goes on below old text first asks where that ends, and after a short wait starts
+    // at the top, over it. A window may still be loading, so this one is always answered here.
+    let asksCursor = windows && !!spec.screen
+    this.pty.onData((output) => {
+      let data = output
+      if (asksCursor && data.includes(ASK_CURSOR)) {
+        asksCursor = false
+        data = data.replace(ASK_CURSOR, '')
+        this.screen.write('', () => {
+          const { cursorX, cursorY } = this.screen.buffer.active
+          this.write(`\x1b[${cursorY + 1};${cursorX + 1}R`)
+        })
+      }
       if (initialInput !== undefined) {
         const text = initialInput
         initialInput = undefined
@@ -110,7 +126,9 @@ export class Session {
     this.batch = ''
     this.seq += 1
     this.unparsed += data.length
+    this.parsing.push(this.attached)
     this.screen.write(data, () => {
+      this.parsing.shift()
       this.unparsed -= data.length
       this.applyPressure()
     })
