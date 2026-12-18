@@ -1,12 +1,12 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import { HiveError, type OpenBotAgent, type OpenBotRequest } from '@shared/contract'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { HiveError, type OpenBotAgent, type OpenBotRequest, type OpenBotState } from '@shared/contract'
 import { hive } from '../api'
 import { run } from '../state/data'
 import { useOpenBot, revealOpenBot } from '../state/openbot'
 import { openBotAgents } from '../state/openbotRules'
 import { Choice } from './Choice'
 import { OpenBotFace } from './OpenBotFace'
-import { answersComplete, approvalDetails, canAllow, type Answers } from '../state/openbotActions'
+import { answersComplete, approvalDetails, canAllow, openBotMessageNote, openBotQuestionNote, openBotSendNote, type Answers } from '../state/openbotActions'
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 const openBot = () => run(hive.openbot.open())
@@ -89,7 +89,8 @@ function ApprovalRequest({ agent, request }: { agent: OpenBotAgent; request: Ext
   </section>
 }
 
-export function OpenBotRequests({ agent }: { agent: OpenBotAgent }) {
+export function OpenBotRequests({ agent, status }: { agent: OpenBotAgent; status: OpenBotState['status'] | undefined }) {
+  const note = openBotQuestionNote(agent, status)
   // Keep the question draft keyed by request identity, across snapshots.
   return <div className="flow-question">
     {agent.reachable && agent.requests.length ? agent.requests.map(request =>
@@ -99,12 +100,12 @@ export function OpenBotRequests({ agent }: { agent: OpenBotAgent }) {
     ) : <>
       <p>{agent.question || 'It needs you in OpenBot'}</p>
       <div className="flow-options"><button className="flow-button flow-primary" onClick={openBot}>Answer in OpenBot</button></div>
-      {!agent.reachable && <p className="flow-muted">To answer here, turn on Local scripts for this agent in OpenBot, under Permissions. Any program on this computer can then message it too.</p>}
+      {note && <p className="flow-muted">{note}</p>}
     </>}
   </div>
 }
 
-export function OpenBotMessage({ agent }: { agent: OpenBotAgent }) {
+export function OpenBotMessage({ agent, status }: { agent: OpenBotAgent; status: OpenBotState['status'] | undefined }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -118,7 +119,10 @@ export function OpenBotMessage({ agent }: { agent: OpenBotAgent }) {
     catch (reason) { setError(messageOf(reason)) }
     finally { sending.current = false; setBusy(false) }
   }
-  if (!agent.reachable) return null
+  if (!agent.reachable) {
+    const note = openBotMessageNote(agent, status)
+    return note && <p className="flow-muted">{note}</p>
+  }
   return <form className="openbot-message" onSubmit={e => { e.preventDefault(); void send() }}>
     <textarea rows={2} aria-label={'Message ' + agent.name} placeholder={'Message ' + agent.name} value={text} disabled={busy || !agent.reachable}
       onChange={e => { setText(e.target.value); setSent(false) }} onKeyDown={e => {
@@ -133,22 +137,29 @@ export function OpenBotMessage({ agent }: { agent: OpenBotAgent }) {
 
 export function SendToOpenBot({ draft }: { draft: string }) {
   const { state } = useOpenBot()
-  const agents = openBotAgents(state).filter(agent => agent.reachable)
+  const installedAgents = openBotAgents(state)
+  const agents = installedAgents.filter(agent => agent.reachable)
   const [open, setOpen] = useState(false)
   return <>
-    {!!agents.length && <button className="flow-button openbot-send-button" onClick={() => setOpen(true)}>Send to OpenBot</button>}
-    {open && <SendDialog agents={agents} draft={draft} close={() => setOpen(false)}/>}
+    {!!installedAgents.length && <button className="flow-button openbot-send-button" onClick={() => setOpen(true)}>Send to OpenBot</button>}
+    {open && <SendDialog agents={agents} status={state?.status} draft={draft} close={() => setOpen(false)}/>}
   </>
 }
-function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: string; close: () => void }) {
+function SendDialog({ agents, status, draft, close }: { agents: OpenBotAgent[]; status: OpenBotState['status'] | undefined; draft: string; close: () => void }) {
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '')
+  const firstAgentId = agents[0]?.id
+  const selectedId = agentId || firstAgentId || ''
+  useEffect(() => {
+    if (!agentId && firstAgentId) setAgentId(firstAgentId)
+  }, [agentId, firstAgentId])
+  const note = openBotSendNote(status, agents.length)
   const [text, setText] = useState(draft)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState<OpenBotAgent | null>(null)
   const sending = useRef(false)
-  const agent = agents.find(a => a.id === agentId)
+  const agent = agents.find(a => a.id === selectedId)
   useLayoutEffect(() => {
     if (!dialog) return
     dialog.showModal()
@@ -165,10 +176,10 @@ function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: s
   return <dialog ref={setDialog} className="openbot-send-dialog" aria-label="Send to OpenBot" onCancel={e => { e.preventDefault(); if (!busy) close() }}>
     <form onSubmit={e => { e.preventDefault(); void send() }}>
       <h2>Send to OpenBot</h2>
-      {sent ? <p role="status" className="openbot-name"><OpenBotFace avatar={(agents.find(a => a.id === sent.id) ?? sent).avatar}/><span>Message sent to {(agents.find(a => a.id === sent.id) ?? sent).name}.</span></p> : <>
+      {sent ? <p role="status" className="openbot-name"><OpenBotFace avatar={(agents.find(a => a.id === sent.id) ?? sent).avatar}/><span>Message sent to {(agents.find(a => a.id === sent.id) ?? sent).name}.</span></p> : note ? <p>{note}</p> : <>
         <div className="openbot-agent-picker"><span>Agent</span>
-          <Choice label="Agent" value={agentId} disabled={busy} container={dialog} onChange={setAgentId} options={[
-            ...(!agent ? [{ value: agentId, label: 'Agent unavailable' }] : []),
+          <Choice label="Agent" value={selectedId} disabled={busy} container={dialog} onChange={setAgentId} options={[
+            ...(!agent ? [{ value: selectedId, label: 'Agent unavailable' }] : []),
             ...agents.map(a => ({ value: a.id, label: a.name, icon: <OpenBotFace avatar={a.avatar}/> }))
           ]}/>
         </div>
@@ -178,6 +189,7 @@ function SendDialog({ agents, draft, close }: { agents: OpenBotAgent[]; draft: s
       </>}
       <footer><button type="button" disabled={busy} onClick={close}>{sent ? 'Close' : 'Cancel'}</button>
         {sent ? <button type="button" className="primary" onClick={() => { close(); revealOpenBot({ agentId: sent.id, routineId: null }) }}>View in Flow</button>
+          : note ? <button type="button" className="primary" disabled={busy} onClick={openBot}>Open OpenBot</button>
           : <button className="primary" disabled={busy || !agent || !text.trim()}>{busy ? 'Sending…' : 'Send'}</button>}
       </footer>
     </form>

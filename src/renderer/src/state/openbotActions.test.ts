@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { OpenBotQuestion, OpenBotRequest } from '@shared/contract'
-import { answersComplete, approvalDetails, canAllow, inboxDraft, worktreeDraft } from './openbotActions'
+import { answersComplete, approvalDetails, canAllow, inboxDraft, openBotMessageNote, openBotQuestionNote, openBotSendNote, worktreeDraft } from './openbotActions'
 
 const question = (id: string, patch: Partial<OpenBotQuestion> = {}): OpenBotQuestion => ({
   id, text: 'Choose', title: '', detail: null,
@@ -52,4 +52,28 @@ it('only shows requested approval details and explains an unknown file-change fo
     { label: 'Write paths', value: ['/third'] },
     { label: 'Network', value: 'Requested' }
   ])
+})
+
+it('explains how to message an unreachable agent when OpenBot is running or closed', () => {
+  const ada = { name: 'Ada', reachable: false, state: 'idle' as const }
+  expect(openBotMessageNote(ada, 'running')).toBe('To message Ada from Hive, open its settings in OpenBot and turn on Local scripts under Permissions. Any program on this computer can then message it too, and answer its approvals.')
+  expect(openBotMessageNote(ada, 'closed')).toBe('Open OpenBot to message Ada.')
+  expect(openBotMessageNote({ ...ada, reachable: true }, 'running')).toBeNull()
+  expect(openBotMessageNote(ada, 'absent')).toBeNull()
+})
+
+it('shows only the question access note for an unreachable agent needing input', () => {
+  const ada = { name: 'Ada', reachable: false, state: 'needs-input' as const }
+  expect(openBotMessageNote(ada, 'running')).toBeNull()
+  expect(openBotQuestionNote(ada, 'running')).toContain('Local scripts')
+  expect(openBotMessageNote(ada, 'closed')).toBeNull()
+  expect(openBotQuestionNote(ada, 'closed')).toBe('Open OpenBot to answer Ada.')
+  expect(openBotQuestionNote({ ...ada, reachable: true }, 'running')).toBeNull()
+})
+
+it('shows dialog guidance until a reachable agent arrives', () => {
+  expect(openBotSendNote('running', 0)).toBe('To message agents from Hive, open their settings in OpenBot and turn on Local scripts under Permissions. Any program on this computer can then message them too, and answer their approvals.')
+  expect(openBotSendNote('closed', 0)).toBe('Open OpenBot to message your agents.')
+  expect(openBotSendNote('running', 1)).toBeNull()
+  expect(openBotSendNote('absent', 0)).toBe('No OpenBot agents are available.')
 })

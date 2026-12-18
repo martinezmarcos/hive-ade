@@ -23,8 +23,10 @@ body,
   --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
   /* Small ink veils keep text readable over the adaptive smoke. */
   --wash: rgb(0 0 0 / 5%);
-  --hover: rgb(0 0 0 / 15%);
-  --selected: rgb(0 0 0 / 30%);
+  --hover: rgb(0 0 0 / 9%);
+  --selected: rgb(0 0 0 / 18%);
+  --selected-group: rgb(0 0 0 / 8%);
+  --selected-session: rgb(0 0 0 / 10.869%);
   --accent-ink: color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink));
   --green: var(--state-added-text, #e0fbd4);
   --red: var(--state-failed-text, #ffe8df);
@@ -68,8 +70,10 @@ body,
   --amber: #4d2d00;
   --mark-l: 38%;
   --wash: rgb(255 255 255 / 7.5%);
-  --hover: rgb(255 255 255 / 22.5%);
-  --selected: rgb(255 255 255 / 45%);
+  --hover: rgb(255 255 255 / 15%);
+  --selected: rgb(255 255 255 / 30%);
+  --selected-group: rgb(255 255 255 / 15%);
+  --selected-session: rgb(255 255 255 / 17.647%);
   --syn-keyword: #482065;
   --syn-string: #183e25;
   --syn-number: #4d2b00;
@@ -391,6 +395,9 @@ p {
 .tree-group.current {
   background: var(--selected);
   border-color: var(--line);
+}
+.tree-group.current:has(.session-link[aria-current=true]) {
+  background: var(--selected-group);
 }
 .tree-select {
   gap: 6px;
@@ -3135,6 +3142,7 @@ button.link {
 .flow-main-title h2 { font-size: 1.867em; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; color: var(--flow-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .flow-state-label { display: flex; align-items: center; gap: 7px; font-size: .867em; font-weight: 500; font-variant-numeric: tabular-nums }
 .flow-main-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px }
+.flow-main-actions.openbot-unreachable-actions { margin-top: 0 }
 .flow-agent-switch { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0 }
 .flow-agent-switch button { display: flex; gap: 6px; align-items: center; max-width: 100%; padding: 0 8px; overflow-wrap: anywhere; font-size: .867em; border: 1px solid var(--flow-border) }
 .flow-agent-switch button[aria-pressed=true] { background: var(--selected); border-color: var(--line) }
@@ -3335,6 +3343,10 @@ button:disabled { box-shadow: none }
 .app button:is([aria-current=true], [aria-pressed=true], [aria-selected=true]):not(:disabled, .tab, .tree-select, .stats-agent, .toggle, .view-switch button) {
   background: var(--selected);
   box-shadow: inset 0 0 0 1px var(--line);
+}
+/* Divide the selection veil between a current group and its current session. */
+.app .tree-group.current .session-link[aria-current=true] {
+  background: var(--selected-session);
 }
 .app .flow button:not(:disabled, .flow-primary):is([aria-current=true], [aria-pressed=true]) { background: var(--selected) }
 .app .choice-list [data-slot=select-item][data-selected] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
