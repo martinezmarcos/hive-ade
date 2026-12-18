@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -81,8 +82,39 @@ describe.skipIf(process.platform === 'win32')('accounts', () => {
     expect(service.forAgent('claude', 'system-claude')!.id).toBe('system-claude')
     expect(service.forAgent('claude', 'claude-gone')!.id).toBe(signInId)
     expect(service.forAgent('opencode', null)).toBeNull()
+    // An agent typed into a shell uses the same one, and tells which it was given.
+    const base = { HOME: home }
+    expect(service.forShell(base)).toMatchObject({ CLAUDE_CONFIG_DIR: folder, HIVE_CLAUDE_CONFIG_DIR: folder })
+    expect(service.prefix('claude', base)).toEqual([`CLAUDE_CONFIG_DIR=${folder}`, `HIVE_CLAUDE_CONFIG_DIR=${folder}`])
+    expect(service.accountAt('claude', { CLAUDE_CONFIG_DIR: `${folder}/` }, base)).toBe(signInId)
+    expect(service.accountAt('claude', {}, base)).toBe('system-claude')
+    expect(service.accountAt('claude', { CLAUDE_CONFIG_DIR: join(home, '.claude') }, base)).toBe('system-claude')
+    expect(service.accountAt('claude', { CLAUDE_CONFIG_DIR: join(home, '.claude-work') }, base)).toBeNull()
+    await api.setActive('system-claude')
+    expect(service.forShell(base)).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    expect(service.prefix('claude', base)).toEqual(['-u', 'CLAUDE_CONFIG_DIR', '-u', 'HIVE_CLAUDE_CONFIG_DIR'])
+    await api.setActive(signInId)
     store.flush()
     expect(await start().api.list()).toMatchObject([{ active: false }, { id: signInId, email: 'new@example.com', active: true }])
+  })
+  it('changes the login of a shell that is already open, but not one the user names', async () => {
+    const { api, service, phases, home } = start()
+    const base = { HOME: home, PATH: `${dir}:${process.env['PATH']}` }
+    service.start()
+    await api.list()
+    const env = { ...base, ...service.forShell(base) }
+    const who = (line: string) => execFileSync('bash', ['-c', line], { env, encoding: 'utf8' })
+    const asked = "claude auth status"
+    expect(who(asked)).toContain('me@example.com')
+    const { signInId } = await api.startSignIn('claude')
+    await ended(phases)
+    await api.setActive(signInId)
+    expect(who(asked)).toContain('new@example.com')
+    expect(who(`shopt -s expand_aliases\nalias c=claude\nc auth status`)).toContain('new@example.com')
+    expect(who(`CLAUDE_CONFIG_DIR='${join(home, '.claude')}' ${asked}`)).toContain('me@example.com')
+    await api.setActive('system-claude')
+    expect(who(asked)).toContain('me@example.com')
+    service.dispose()
   })
   it('removes a login it made, never the shared setup nor the one of the CLI', async () => {
     const { api, phases, world, home } = start()

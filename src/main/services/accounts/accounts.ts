@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { HiveError, type Account, type AccountUsage, type AgentId, type HiveApi, type ProviderId, type Settings, type SignInState } from '@shared/contract'
 import type { AgentAccount } from '../agents'
@@ -10,6 +11,7 @@ import type { Env } from '../shell-env'
 import { claude } from './claude'
 import { codex } from './codex'
 import type { Driver, SignIn, Tool } from './driver'
+import { mark, pointer, shellEnv } from './shell'
 
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000
 const CHECK_EVERY_MS = 30_000
@@ -61,6 +63,7 @@ export class Accounts {
   constructor(private readonly deps: Deps) {}
 
   start(): void {
+    void this.point().catch((error: unknown) => console.error('[hive] could not tell shells which account to use', error))
     const tick = () => {
       if (Date.now() - this.refreshedAt < this.deps.settings().accounts.usageRefreshMinutes * 60_000) return
       void this.refreshUsage().catch((error: unknown) => console.error('[hive] could not read usage', error))
@@ -92,6 +95,40 @@ export class Accounts {
     const kept = accountId && (accountId === systemId(agentId) || this.record(accountId)?.provider === agentId) ? accountId : null
     const id = kept ?? this.activeId(agentId)
     return { id, env: this.envOf(agentId, id) }
+  }
+
+  /** What a new shell gets, so an agent typed into it uses the login in use too. */
+  forShell = (base: Env): Env =>
+    shellEnv(this.deps.dir, PROVIDERS.map((provider) => ({ command: provider, variable: DRIVERS[provider].folderVariable, folder: this.inUse(provider, base) })))
+
+  /** For `env`, in front of a command that has to run with the login in use whatever its shell has. */
+  prefix = (agentId: AgentId, base: Env): string[] => {
+    if (!isManaged(agentId)) return []
+    const variable = DRIVERS[agentId].folderVariable
+    const folder = this.inUse(agentId, base)
+    return folder ? [`${variable}=${folder}`, `${mark(variable)}=${folder}`] : ['-u', variable, '-u', mark(variable)]
+  }
+
+  private inUse = (provider: Managed, base: Env): string | null => {
+    const { folderVariable } = DRIVERS[provider]
+    return this.envOf(provider, this.activeId(provider))[folderVariable] ?? base[folderVariable] ?? null
+  }
+
+  /** Tells the shells that are already open. */
+  private async point(): Promise<void> {
+    const base = await this.deps.env
+    mkdirSync(this.deps.dir, { recursive: true, mode: 0o700 })
+    for (const provider of PROVIDERS) writeFileSync(join(this.deps.dir, pointer(provider)), this.inUse(provider, base) ?? '', { mode: 0o600 })
+  }
+
+  /** The login behind the folder a running agent was given. Null when it is one Hive does not know. */
+  accountAt = (agentId: AgentId, given: Env, base: Env): string | null => {
+    if (!isManaged(agentId)) return null
+    const { folderVariable, home } = DRIVERS[agentId]
+    const usual = (env: Env) => resolve(env[folderVariable] || join(base['HOME'] ?? homedir(), home))
+    const folder = usual(given)
+    if (folder === usual(base)) return systemId(agentId)
+    return this.deps.store.value.managed.find((r) => r.provider === agentId && resolve(this.folder(r.id)) === folder)?.id ?? null
   }
 
   private async tool(provider: Managed, id: string): Promise<Tool> {
@@ -212,6 +249,7 @@ export class Accounts {
       if (account.kind === 'system') delete active[account.provider]
       else active[account.provider] = id
       store.set({ ...store.value, active })
+      await this.point()
       this.publish()
     },
     rename: async (id, label) => {
@@ -236,6 +274,7 @@ export class Accounts {
       const active = Object.fromEntries(Object.entries(store.value.active).filter(([, value]) => value !== id))
       store.set({ managed: store.value.managed.filter((r) => r.id !== id), active, labels })
       store.flush()
+      await this.point()
       rmSync(this.folder(id), { recursive: true, force: true })
       this.usages.delete(id)
       this.known = this.known!.filter((a) => a.id !== id)

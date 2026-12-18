@@ -2682,8 +2682,9 @@ button.link {
     color: var(--red);
   }
 }
+.status .usage .usage-account-name { max-width: min(110px, 14vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 @media (max-width: 900px) {
-  .status .usage span + span {
+  .status .usage .usage-window + .usage-window {
     display: none;
   }
 }

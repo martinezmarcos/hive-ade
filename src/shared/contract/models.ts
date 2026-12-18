@@ -187,6 +187,8 @@ export type TerminalInfo = {
   agent: { id: AgentId; state: AgentState; accountId: string | null; since: number } | null
   /** The agent the user typed into a plain shell, while it runs. Linux only; null elsewhere and for terminals with `agent`. */
   shellAgent: AgentId | null
+  /** The login `shellAgent` really runs with. Null without one, and when it is a login Hive does not know. */
+  shellAccountId: string | null
 }
 
 // Pull requests of the projects, read from GitHub through the `gh` CLI.

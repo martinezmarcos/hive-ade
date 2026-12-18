@@ -20,7 +20,7 @@ const FLAGS = {
 /** These answer once and leave, or serve another program. */
 const ONCE = { claude: ['-p', '--print'], codex: ['exec', 'e', 'review', 'mcp-server', 'app-server'] }
 
-const quote = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`)
+export const quote = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`)
 
 export function keptFlags(agent: 'claude' | 'codex', args: string[]): string[] {
   const { alone, value } = FLAGS[agent]
@@ -46,13 +46,38 @@ async function claudeConversation(pid: number, root: string): Promise<string | n
   }
 }
 
+/**
+ * The command that starts an agent typed into a shell again, going on with its conversation where that
+ * can be. Null when it is not an interactive one, such as `claude -p` or a sign-in.
+ */
+export async function startAgain(found: AgentProcess, base: Env): Promise<string | null> {
+  if (found.agent !== 'claude' && found.agent !== 'codex') return null
+  const args = (await readFile(`/proc/${found.pid}/cmdline`, 'utf8').catch(() => '')).split('\0').slice(1, -1)
+  if (found.agent === 'codex') {
+    // Conversations of Codex stay with the login that had them.
+    return !args[0] || args[0].startsWith('-') || args[0] === 'resume' ? ['codex', ...keptFlags('codex', args).map(quote)].join(' ') : null
+  }
+  const root = found.env['CLAUDE_CONFIG_DIR'] || join(base['HOME'] ?? homedir(), '.claude')
+  if (args.some((arg) => ONCE.claude.includes(arg)) || !(await stat(join(root, 'sessions', `${found.pid}.json`)).catch(() => null))) return null
+  return (await typedAgent(found, base, true))?.command ?? ['claude', ...keptFlags('claude', args).map(quote)].join(' ')
+}
+
+/** The process group that has the terminal, and the one of the process itself. */
+export async function foreground(pid: number): Promise<{ own: number; front: number } | null> {
+  const text = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '')
+  // The name is in parentheses and may hold anything.
+  const fields = text.slice(text.lastIndexOf(')') + 2).split(' ').map(Number)
+  return fields.length > 5 ? { own: fields[2]!, front: fields[5]! } : null
+}
+
 export const agentIn = (shell: number): Promise<AgentProcess | null> => agentUnder(shell, DEPTH)
 
 /**
  * The command that goes on with the conversation of an agent the user typed into a shell. Null when
  * there is none, or it cannot be told: only Claude Code and Codex, and only where there is a /proc.
+ * A login folder that came from Hive is left out: the next shell gets the one in use by then.
  */
-export async function typedAgent(found: AgentProcess | null, base: Env): Promise<string | null> {
+export async function typedAgent(found: AgentProcess | null, base: Env, fromHive = false): Promise<{ command: string; sessionId: string } | null> {
   if (found?.agent !== 'claude' && found?.agent !== 'codex') return null
   const { agent, pid, env } = found
   const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0').slice(1, -1)
@@ -61,6 +86,7 @@ export async function typedAgent(found: AgentProcess | null, base: Env): Promise
   const folder = env[variable]
   const id = agent === 'claude' ? await claudeConversation(pid, folder || join(homedir(), '.claude')) : await codexConversation(pid)
   if (!id) return null
-  const elsewhere = folder && folder !== base[variable] ? [`${variable}=${quote(folder)}`] : []
-  return [...elsewhere, agent, ...(agent === 'claude' ? ['--resume', id] : ['resume', id]), ...keptFlags(agent, args).map(quote)].join(' ')
+  const elsewhere = folder && !fromHive && folder !== base[variable] ? [`${variable}=${quote(folder)}`] : []
+  const command = [...elsewhere, agent, ...(agent === 'claude' ? ['--resume', id] : ['resume', id]), ...keptFlags(agent, args).map(quote)].join(' ')
+  return { command, sessionId: id }
 }

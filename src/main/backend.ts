@@ -68,7 +68,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const signals = new AgentSignals(join(dataDir, 'signals'))
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), terminals.closeFor(ids)) })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
-  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, host, signals, worktree: (id) => projects.worktree(id) })
+  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, accounts, host, signals, worktree: (id) => projects.worktree(id) })
 
   const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
 

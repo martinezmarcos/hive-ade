@@ -8,7 +8,7 @@ const agents: Pick<AgentInfo, 'id' | 'name'>[] = [
 ]
 const shell: TerminalInfo = {
   id: 't', worktreeId: 'w', title: 'Shell', cwd: '/', cols: 80, rows: 24,
-  exitCode: null, agent: null, shellAgent: null
+  exitCode: null, agent: null, shellAgent: null, shellAccountId: null
 }
 
 it('shows and removes a detected agent identity as a shell agent starts and ends', () => {

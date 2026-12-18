@@ -4,7 +4,11 @@ import type { Account, AccountUsage, ProviderId } from '@shared/contract'
 import { hive } from '../api'
 import { levelOf, shownPercent, switchAccount, untilReset, useAccounts, type SignIn } from '../state/accounts'
 import { run, useData } from '../state/data'
-import { showView } from '../state/view'
+import { showView, useView } from '../state/view'
+import { selected } from '../state/projects'
+import { useLayouts } from '../state/layout'
+import { leaves } from '../state/tree'
+import { usageAccounts } from '../state/accountRules'
 import { AgentMark } from './AgentMark'
 import { ask } from './Dialogs'
 import { Icon, Tool } from './Icons'
@@ -43,7 +47,7 @@ export function Accounts() {
       <ScrollArea className="view-scroll">
         <div className="view-column">
           <p className="view-lead">
-            New agents start with the account in use. You sign in through each agent’s own page, so Hive never sees your password or keys.
+            New agents and terminals start with the account in use. You sign in through each agent’s own page, so Hive never sees your password or keys.
           </p>
           {!loaded && <LoadNote failure={failure} loading="Loading accounts…" />}
           {loaded && !shown.length && <p className="view-note">Install Claude Code or Codex to see its accounts here.</p>}
@@ -167,29 +171,39 @@ function SigningIn({ signIn: { id, state }, provider }: { signIn: SignIn; provid
   )
 }
 
-/** What is left of the accounts in use, in the status bar. */
+/** Usage of the active accounts, overridden by the focused terminal's login. */
 export function UsageStatus() {
   const { accounts, usage } = useAccounts()
   const { usageInStatusBar, usageDisplay } = useData((s) => s.settings.accounts)
+  const view = useView(s => s.view)
+  const worktree = useData(s => selected(s)?.id)
+  const terminalId = useLayouts(s => {
+    if (view !== 'work' || !worktree) return undefined
+    const layout = s.byId[worktree]
+    const tab = layout?.tabs.find(t => t.id === layout.activeTabId)
+    const content = tab && leaves(tab.root).find(p => p.id === tab.activePaneId)?.content
+    return content?.kind === 'terminal' ? content.terminalId : undefined
+  })
+  const focused = useData(s => s.terminals.find(t => t.id === terminalId))
   const now = useNow()
   if (!usageInStatusBar) return null
-  const active = accounts.flatMap((a) => {
-    const windows = a.active ? (usage.find((u) => u.accountId === a.id)?.windows.slice(0, 2) ?? []) : []
-    return windows.length ? [{ a, windows }] : []
-  })
-  return active.map(({ a, windows }) => (
-    <button
-      key={a.id}
-      className="usage"
-      title={[a.label, ...windows.map((w) => `${w.label}: ${shownPercent(w)}% ${usageDisplay}. ${untilReset(w, now)}`)].join('\n')}
-      onClick={() => showView('accounts')}
-    >
-      <AgentMark agent={a.provider} size={12} />
-      {windows.map((w) => (
-        <span key={w.id} className={levelOf(w)}>
+  return usageAccounts(accounts, focused).map(({ provider, account, active, different }) => {
+    const windows = account ? usage.find(u => u.accountId === account.id)?.windows.slice(0, 2) ?? [] : []
+    if (!different && !windows.length) return null
+    const label = account?.label ?? 'Other login'
+    const title = [
+      account ? account.label : 'Hive does not manage that login.',
+      ...windows.map(w => w.label + ': ' + shownPercent(w) + '% ' + usageDisplay + '. ' + untilReset(w, now)),
+      different && (active ? 'New agents and terminals use ' + active.label + '.' : 'No account is in use for new agents and terminals.')
+    ].filter(Boolean).join('\n')
+    return <button key={provider} className="usage" title={title} onClick={() => showView('accounts')}>
+      <AgentMark agent={provider} size={12} />
+      {different && <span className="usage-account-name">{label}</span>}
+      {windows.map(w => (
+        <span key={w.id} className={'usage-window ' + levelOf(w)}>
           {w.label} <b>{shownPercent(w)}%</b>
         </span>
       ))}
     </button>
-  ))
+  })
 }

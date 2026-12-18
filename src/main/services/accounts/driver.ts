@@ -11,6 +11,8 @@ export type SignIn = { done: Promise<void>; cancel: () => void }
 export type Driver = {
   /** The variable that moves the CLI to another login folder. */
   folderVariable: string
+  /** The login folder without that variable, under the user's home. */
+  home: string
   /** Makes an empty folder ready for a login, sharing the user's own configuration. */
   prepare(folder: string, env: Env): void
   /** Null when signed out. */
