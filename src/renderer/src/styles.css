@@ -2808,6 +2808,24 @@ button.link {
   color: var(--faint);
   font-size: 0.86em;
 }
+.stats-scanning {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  text-align: right;
+}
+.stats-range {
+  margin-bottom: 8px;
+  & label { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; flex: none }
+  & input {
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--ink);
+  }
+}
 .stats-filters {
   display: flex;
   flex-wrap: wrap;
@@ -2923,7 +2941,8 @@ button.link {
   & td, & th { padding: 8px 10px }
   & th { font-weight: 550 }
   & thead { color: var(--muted) }
-  & tbody tr { border-top: 1px solid var(--line) }
+  & tbody tr, & tfoot { border-top: 1px solid var(--line) }
+  & tfoot { font-weight: 600 }
   & th:not(:first-child), & td { text-align: right }
   &.sessions :is(td, th):nth-child(2) { text-align: left }
   & button { display: inline-flex; align-items: center; gap: 3px; padding: 0 }

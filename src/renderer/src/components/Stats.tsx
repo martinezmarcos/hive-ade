@@ -1,39 +1,47 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { AgentId, StatsState, TokenCounts } from '@shared/contract'
 import { hive } from '../api'
 import { useAccounts } from '../state/accounts'
-import { run, useData } from '../state/data'
+import { report, run, useData } from '../state/data'
 import { watchSnapshot, type LoadFailure } from '../state/snapshot'
 import {
-  groupSpend, localDay, shortCost, shortNumber, summarizeStats, tokenTotal,
-  type Breakdown, type Period, type SpendTotal, type StatsFilters
+  groupSpend, localDay, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal,
+  type Breakdown, type CustomRange, type Period, type SpendTotal, type StatsFilters, type TimeGrouping
 } from '../state/stats'
 import { AgentMark } from './AgentMark'
 import { Choice } from './Choice'
 import { Icon, Tool } from './Icons'
 import { LoadNote } from './LoadNote'
 import { ScrollArea } from './ScrollArea'
-import { CostChart } from './StatsChart'
+import { formatBucket, StatsChart } from './StatsChart'
 
 const periods: { value: Period; label: string }[] = [
   { value: 'today', label: 'Today' },
   { value: 'week', label: '7 days' },
   { value: 'monthRolling', label: '30 days' },
   { value: 'month', label: 'This month' },
-  { value: 'all', label: 'All time' }
+  { value: 'all', label: 'All time' },
+  { value: 'custom', label: 'Custom range' }
 ]
 const breakdowns: { value: Breakdown; label: string }[] = [
   { value: 'model', label: 'By model' },
+  { value: 'provider', label: 'By agent' },
   { value: 'accountId', label: 'By account' },
   { value: 'projectId', label: 'By project' }
 ]
-const providers = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' } satisfies Record<AgentId, string>
+const groupings = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' }
+] satisfies { value: TimeGrouping; label: string }[]
+const tableLabels = { model: 'Model', provider: 'Agent', accountId: 'Account', projectId: 'Project' }
 const useStats = create<{
   snapshot: StatsState | null
   failure: LoadFailure | null
   period: Period
-}>(() => ({ snapshot: null, failure: null, period: 'week' }))
+  custom: CustomRange | null
+}>(() => ({ snapshot: null, failure: null, period: 'week', custom: null }))
 
 const connectStats = () => watchSnapshot(
   receive => hive.on('stats.changed', receive),
@@ -43,26 +51,60 @@ const connectStats = () => watchSnapshot(
 )
 
 export function Stats() {
-  const { snapshot, failure, period } = useStats()
-  useEffect(connectStats, [])
+  const { snapshot, failure, period, custom } = useStats()
+  const [refreshing, setRefreshing] = useState(false)
+  const opened = useRef(false)
+  async function refresh() {
+    setRefreshing(true)
+    try {
+      await hive.stats.refresh()
+    } catch (error) {
+      report(error)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  useEffect(() => {
+    const disconnect = connectStats()
+    // Strict Mode repeats the effect for the same opening.
+    if (!opened.current) {
+      opened.current = true
+      void refresh()
+    }
+    return disconnect
+  }, [])
   const scanning = snapshot?.status === 'scanning'
   return (
     <main className="view stats" aria-label="Stats">
       <header className="view-head">
         <h1>Stats</h1>
-        <Choice label="Period" value={period} options={periods} onChange={value => useStats.setState({ period: value as Period })} />
+        <Choice label="Period" value={period} options={periods} onChange={value => {
+          const today = localDay(Date.now())
+          useStats.setState({ period: value as Period, custom: value === 'custom' && !custom ? { from: today, to: today } : custom })
+        }} />
         <span className="spacer" />
-        {scanning && (
-          <span className="stats-scanning" role="status">
-            Scanning logs{snapshot.progress !== null && ' · ' + Math.round(snapshot.progress * 100) + '%'}
-          </span>
-        )}
-        <Tool icon="refresh" title="Refresh stats" disabled={!snapshot || scanning} onClick={() => run(hive.stats.refresh())} />
+        <div className="stats-scanning" role="status">
+          {snapshot?.updatedAt != null && (
+            <time dateTime={new Date(snapshot.updatedAt).toISOString()}>Read {when(snapshot.updatedAt)}</time>
+          )}
+          {(scanning || refreshing) && (
+            <span>Reading logs…{scanning && snapshot.progress !== null && ' ' + Math.round(snapshot.progress * 100) + '%'}</span>
+          )}
+        </div>
+        <Tool icon="refresh" title="Refresh stats" disabled={refreshing || scanning} onClick={() => void refresh()} />
       </header>
       <ScrollArea className="view-scroll">
         <div className="view-column">
           {failure && <LoadNote failure={failure} />}
-          {snapshot ? <Report snapshot={snapshot} period={period} /> : !failure && <LoadNote loading="Loading stats…" />}
+          {period === 'custom' && custom && <div className="stats-filters stats-range">
+            <label>From <input type="date" value={custom.from} onChange={event => useStats.setState({
+              custom: { ...custom, from: event.currentTarget.value }
+            })} /></label>
+            <label>To <input type="date" value={custom.to} onChange={event => useStats.setState({
+              custom: { ...custom, to: event.currentTarget.value }
+            })} /></label>
+          </div>}
+          {snapshot ? <Report snapshot={snapshot} period={period} custom={custom ?? undefined} /> : !failure && <LoadNote loading="Loading stats…" />}
         </div>
       </ScrollArea>
     </main>
@@ -80,10 +122,12 @@ function filterOptions(ids: Iterable<string | null>, labelFor: (id: string | nul
   ]
 }
 
-function Report({ snapshot, period }: { snapshot: StatsState; period: Period }) {
+function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Period; custom?: CustomRange }) {
   const accounts = useAccounts(s => s.accounts)
+  const agents = useData(s => s.agents)
   const projects = useData(s => s.projects)
   const [filters, setFilters] = useState<StatsFilters>({})
+  const [grouping, setGrouping] = useState<TimeGrouping>('day')
   const [split, setSplit] = useState<Breakdown>('model')
   const [table, setTable] = useState<Breakdown | 'sessions'>('model')
   const [now, setNow] = useState(Date.now)
@@ -95,92 +139,121 @@ function Report({ snapshot, period }: { snapshot: StatsState; period: Period }) 
     return () => clearInterval(timer)
   }, [])
 
-  const stats = useMemo(() => summarizeStats(snapshot, period, filters, now), [snapshot, period, filters, now])
+  const stats = useMemo(() => summarizeStats(snapshot, period, filters, now, custom), [snapshot, period, filters, now, custom])
   const accountName = (id: string | null) => id === null ? 'Outside Hive' : accounts.find(a => a.id === id)?.label ?? id
   const projectName = (id: string | null) => id === null ? 'Other folders' : projects.find(p => p.id === id)?.name ?? id
+  const agentName = (id: string | null) => agents.find(agent => agent.id === id)?.name ?? id ?? 'Unknown agent'
   const nameFor = (by: Breakdown, id: string | null) =>
-    by === 'accountId' ? accountName(id) : by === 'projectId' ? projectName(id) : id ?? 'Unknown model'
-  const accountIds = [
-    null, ...accounts.filter(account => account.provider !== 'antigravity').map(a => a.id),
-    ...[snapshot.spend, snapshot.sessions, snapshot.activity, snapshot.pullRequests].flatMap(rows => rows.map(row => row.accountId))
-  ]
-  const projectIds = [
-    null, ...projects.map(p => p.id),
-    ...[snapshot.spend, snapshot.sessions, snapshot.activity, snapshot.pullRequests].flatMap(rows => rows.map(row => row.projectId))
-  ]
-  if (filters.accountId !== undefined) accountIds.push(filters.accountId)
-  if (filters.projectId !== undefined) projectIds.push(filters.projectId)
+    by === 'accountId' ? accountName(id) : by === 'projectId' ? projectName(id) : by === 'provider' ? agentName(id) : id ?? 'Unknown model'
+  const { accountIds, projectIds, models } = useMemo(() => {
+    const accountIds = new Set<string | null>([null, ...accounts.map(a => a.id)])
+    const projectIds = new Set<string | null>([null, ...projects.map(p => p.id)])
+    const models = new Set<string>()
+    for (const rows of [snapshot.spend, snapshot.sessions, snapshot.activity, snapshot.pullRequests])
+      for (const row of rows) {
+        accountIds.add(row.accountId)
+        projectIds.add(row.projectId)
+      }
+    for (const rows of [snapshot.spend, snapshot.sessions])
+      for (const row of rows) models.add(row.model)
+    return { accountIds, projectIds, models }
+  }, [accounts, projects, snapshot])
 
   const { spend, total, activity, pullRequests, sessions, unpriced } = stats
-  const hasActivity = activity.agentsStarted > 0 || activity.workMs > 0
-  const empty = !spend.length && !sessions.length && !hasActivity && !pullRequests.length
+  const periods = useMemo(() => spend.length ? timeSpend(spend, stats.range, grouping, split, unpriced) : [],
+    [spend, stats.range, grouping, split, unpriced])
+  const groupingLabel = groupings.find(option => option.value === grouping)!.label
+  const hasActivity = activity && (activity.agentsStarted > 0 || activity.workMs > 0)
+  const empty = !spend.length && !sessions.length && !hasActivity && !pullRequests?.length
+  const selectedAgent = filters.provider
+  const activityOnly = selectedAgent !== undefined && !snapshot.measured.includes(selectedAgent)
+  const chartMetric = total.cost > 0 ? 'cost' : 'tokens'
   return (
     <>
       <div className="stats-filters">
-        <Choice label="Account" value={filterValue(filters.accountId)} options={filterOptions(accountIds, accountName, 'All accounts')}
+        <Choice label="Agent" value={filters.provider ?? 'all'} options={[
+          { value: 'all', label: 'All agents' },
+          ...agents.map(({ id, name }) => ({ value: id, label: name, icon: <AgentMark agent={id} size={14} /> }))
+        ]} onChange={value => setFilters(current => ({ ...current, provider: agents.find(agent => agent.id === value)?.id }))} />
+        <Choice label="Account" value={filterValue(filters.accountId)} options={filterOptions(filters.accountId === undefined ? accountIds : [...accountIds, filters.accountId], accountName, 'All accounts')}
           onChange={value => setFilters(current => ({ ...current, accountId: filterId(value) }))} />
-        <Choice label="Project" value={filterValue(filters.projectId)} options={filterOptions(projectIds, projectName, 'All projects')}
+        <Choice label="Project" value={filterValue(filters.projectId)} options={filterOptions(filters.projectId === undefined ? projectIds : [...projectIds, filters.projectId], projectName, 'All projects')}
           onChange={value => setFilters(current => ({ ...current, projectId: filterId(value) }))} />
-        <Choice label="Provider" value={filters.provider ?? 'all'} options={[
-          { value: 'all', label: 'All providers' },
-          ...Object.entries(providers).map(([value, label]) => ({ value, label, icon: <AgentMark agent={value as keyof typeof providers} size={14} /> }))
-        ]} onChange={value => setFilters(current => ({ ...current, provider: value === 'all' ? undefined : value as keyof typeof providers }))} />
+        <Choice label="Model" value={filterValue(filters.model)}
+          options={filterOptions(filters.model === undefined ? models : [...models, filters.model], id => id ?? '', 'All models')}
+          onChange={value => setFilters(current => ({ ...current, model: filterId(value) ?? undefined }))} />
       </div>
-      <dl className="stats-metrics">
-        <Metric label="Estimated cost"><Price row={total} /></Metric>
-        <Metric label="Tokens">{shortNumber(tokenTotal(total))}</Metric>
-        <Metric label="Agents started">{shortNumber(activity.agentsStarted)}</Metric>
-        <Metric label="Time working">{duration(activity.workMs)}</Metric>
-        <Metric label="Pull requests">{shortNumber(pullRequests.length)}</Metric>
-      </dl>
-      <p className="stats-caption">USD at API prices. Actual bills may differ.</p>
+      {!stats.range ? <p className="view-note stats-empty">Enter a start and end date in order.</p> : <>
+        <dl className="stats-metrics">
+          <Metric label="Estimated cost">{activityOnly ? '—' : <Price row={total} />}</Metric>
+          <Metric label="Tokens">{activityOnly ? '—' : shortNumber(tokenTotal(total))}</Metric>
+          <Metric label="Agents started">{activity ? shortNumber(activity.agentsStarted) : '—'}</Metric>
+          <Metric label="Time working">{activity ? duration(activity.workMs) : '—'}</Metric>
+          <Metric label="Pull requests">{pullRequests ? shortNumber(pullRequests.length) : '—'}</Metric>
+        </dl>
+        {activityOnly
+          ? <p className="stats-caption">{agentName(selectedAgent ?? null)} records no tokens.</p>
+          : <p className="stats-caption">USD at API prices. Actual bills may differ.</p>}
+        {filters.model !== undefined && <p className="stats-caption">Activity and pull requests are unavailable by model.</p>}
 
-      {empty ? <p className="view-note stats-empty">No activity for this period and filters.</p> : (
-        <>
-          <section aria-labelledby="stats-daily">
-            <div className="stats-section-head">
-              <h2 id="stats-daily">Cost per day</h2>
-              <Choice label="Split cost" value={split} options={breakdowns} onChange={value => setSplit(value as Breakdown)} />
-            </div>
-            {spend.length ? <CostChart spend={spend} range={stats.range} by={split} unpriced={unpriced} label={id => nameFor(split, id)} />
-              : <p className="view-note">No token usage in this period.</p>}
-          </section>
-          <section aria-labelledby="stats-usage">
-            <div className="stats-section-head">
-              <h2 id="stats-usage">Token usage</h2>
-              <Choice label="Usage table" value={table} options={[...breakdowns, { value: 'sessions', label: 'Sessions' }]}
-                onChange={value => setTable(value as typeof table)} />
-            </div>
-            <UsageTable key={table} label={table === 'sessions' ? 'Project or folder' : { model: 'Model', accountId: 'Account', projectId: 'Project' }[table]}
-              sessions={table === 'sessions'}
-              rows={table === 'sessions' ? sessions.map(row => ({
-                ...row,
-                key: JSON.stringify([row.provider, row.id]),
-                name: row.projectId !== null ? projectName(row.projectId) : row.folder || 'Unknown folder',
-                detail: row.branch,
-                priced: row.cost > 0 || !unpriced.has(row.model),
-                unpriced: unpriced.has(row.model)
-              })) : Array.from(groupSpend(spend, table, unpriced), ([id, group]) => ({
-                ...group, key: filterValue(id), name: nameFor(table, id)
-              }))} />
-          </section>
-          <section aria-labelledby="stats-prs">
-            <div className="stats-section-head"><h2 id="stats-prs">Pull requests</h2></div>
-            {pullRequests.length ? <ul className="connections stats-prs">
-              {pullRequests.map(row => (
-                <li key={row.url}>
-                  <button className="connection" title={row.url} onClick={() => run(hive.system.openExternal(row.url))}>
-                    <AgentMark agent={row.provider} size={15} />
-                    <span><strong>{row.url.replace(/^https?:\/\//, '')}</strong><small>{projectName(row.projectId)}</small></span>
-                    <time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time>
-                    <Icon name="link" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul> : <p className="view-note">No pull requests in this period.</p>}
-          </section>
-        </>
-      )}
+        {empty ? <p className="view-note stats-empty">No activity for this period and filters.</p> : (
+          <>
+            {!activityOnly && <>
+              <section aria-labelledby="stats-chart-heading">
+                <div className="stats-section-head">
+                  <h2 id="stats-chart-heading">{chartMetric === 'cost' ? 'Cost' : 'Tokens'} per {grouping}</h2>
+                  <div className="stats-filters">
+                    <Choice label="Group by time" value={grouping} options={groupings} onChange={value => setGrouping(value as TimeGrouping)} />
+                    <Choice label="Chart split" value={split} options={breakdowns} onChange={value => setSplit(value as Breakdown)} />
+                  </div>
+                </div>
+                {spend.length ? <StatsChart periods={periods} grouping={grouping} metric={chartMetric} label={id => nameFor(split, id)} />
+                  : <p className="view-note">No token usage in this period.</p>}
+              </section>
+              <section aria-labelledby="stats-time">
+                <div className="stats-section-head"><h2 id="stats-time">Usage by {grouping}</h2></div>
+                <UsageTable key={grouping} label={grouping === 'week' ? 'Week of' : groupingLabel} total={total}
+                  rows={periods.map(({ day, total }) => ({ ...total, key: day, name: formatBucket(day, grouping) })).reverse()} />
+              </section>
+              <section aria-labelledby="stats-usage">
+                <div className="stats-section-head">
+                  <h2 id="stats-usage">Token usage</h2>
+                  <Choice label="Usage table" value={table} options={[...breakdowns, { value: 'sessions', label: 'Sessions' }]}
+                    onChange={value => setTable(value as typeof table)} />
+                </div>
+                <UsageTable key={table} label={table === 'sessions' ? 'Project or folder' : tableLabels[table]}
+                  sessions={table === 'sessions'}
+                  rows={table === 'sessions' ? sessions.map(row => ({
+                    ...row,
+                    key: JSON.stringify([row.provider, row.id]),
+                    name: row.projectId !== null ? projectName(row.projectId) : row.folder || 'Unknown folder',
+                    detail: row.branch,
+                    priced: row.cost > 0 || !unpriced.has(row.model),
+                    unpriced: unpriced.has(row.model)
+                  })) : Array.from(groupSpend(spend, table, unpriced), ([id, group]) => ({
+                    ...group, key: filterValue(id), name: nameFor(table, id),
+                    agent: table === 'provider' ? id as AgentId : undefined
+                  }))} />
+              </section>
+            </>}
+            {pullRequests && <section aria-labelledby="stats-prs">
+              <div className="stats-section-head"><h2 id="stats-prs">Pull requests</h2></div>
+              {pullRequests.length ? <ul className="connections stats-prs">
+                {pullRequests.map(row => (
+                  <li key={row.url}>
+                    <button className="connection" title={row.url} onClick={() => run(hive.system.openExternal(row.url))}>
+                      <AgentMark agent={row.provider} size={15} />
+                      <span><strong>{row.url.replace(/^https?:\/\//, '')}</strong><small>{projectName(row.projectId)}</small></span>
+                      <time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time>
+                      <Icon name="link" size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul> : <p className="view-note">No pull requests in this period.</p>}
+            </section>}
+          </>
+        )}
+      </>}
     </>
   )
 }
@@ -212,16 +285,17 @@ type UsageRow = SpendTotal & {
   key: string
   name: string
   detail?: string | null
-  provider?: keyof typeof providers
+  agent?: AgentId
+  provider?: AgentId
   folder?: string
   model?: string
   end?: number
 }
 
-function UsageTable({ label, rows, sessions }: { label: string; rows: UsageRow[]; sessions: boolean }) {
-  const [ascending, setAscending] = useState(false)
-  if (!rows.length) return <p className="view-note">{sessions ? 'No recent sessions in this period.' : 'No token usage in this period.'}</p>
-  const sorted = [...rows].sort((a, b) =>
+function UsageTable({ label, rows, sessions, total }: { label: string; rows: UsageRow[]; sessions?: boolean; total?: SpendTotal }) {
+  const [ascending, setAscending] = useState<boolean | null>(total ? null : false)
+  if (!rows.length) return <p className="view-note">{sessions ? 'No sessions in this period.' : 'No token usage in this period.'}</p>
+  const sorted = ascending === null ? rows : [...rows].sort((a, b) =>
     Number(b.priced) - Number(a.priced) || (ascending ? a.cost - b.cost : b.cost - a.cost)
   )
   return (
@@ -231,25 +305,32 @@ function UsageTable({ label, rows, sessions }: { label: string; rows: UsageRow[]
           <th scope="col">{label}</th>
           {sessions && <th scope="col">Model / Last active</th>}
           {tokenColumns.map(column => <th key={column.key} scope="col">{column.label}</th>)}
-          <th scope="col" aria-sort={ascending ? 'ascending' : 'descending'}>
-            <button onClick={() => setAscending(!ascending)}>Cost <Icon name={ascending ? 'up' : 'down'} size={12} /></button>
+          <th scope="col" aria-sort={ascending === null ? undefined : ascending ? 'ascending' : 'descending'}>
+            <button onClick={() => setAscending(ascending === null ? false : !ascending)}>Cost {ascending !== null && <Icon name={ascending ? 'up' : 'down'} size={12} />}</button>
           </th>
         </tr></thead>
         <tbody>{sorted.map(row => (
           <tr key={row.key}>
-            <th scope="row" title={row.folder || row.name}>{row.name}{row.detail && <small>{row.detail}</small>}</th>
+            <th scope="row" title={row.folder || row.name}>{row.agent ? <span className="stats-session-model"><AgentMark agent={row.agent} size={13} />{row.name}</span> : row.name}{row.detail && <small>{row.detail}</small>}</th>
             {sessions && <td>
               <span className="stats-session-model">{row.provider && <AgentMark agent={row.provider} size={13} />}{row.model}</span>
               <small>{when(row.end ?? 0)}</small>
             </td>}
-            {tokenColumns.map(column => {
-              const value = column.key === 'total' ? tokenTotal(row) : row[column.key]
-              return <td key={column.key} title={value.toLocaleString('en-US')}>{shortNumber(value)}</td>
-            })}
-            <td><Price row={row} /></td>
+            <UsageValues row={row} />
           </tr>
         ))}</tbody>
+        {total && <tfoot><tr><th scope="row">Total</th><UsageValues row={total} /></tr></tfoot>}
       </table>
     </ScrollArea>
   )
+}
+
+function UsageValues({ row }: { row: SpendTotal }) {
+  return <>
+    {tokenColumns.map(column => {
+      const value = column.key === 'total' ? tokenTotal(row) : row[column.key]
+      return <td key={column.key} title={value.toLocaleString('en-US')}>{shortNumber(value)}</td>
+    })}
+    <td><Price row={row} /></td>
+  </>
 }
