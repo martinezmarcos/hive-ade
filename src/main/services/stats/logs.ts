@@ -21,7 +21,14 @@ export type Spent = {
   cacheWrite1h: number
   /** What the agent itself estimated, used when Hive knows no price. */
   reportedCost?: number
+  /** The session belongs to a helper another agent started. */
+  helper?: boolean
 }
+
+export type Worked = { provider: Provider; session: string; at: number; ms: number }
+
+/** A longer silence is a question left unanswered or a computer asleep, not work. */
+export const LONGEST_STEP_MS = 10 * 60_000
 
 export type Opened = { url: string; at: number; folder: string; provider: Provider; session: string }
 
@@ -35,11 +42,22 @@ export type ReaderState = {
   total: { input: number; cached: number; write: number; output: number } | null
   /** Tool calls that ran `gh pr create`, waiting for their output. */
   pending: string[]
+  /** Claude: when the last message was written. Codex: when the open turn began. 0 for neither. */
+  lastAt: number
+  /** Claude: work not yet given to a reply, and the last reply given any. */
+  workMs: number
+  lastKey: string
+  /** Codex: the file is a helper's, and the session it names now is one. A helper's file may go on to name its parent. */
+  helperFile: boolean
+  helperSession: boolean
 }
 
-export const newReaderState = (): ReaderState => ({ session: '', model: '', folder: '', branch: null, total: null, pending: [] })
+export const newReaderState = (): ReaderState => ({
+  session: '', model: '', folder: '', branch: null, total: null, pending: [],
+  lastAt: 0, workMs: 0, lastKey: '', helperFile: false, helperSession: false
+})
 
-export type Found = { spent?: Spent; opened?: Opened; key?: string }
+export type Found = { spent?: Spent; opened?: Opened; worked?: Worked; key?: string }
 
 const PULL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/
 const CREATES_PR = /\bgh\s+pr\s+create\b/
@@ -55,7 +73,8 @@ const time = (value: unknown): number => {
 
 /** Most lines are neither, and parsing them all would cost seconds over a large history. */
 const worthParsing = (line: string): boolean =>
-  line.includes('"usage"') || line.includes('token_count') || line.includes('turn_context') || line.includes('session_meta') ||
+  line.includes('"usage"') || line.includes('"type":"user"') || line.includes('token_count') || line.includes('turn_context') || line.includes('session_meta') ||
+  line.includes('task_started') || line.includes('task_complete') || line.includes('turn_aborted') ||
   CREATES_PR.test(line) || PULL.test(line)
 
 export function readClaudeLine(line: string, state: ReaderState): Found[] {
@@ -71,6 +90,14 @@ export function readClaudeLine(line: string, state: ReaderState): Found[] {
   if (s(entry.cwd)) state.folder = s(entry.cwd)
   if (s(entry.gitBranch)) state.branch = s(entry.gitBranch)
   if (s(entry.sessionId)) state.session = s(entry.sessionId)
+  // A helper works while its parent waits for it, which is already counted.
+  if (at && !entry.isSidechain && (entry.type === 'assistant' || entry.type === 'user')) {
+    const step = state.lastAt ? at - state.lastAt : 0
+    // Before a prompt, the agent was waiting for the user.
+    const prompt = entry.type === 'user' && !list(message.content).some((block) => record(block).type === 'tool_result')
+    if (!prompt && step > 0 && step <= LONGEST_STEP_MS) state.workMs += step
+    state.lastAt = Math.max(state.lastAt, at)
+  }
   const found: Found[] = []
   if (entry.type === 'assistant') {
     for (const block of list(message.content).map(record))
@@ -80,8 +107,13 @@ export function readClaudeLine(line: string, state: ReaderState): Found[] {
     if (message.usage && model && model !== '<synthetic>' && at) {
       // Each content block of one reply is a line carrying the same usage.
       const key = s(message.id) && s(entry.requestId) ? `${s(message.id)}:${s(entry.requestId)}` : undefined
+      // Work goes with a reply, so a forked conversation, which copies the replies, does not count it again.
+      const ms = key && key === state.lastKey ? 0 : state.workMs
+      if (ms) state.workMs = 0
+      state.lastKey = key ?? ''
       found.push({
         ...(key ? { key } : {}),
+        ...(ms ? { worked: { provider: 'claude' as const, session: state.session, at, ms } } : {}),
         spent: {
           provider: 'claude', session: state.session, model, at, folder: state.folder, branch: state.branch,
           input: n(usage.input_tokens), output: n(usage.output_tokens), cacheRead: n(usage.cache_read_input_tokens),
@@ -115,12 +147,23 @@ export function readCodexLine(line: string, state: ReaderState): Found[] {
     state.session = s(payload.id) || state.session
     state.folder = s(payload.cwd) || state.folder
     state.branch = s(record(payload.git).branch) || state.branch
+    state.helperSession = !!record(payload.source).subagent
+    state.helperFile ||= state.helperSession
     return []
   }
   if (entry.type === 'turn_context') {
     state.model = s(payload.model) || state.model
     state.folder = s(payload.cwd) || state.folder
     return []
+  }
+  if (entry.type === 'event_msg' && payload.type === 'task_started') {
+    state.lastAt = at
+    return []
+  }
+  if (entry.type === 'event_msg' && (payload.type === 'task_complete' || payload.type === 'turn_aborted')) {
+    const ms = state.lastAt ? at - state.lastAt : 0
+    state.lastAt = 0
+    return ms > 0 && !state.helperFile ? [{ worked: { provider: 'codex', session: state.session, at, ms } }] : []
   }
   if (entry.type === 'event_msg' && payload.type === 'token_count') {
     const total = record(record(payload.info).total_token_usage)
@@ -138,7 +181,8 @@ export function readCodexLine(line: string, state: ReaderState): Found[] {
         provider: 'codex', session: state.session, model: state.model, at, folder: state.folder, branch: state.branch,
         // OpenAI counts cached tokens inside the input.
         input: Math.max(0, delta.input - Math.max(0, delta.cached) - Math.max(0, delta.write)),
-        output: Math.max(0, delta.output), cacheRead: Math.max(0, delta.cached), cacheWrite: Math.max(0, delta.write), cacheWrite1h: 0
+        output: Math.max(0, delta.output), cacheRead: Math.max(0, delta.cached), cacheWrite: Math.max(0, delta.write), cacheWrite1h: 0,
+        ...(state.helperSession ? { helper: true } : {})
       }
     }]
   }
