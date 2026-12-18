@@ -72,7 +72,7 @@ Started by Astra, which ran out of quota, and finished by Claude.
 
 **Dialogs** mount as their own component and close in its layout cleanup. If the component stays and only returns null, the element leaves the page before it closes, and the focus goes to the body instead of the terminal.
 
-**Transparency belongs to the user.** Dark glass retains the surface opacity setting as entered. Light glass maps it to 75% plus a quarter of the setting, including popovers, so the desktop remains visible while dark text is readable. Solid and reduced-effects modes still use opaque surfaces.
+**Transparency belongs to the user.** The setting moves the glass within the range where text can be read: 75% to 100% in light and 70% to 100% in dark, popovers included. Dark used the setting as entered until a pale wallpaper at 15% left even white text near 2:1. Dark tiles are smoked (a black wash) rather than lightened, and `appearance.test.ts` checks both palettes over black and white desktops. Solid and reduced-effects modes still use opaque surfaces.
 
 Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checked.
 
@@ -132,3 +132,7 @@ The update button uses the glass ink wash, a hairline and a top highlight in eve
 ### OpenBot faces
 
 Flow, routine rows and the send picker display OpenBot's own avatar from the snapshot. The two bundled WebP sheets are loaded once, and a canvas composites the tinted body and original eyes at 80 × 80 pixels, cached by shape, expression and color. The face reserves its display size while loading and is decorative beside the name. The provider mark is retained in the OpenBot main tile beside its provider name. The ramp, cell mapping and alpha adjustment have unit tests. Visual checks in both themes at 390 px remain outstanding because the sandbox blocked the local development server.
+
+## Flow scrolling
+
+Below 1080px the page is the only vertical scroller: a Worktrees list scrolling inside it held the wheel at each end before handing it over. Above that, Worktrees and Pull requests scroll on their own. The one-second clock re-renders only the agent tile; Worktrees and Pulls are memoized and need a stable `choose`.

@@ -7,12 +7,13 @@ export function textOnAccent(accent: string) {
 }
 
 export function surfaceAlpha(opacity: number, light: boolean, solid: boolean) {
-  return solid ? 1 : light ? 0.75 + 0.25 * opacity : opacity
+  // Clear glass over a bright desktop leaves no text colour that can be read, not even white.
+  return solid ? 1 : light ? 0.75 + 0.25 * opacity : 0.7 + 0.3 * opacity
 }
 
 // Match the dark shell's HSL tint and 9% accent mix in CSS.
 function darkShell(accent: string, hue: number, saturation: number): RGB {
-  const lightness = .09
+  const lightness = .05
   const amplitude = lightness * saturation / 100
   const channel = (n: number) => {
     const k = (n + hue / 30) % 12
@@ -24,7 +25,7 @@ function darkShell(accent: string, hue: number, saturation: number): RGB {
 // A white desktop gives the dark theme its worst contrast. Find the
 // smallest whole-percent shell backing for the requested ink veil.
 export function updateBaseAlpha(alpha: number, accent: string, hue: number, saturation: number, veil = .12) {
-  const ink = rgbFromHex('#e7e8e9')
+  const ink = rgbFromHex('#f5f6f7')
   const shell = darkShell(accent, hue, saturation)
   const surface = mixRgb(shell, [255, 255, 255], alpha)
   for (let backing = 0; backing <= 100; backing++) {
@@ -37,7 +38,13 @@ export function updateBaseAlpha(alpha: number, accent: string, hue: number, satu
 
 export function accentStrength(accent: string, light: boolean) {
   const color = rgbFromHex(accent)
-  if (!light) return luminance(color) > .30 ? 68 : 35
+  if (!light) {
+    const shell = mixRgb(color, [12.75, 12.75, 12.75], .09)
+    const surface = mixRgb(shell, [255, 255, 255], surfaceAlpha(.15, false, false))
+    let strength = luminance(color) > .30 ? 68 : 35
+    while (strength > 0 && contrastRatio(mixRgb(color, rgbFromHex('#f5f6f7'), strength / 100), surface) < 4.5) strength--
+    return strength
+  }
   // Preserve the approved white accent. For other accents, use as much color
   // as the minimum-opacity glass and nested hover can support.
   if (color.every(channel => channel === 255)) return 10

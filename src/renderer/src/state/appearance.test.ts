@@ -58,20 +58,20 @@ function lightSurfaces(desktop: string, accent = '#ffffff') {
   const shell = composite(rgb(accent), Array(3).fill(shellLevel), percent(token('.app', '--shell')))
   const surface = composite(shell, rgb(desktop), surfaceAlpha(.15, true, false))
   const panel = composite(Array(3).fill(cardLevel), surface, 0)
-  const tile = composite(ink, panel, percent(token('.app', '--wash')))
+  const tile = composite(ink, panel, percent(token(light, '--wash')))
   const hover = composite(ink, tile, percent(token('.app', '--hover')))
   return { ink, tile, hover }
 }
 
-it('maps light glass opacity across the slider range and preserves dark and solid behavior', () => {
+it('keeps enough surface behind the text across the slider range, and solid stays solid', () => {
   expect(surfaceAlpha(.15, true, false)).toBeCloseTo(.7875)
   expect(surfaceAlpha(.72, true, false)).toBeCloseTo(.93)
   expect(surfaceAlpha(1, true, false)).toBe(1)
-  expect(surfaceAlpha(.15, false, false)).toBe(.15)
+  expect(surfaceAlpha(.15, false, false)).toBeCloseTo(.745)
+  expect(surfaceAlpha(1, false, false)).toBe(1)
   expect(surfaceAlpha(.15, true, true)).toBe(1)
   expect(surfaceAlpha(.15, false, true)).toBe(1)
   expect(accentStrength('#ffffff', false)).toBe(68)
-  expect(accentStrength('#000000', false)).toBe(35)
 })
 
 it.each(['#000000', '#ffffff'])('keeps light palette text readable over %s desktop, including a hovered tile', desktop => {
@@ -89,6 +89,35 @@ it.each(['#000000', '#ffffff'])('keeps light palette text readable over %s deskt
     expect(contrast(accent, background), '--accent-ink').toBeGreaterThanOrEqual(4.5)
   }
   expect(contrast(rgb(token('.app.light .flow', '--flow-on-primary')), rgb(token('.app.light .flow', '--flow-text')))).toBeGreaterThanOrEqual(4.5)
+})
+
+function darkSurfaces(desktop: string, accent = '#ffffff') {
+  const app = '.app'
+  const ink = rgb(token(app, '--ink'))
+  const shell = composite(rgb(accent), Array(3).fill(percent(token(app, '--shell-l')) * 255), percent(token(app, '--shell')))
+  const surface = composite(shell, rgb(desktop), surfaceAlpha(.15, false, false))
+  const tile = composite([0, 0, 0], surface, percent(token(app, '--wash')))
+  const hover = (under: RGB) => composite(ink, under, percent(token(app, '--hover')))
+  return { ink, surface, tile, hoveredSurface: hover(surface), hoveredTile: hover(tile) }
+}
+
+it.each(['#000000', '#ffffff'])('keeps dark palette text readable over %s desktop, including a hovered tile', desktop => {
+  const { ink, surface, tile, hoveredSurface, hoveredTile } = darkSurfaces(desktop)
+  const colors = ['--muted', '--faint', '--green', '--red', '--amber', '--syn-keyword', '--syn-string',
+    '--syn-number', '--syn-function', '--syn-type', '--syn-property']
+  const flowColors = ['--flow-text', '--flow-secondary', '--flow-working', '--flow-needs', '--flow-pull', '--flow-added', '--flow-removed']
+  expect(contrast(ink, hoveredSurface), '--ink').toBeGreaterThanOrEqual(4.5)
+  for (const background of [surface, tile, hoveredTile]) {
+    for (const name of colors) expect(contrast(rgb(token('.app', name)), background), name).toBeGreaterThanOrEqual(4.5)
+  }
+  for (const background of [tile, hoveredTile]) {
+    for (const name of flowColors) expect(contrast(rgb(token('.flow', name)), background), name).toBeGreaterThanOrEqual(4.5)
+  }
+})
+
+it.each(['#ffffff', '#000000', '#2563eb', '#ffff00', '#16a34a'])('uses a legible dark accent strength for %s', accent => {
+  const { ink, surface } = darkSurfaces('#ffffff', accent)
+  expect(contrast(composite(rgb(accent), ink, accentStrength(accent, false) / 100), surface)).toBeGreaterThanOrEqual(4.5)
 })
 
 it('uses the same translucent wash for Flow tiles and Stats cards', () => {
