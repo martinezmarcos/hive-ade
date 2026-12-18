@@ -6,16 +6,11 @@ import { HiveError, type Settings } from '@shared/contract'
 import { hive } from '../api'
 import { data, report, run } from '../state/data'
 import { orderedOutput } from './stream'
+import { terminalTheme } from './theme'
+import { patchWebgl } from './webgl'
 
 export const screens = new Map<string, Terminal>()
 export const pasteClipboard = new WeakMap<Terminal, () => void>()
-/** xterm's own colors are made for a dark background and fade away on a light one. */
-/** Cyan reads as plain text here: prompts paint folder and branch with it, and a turquoise line shouts. */
-const LIGHT_ANSI = {
-  red: '#b3382c', brightRed: '#c2402f', green: '#286e50', brightGreen: '#237a45', yellow: '#80610c', brightYellow: '#8c6500',
-  blue: '#2459a8', brightBlue: '#2b66c4', magenta: '#83419a', brightMagenta: '#9548b0', cyan: '#4a5159', brightCyan: '#24282d',
-  white: '#5c6268', brightWhite: '#2c3035', brightBlack: '#6d737a'
-}
 /** A shell can exit with keys, sizes or confirmations still on their way. That is not a problem to show. */
 const reportUnlessGone = (error: unknown) => {
   if (!(error instanceof HiveError && error.code === 'not-found')) report(error)
@@ -28,30 +23,6 @@ function enqueue(id: string, task: () => Promise<void>) {
     if (lifecycle.get(id) === next) lifecycle.delete(id)
   })
 }
-/**
- * xterm paints an opaque box behind italic, dim and underlined text when the background is
- * transparent: those flags share bits with the background color, and the box has a fixed alpha of 1.
- * Cells on the default background get a clear box instead. Checked against addon-webgl 0.19.
- */
-const patched = new WeakSet<object>()
-function clearDefaultBackground(gpu: WebglAddon) {
-  type Vertices = { attributes: Float32Array }
-  type Painter = { _updateRectangle: (v: Vertices, at: number, fg: number, bg: number, ...rest: number[]) => void }
-  const renderer = (gpu as unknown as { _renderer?: { _rectangleRenderer?: { value?: Painter } } })._renderer
-  const painter = renderer?._rectangleRenderer?.value
-  const proto = painter && (Object.getPrototypeOf(painter) as Painter)
-  if (!proto?._updateRectangle || patched.has(proto)) return
-  patched.add(proto)
-  const original = proto._updateRectangle
-  const INVERSE = 0x4000000,
-    COLOR_MODE = 0x3000000,
-    ALPHA = 7
-  proto._updateRectangle = function (vertices, at, fg, bg, ...rest) {
-    original.call(this, vertices, at, fg, bg, ...rest)
-    if (!(fg & INVERSE) && !(bg & COLOR_MODE)) vertices.attributes[at + ALPHA] = 0
-  }
-}
-
 /**
  * Measures the layout as it will be once the side panels stop sliding. Agents redraw their whole
  * screen on every new size, so a slide has to be one resize and not one per frame.
@@ -95,8 +66,8 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
   }
   function configure(s: Settings, light: boolean) {
     const t = s.terminal
-    host.style.backgroundColor = !light && t.theme === 'hive-light' ? '#f5f5f5' : 'transparent'
-    light ||= t.theme === 'hive-light'
+    const appearance = terminalTheme(light, t.theme)
+    host.style.backgroundColor = appearance.hostBackground
     const reduced = s.appearance.reduceEffects || matchMedia('(prefers-reduced-motion: reduce)').matches
     term.options = {
       fontFamily: '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, "Cascadia Mono", Consolas, monospace',
@@ -105,14 +76,8 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
       scrollback: t.scrollback,
       cursorStyle: t.cursorStyle,
       cursorBlink: t.cursorBlink && !reduced,
-      theme: {
-        background: '#00000000',
-        overviewRulerBorder: '#00000000',
-        foreground: light ? '#24282d' : '#e7e9ec',
-        cursor: light ? '#414953' : '#b8bec5',
-        selectionBackground: light ? '#8baec99c' : '#7597be78',
-        ...(light ? LIGHT_ANSI : { green: '#91cba5', cyan: '#c3c8cf', brightCyan: '#e7e9ec' })
-      }
+      minimumContrastRatio: appearance.minimumContrastRatio,
+      theme: appearance.theme
     }
     if (mode !== t.gpu) {
       gpu?.dispose()
@@ -122,7 +87,7 @@ export function mountTerminal(id: string, host: HTMLDivElement) {
         try {
           gpu = new WebglAddon()
           term.loadAddon(gpu)
-          clearDefaultBackground(gpu)
+          patchWebgl(gpu)
           gpu.onContextLoss(() => {
             gpu?.dispose()
             gpu = undefined
