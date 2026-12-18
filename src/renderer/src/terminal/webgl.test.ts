@@ -1,0 +1,91 @@
+import { expect, it, vi } from 'vitest'
+import { patchWebgl } from './webgl'
+import { dimForegroundColor } from './theme'
+
+class Atlas {
+  _config
+  calls = 0
+  constructor(light = true) {
+    this._config = { minimumContrastRatio: light ? 4.5 : 1, colors: { background: { css: light ? '#b0b0b000' : '#00000000', rgba: light ? 0xb0b0b000 : 0 } } }
+  }
+  _getForegroundColor(_bg: number, _bgColorMode: number, _bgColor: number, _fg: number, _fgColorMode: number,
+    _fgColor: number, _inverse: boolean, dim: boolean, _bold: boolean, _exclude: boolean) {
+    this.calls++
+    return dim ? { css: '#ffffff7f', rgba: 0xffffff7f } : { css: '#ffffff', rgba: 0xffffffff }
+  }
+}
+
+class Painter {
+  _updateRectangle(vertices: { attributes: Float32Array }, at: number, _fg: number, _bg: number) {
+    vertices.attributes[at + 7] = 1
+  }
+}
+
+const glyph = (atlas: Atlas, bgMode = 0, inverse = false, dim = true) =>
+  atlas._getForegroundColor(0, bgMode, 0, 0, 0, 0, inverse, dim, false, false)
+
+function fakeRenderer() {
+  const gl = { SRC_ALPHA: 770, ONE_MINUS_SRC_ALPHA: 771, ONE: 1, blendFuncSeparate: vi.fn() }
+  const renderer = {
+    _gl: gl,
+    _charAtlas: new Atlas(),
+    _rectangleRenderer: { value: new Painter() },
+    _refreshCharAtlas() { this._charAtlas = new Atlas() },
+    _initializeWebGLState() {
+      this._rectangleRenderer.value = new Painter()
+      this._refreshCharAtlas()
+      return 'restored'
+    }
+  }
+  return renderer
+}
+
+it('uses separate alpha blending on load and after renderer restoration', () => {
+  const renderer = fakeRenderer()
+  const addon = { _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0]
+  patchWebgl(addon)
+  patchWebgl(addon)
+  expect(renderer._gl.blendFuncSeparate).toHaveBeenCalledTimes(1)
+  expect(renderer._gl.blendFuncSeparate).toHaveBeenLastCalledWith(770, 771, 1, 771)
+  expect(renderer._initializeWebGLState()).toBe('restored')
+  expect(renderer._gl.blendFuncSeparate).toHaveBeenCalledTimes(2)
+  expect(renderer._gl.blendFuncSeparate).toHaveBeenLastCalledWith(770, 771, 1, 771)
+  const vertices = { attributes: new Float32Array(8) }
+  renderer._rectangleRenderer.value._updateRectangle(vertices, 0, 0, 0)
+  expect(vertices.attributes[7]).toBe(0)
+  renderer._rectangleRenderer.value._updateRectangle(vertices, 0, 0x4000000, 0)
+  expect(vertices.attributes[7]).toBe(1)
+  renderer._rectangleRenderer.value._updateRectangle(vertices, 0, 0, 0x3000000)
+  expect(vertices.attributes[7]).toBe(1)
+})
+
+it('patches shared atlas prototypes once and uses each atlas configuration', () => {
+  const renderer = fakeRenderer()
+  const addon = { _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0]
+  patchWebgl(addon)
+  const expected = dimForegroundColor(0xffffffff, 0xb0b0b000)
+  expect(glyph(renderer._charAtlas)).toEqual(expected)
+  expect(renderer._charAtlas.calls).toBe(1)
+  expect(glyph(new Atlas(false))).toEqual({ css: '#ffffff7f', rgba: 0xffffff7f })
+  expect(glyph(new Atlas(), 0x3000000)).toEqual({ css: '#ffffff7f', rgba: 0xffffff7f })
+  expect(glyph(new Atlas(), 0, true)).toEqual({ css: '#ffffff7f', rgba: 0xffffff7f })
+  expect(glyph(new Atlas(), 0, false, false)).toEqual({ css: '#ffffff', rgba: 0xffffffff })
+  renderer._refreshCharAtlas()
+  expect(glyph(renderer._charAtlas)).toEqual(expected)
+  expect(renderer._charAtlas.calls).toBe(1)
+})
+
+it('tolerates missing private fields', () => {
+  expect(() => patchWebgl({} as Parameters<typeof patchWebgl>[0])).not.toThrow()
+  expect(() => patchWebgl({ _renderer: {} } as unknown as Parameters<typeof patchWebgl>[0])).not.toThrow()
+})
+
+it('patches an atlas acquired after the addon has loaded', () => {
+  const renderer = {
+    _charAtlas: undefined as Atlas | undefined,
+    _refreshCharAtlas() { this._charAtlas = new Atlas() }
+  }
+  patchWebgl({ _renderer: renderer } as unknown as Parameters<typeof patchWebgl>[0])
+  renderer._refreshCharAtlas()
+  expect(glyph(renderer._charAtlas!)).toEqual(dimForegroundColor(0xffffffff, 0xb0b0b000))
+})

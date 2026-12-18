@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { agentUnder } from './activity/processes'
+import { agentUnder, type AgentProcess } from './activity/processes'
 import { codexConversation } from './conversations'
 import type { Env } from './shell-env'
 
@@ -46,12 +46,13 @@ async function claudeConversation(pid: number, root: string): Promise<string | n
   }
 }
 
+export const agentIn = (shell: number): Promise<AgentProcess | null> => agentUnder(shell, DEPTH)
+
 /**
  * The command that goes on with the conversation of an agent the user typed into a shell. Null when
  * there is none, or it cannot be told: only Claude Code and Codex, and only where there is a /proc.
  */
-export async function typedAgent(shell: number, base: Env): Promise<string | null> {
-  const found = await agentUnder(shell, DEPTH)
+export async function typedAgent(found: AgentProcess | null, base: Env): Promise<string | null> {
   if (found?.agent !== 'claude' && found?.agent !== 'codex') return null
   const { agent, pid, env } = found
   const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0').slice(1, -1)

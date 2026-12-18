@@ -4,6 +4,7 @@ import { action, hint } from '../state/actions'
 import { useData } from '../state/data'
 import { activate, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
+import { terminalIdentity } from '../state/terminalIdentity'
 import { mountTerminal, screens } from '../terminal/session'
 import { AgentMark } from './AgentMark'
 import { baseName } from './FileMark'
@@ -79,10 +80,9 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     if (!focused) activate(worktree, tab.id, node.id)
   }
   if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
-  const title = term?.title ?? (content.kind === 'terminal' ? '' : content.path)
-  const name = !term
-    ? baseName(title)
-    : (agents.find((a) => a.id === term.agent?.id)?.name ?? 'Shell')
+  const identity = terminalIdentity(term, agents)
+  const title = identity.title ?? (content.kind === 'terminal' ? '' : content.path)
+  const name = term ? identity.name : baseName(title)
   const state = term?.exitCode != null ? 'exited' : (term?.agent?.state ?? 'shell')
   return (
     <section
@@ -97,7 +97,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     >
       {tab.root.type === 'split' && (
         <div className="pane-heading">
-          {term && <AgentMark agent={term.agent?.id} />}
+          {term && <AgentMark agent={identity.agent} />}
           {term?.agent && <i className={'dot ' + state} title={state} />}
           <strong title={name}>{name}</strong>
           <span className="spacer" />

@@ -9,7 +9,7 @@ const { canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reope
 
 const worktree = 'worktree'
 const terminal = (id: string) => ({
-  id, worktreeId: worktree, title: id, cwd: '/', cols: 80, rows: 24, exitCode: null, agent: null
+  id, worktreeId: worktree, title: id, cwd: '/', cols: 80, rows: 24, exitCode: null, agent: null, shellAgent: null
 })
 function setup(...ids: string[]) {
   const first = leaf(ids[0]!)
@@ -81,7 +81,7 @@ it('flushes a close during load and reopens it after loading the empty layout ag
   const project = { id: 'p', name: 'p', path: '/', color: null, collapsed: false, isGitRepo: false }
   useData.setState({
     projects: [{ ...project, worktrees: [{ id: worktree, projectId: 'p', name: 'w', path: '/', branch: null, isPrimary: true, changes: null }] }],
-    terminals: [terminal('a')]
+    terminals: [{ ...terminal('a'), shellAgent: 'codex' }]
   })
   const tab = makeTab(leaf('a'))
   const older = { tab: makeTab(leaf('older')), terminals: [] }

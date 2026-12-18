@@ -72,7 +72,7 @@ Started by Astra, which ran out of quota, and finished by Claude.
 
 **Dialogs** mount as their own component and close in its layout cleanup. If the component stays and only returns null, the element leaves the page before it closes, and the focus goes to the body instead of the terminal.
 
-**Transparency belongs to the user.** Do not put a backing behind text to reach a contrast ratio: it turns the glass solid. At low opacity over a bright wallpaper some text falls below 4.5:1, and that is accepted.
+**Transparency belongs to the user.** Dark glass retains the surface opacity setting as entered. Light glass maps it to 75% plus a quarter of the setting, including popovers, so the desktop remains visible while dark text is readable. Solid and reduced-effects modes still use opaque surfaces.
 
 Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checked.
 
@@ -94,4 +94,21 @@ Flow is a responsive bento with a scrollable worktree graph, the selected agent 
 
 Activity and PR snapshots still subscribe before fetching. PRs refresh once a minute while the view is visible. Running output retains its DOM lines, scroll anchor and selection, full logs refresh while open, and question answers and terminal links use the existing contract. Changes use the worktree's aggregate file and line counts. Ahead and behind are omitted because the aggregate has no tracking counts and a separate Git status request would be needed.
 
-The approved palette is scoped to Flow. The light added-lines token is #286b2a to maintain 4.5:1 contrast on all tile surfaces. The previous card tree, springs, filter bar and their tests are retired. Browser screenshots and interaction checks remain to be run outside the sandbox.
+The approved palette is scoped to Flow. Flow shares the app and card glass surfaces and the Stats wash for tiles. The light state colors are darkened for contrast on that material, and the graph curves stop before the transparent state marks. The previous card tree, springs, filter bar and their tests are retired. Browser screenshots and interaction checks remain to be run outside the sandbox.
+
+
+## Glass and light readability
+
+Flow no longer paints an opaque view background. Its tiles, selection, hover, buttons and output use translucent ink veils; the existing app/card alphas make them opaque in solid or reduced-effects mode. Stats already uses the same wash on cards and has no opaque view background. Its chart marks remain filled to represent data.
+
+The minimum light-glass surface opacity is 78.75% at a 15% slider setting. With the achromatic tint and white accent on black, the surface composites to approximately #bababa and the card wash to #b0b0b0. The contrast regression test reads the CSS palette and composites black and white desktops, including a nested hover. Ink stays above 7:1 and the tested secondary, state, syntax and accent text stays above 4.5:1. The light accent-text mix uses the strongest whole-percentage strength up to 68% that meets contrast on a minimum-opacity hovered tile. White retains the approved 10% mix; dark accent behavior is unchanged.
+
+Light terminals use a transparent #b0b0b000 background for xterm's contrast calculation, a 4.5 minimum contrast ratio and a contrast-checked ANSI palette. Always-light terminals in dark Hive use the same contrast path while retaining their existing solid light host. Dark terminals retain a ratio of 1. The existing settings and theme effects reconfigure mounted terminals. Actual compositing and WebGL rendering still require a desktop check.
+
+
+WebGL transparency uses separate color and alpha blend factors to avoid squaring the alpha of antialiased glyphs. The renderer patch reapplies them when the context is restored. A shared texture-atlas prototype patch uses each atlas's background and contrast configuration: light, dim, default-background non-inverse cells receive an opaque color mixed with the reference background and darkened to 4.5:1. Other cells retain xterm's own behavior. The private hooks follow addon-webgl 0.19 and have unit tests for context restoration, atlas replacement and missing fields. Live desktop pixel verification of these second-round changes remains outstanding.
+
+
+## Agents launched inside a shell
+
+Tabs, pane headings, the project sidebar and palette use the terminal's managed agent or its detected shell agent for the provider mark. Shell-agent detection arrives through the existing terminal snapshot and changed event, so exiting the agent restores the shell icon. This presentation does not create managed-agent status, timing or restart behavior, and closed shell tabs still reopen as shells. The backend detects typed agents on Linux.

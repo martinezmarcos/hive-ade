@@ -48,10 +48,10 @@ function setup() {
     terminals: {
       create: async (input) => {
         started.push(input)
-        return { id: `t${started.length}`, worktreeId: input.worktreeId, title: '', cwd: '', cols: 1, rows: 1, exitCode: null, agent: null }
+        return { id: `t${started.length}`, worktreeId: input.worktreeId, title: '', cwd: '', cols: 1, rows: 1, exitCode: null, shellAgent: null, agent: null }
       },
       list: async () => started.map((_, i) => ({
-        id: `t${i + 1}`, worktreeId: 'main', title: '', cwd: '', cols: 1, rows: 1, exitCode: null, agent: { id: 'claude' as const, state: world.state, accountId: null, since: 0 }
+        id: `t${i + 1}`, worktreeId: 'main', title: '', cwd: '', cols: 1, rows: 1, exitCode: null, shellAgent: null, agent: { id: 'claude' as const, state: world.state, accountId: null, since: 0 }
       })),
       rename: async () => {}
     },

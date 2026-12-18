@@ -7,6 +7,7 @@ import { hive } from '../api'
 import { action } from '../state/actions'
 import { data, run, useData } from '../state/data'
 import { addTerminal, openContent } from '../state/layout'
+import { terminalIdentity } from '../state/terminalIdentity'
 import { showView } from '../state/view'
 import { addProject, select, selected, showSession, worktrees } from '../state/projects'
 import { AgentMark } from './AgentMark'
@@ -100,7 +101,7 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
 
 function Everything({ filesOnly }: { filesOnly: boolean }) {
   const [query, setQuery] = useState('')
-  const { terminals, projects } = useData()
+  const { terminals, projects, agents } = useData()
   const w = selected()
   const files = useFiles(filesOnly || query ? w?.id : undefined, query, filesOnly ? 80 : 12)
   const items: Item[] = []
@@ -123,16 +124,19 @@ function Everything({ filesOnly }: { filesOnly: boolean }) {
           run: () => (close(), select(tree.id))
         })
     }
-    for (const t of terminals)
-      if (query && includes(t.title, query))
+    for (const t of terminals) {
+      const identity = terminalIdentity(t, agents)
+      const title = identity.title ?? t.title
+      if (query && (includes(title, query) || includes(t.title, query)))
         items.push({
           id: 'session:' + t.id,
-          label: t.title,
+          label: title,
           detail: worktrees().find((x) => x.id === t.worktreeId)?.name,
           group: 'Sessions',
-          icon: <AgentMark agent={t.agent?.id} size={14} />,
+          icon: <AgentMark agent={identity.agent} size={14} />,
           run: () => (close(), run(showSession(t.worktreeId, t.id)))
         })
+    }
   }
   if (w && (filesOnly || query)) items.push(...files.map((path) => fileItem(w.id, path, close)))
   if (!filesOnly) {

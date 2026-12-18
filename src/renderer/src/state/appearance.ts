@@ -1,13 +1,30 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { Settings } from '@shared/contract'
-function luminance(hex: string) {
-  const channels = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255)
-  const [r, g, b] = channels.map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-}
+import { contrastRatio, luminance, mixRgb, rgbFromHex } from './color'
 
 export function textOnAccent(accent: string) {
-  return luminance(accent) > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff'
+  return luminance(rgbFromHex(accent)) > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff'
+}
+
+export function surfaceAlpha(opacity: number, light: boolean, solid: boolean) {
+  return solid ? 1 : light ? 0.75 + 0.25 * opacity : opacity
+}
+
+export function accentStrength(accent: string, light: boolean) {
+  const color = rgbFromHex(accent)
+  if (!light) return luminance(color) > .30 ? 68 : 35
+  // Preserve the approved white accent. For other accents, use as much color
+  // as the minimum-opacity glass and nested hover can support.
+  if (color.every(channel => channel === 255)) return 10
+  const ink = rgbFromHex('#101214')
+  const shell = mixRgb(color, [234.6, 234.6, 234.6], .09)
+  const surface = mixRgb(shell, [0, 0, 0], surfaceAlpha(.15, true, false))
+  const tile = mixRgb(ink, surface, .06)
+  const hover = mixRgb(ink, tile, .10)
+  for (let strength = 68; strength > 0; strength--) {
+    if (contrastRatio(mixRgb(color, ink, strength / 100), hover) >= 4.5) return strength
+  }
+  return 0
 }
 
 export function useAppearance(s: Settings, transparent: boolean) {
@@ -22,6 +39,7 @@ export function useAppearance(s: Settings, transparent: boolean) {
     t = s.terminal,
     light = a.theme === 'light' || (a.theme === 'system' && systemLight)
   const solid = a.material === 'solid' || a.reduceEffects || !transparent
+  const alpha = surfaceAlpha(a.surfaceOpacity, light, solid)
   return {
     light,
     style: {
@@ -29,10 +47,10 @@ export function useAppearance(s: Settings, transparent: boolean) {
       '--sat': a.tintSaturation + '%',
       '--accent': a.accent,
       '--on-accent': textOnAccent(a.accent),
-      '--accent-strength': (light ? luminance(a.accent) < 0.14 : luminance(a.accent) > 0.30) ? '68%' : light ? '25%' : '35%',
-      '--surface-alpha': solid ? 1 : a.surfaceOpacity,
+      '--accent-strength': accentStrength(a.accent, light) + '%',
+      '--surface-alpha': alpha,
       '--panel-alpha': solid ? 1 : a.panelOpacity,
-      '--modal-alpha': solid ? 1 : a.surfaceOpacity,
+      '--modal-alpha': alpha,
       '--blur': (solid ? 0 : a.blur) + 'px',
       '--ui-font': '"' + a.uiFont + '", "SF Pro Text", -apple-system, "Inter Variable", system-ui, sans-serif',
       '--size': a.uiFontSize + 'px',
