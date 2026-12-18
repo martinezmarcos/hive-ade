@@ -116,6 +116,15 @@ Tabs, pane headings, the project sidebar and palette use the terminal's managed 
 
 ## OpenBot
 
-Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate read-only API, and questions and routines can only be opened in OpenBot.
+Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate log API. Routines are read-only.
 
 Automations shows read-only schedules, missed runs, last-run results and full errors. Notification reveals select the corresponding OpenBot agent or focus its routine. Typecheck and renderer unit tests cover the selection, grouping, counts, missed runs and shared watcher lifecycle. Visual checks and live notification navigation remain to be run in the app.
+
+
+### OpenBot actions
+
+Flow renders all parts of reachable OpenBot questions and approval requests in the selected agent and Needs you. Typed answers are held by request identity across snapshots. Approvals display every contract field and reset their 600 ms Allow guard whenever the request changes. Conflicts keep the controls waiting for a fresh snapshot. Requests that only OpenBot can handle and agents without Local scripts retain the OpenBot link.
+
+Reachable agents can receive a message from Flow, or an editable draft from an Inbox item or Hive worktree. Drafts include only the item title and link, or the worktree folder and branch. The send dialog confirms success and can reveal the recipient in Flow. Stats exposes Source only when OpenBot appears in the snapshot and applies it across spend, sessions, activity and PRs.
+
+The update button uses the glass ink wash, a hairline and a top highlight in every phase. Dark glass has a translucent shell-colored backing for readability over bright desktops, and reduced effects uses the solid shell color. The renderer tests cover the minimum-opacity contrast calculation, answer completeness, approval timing, draft content and source filtering. Real OpenBot requests and desktop rendering remain to be verified.

@@ -129,3 +129,25 @@ it.each(['#ffffff', '#000000', '#2563eb', '#ffff00', '#16a34a'])('uses a legible
     if (strength < 68) expect(contrast(composite(rgb(accent), ink, (strength + 1) / 100), hover)).toBeLessThan(4.5)
   }
 })
+
+it.each(['#000000', '#ffffff'])('keeps the update button legible at minimum opacity over %s', desktop => {
+  const backingAlpha = percent(token('.update', '--update-base'))
+  expect(token('.update', '--update-veil')).toBe('var(--wash)')
+  expect(block('.update:enabled:hover')).toContain('--update-veil: var(--hover)')
+  expect(block('.app[data-reduced=true] .update')).toContain('--update-base: var(--shell)')
+  for (const light of [false, true]) {
+    const selector = light ? '.app.light' : '.app'
+    const ink = rgb(token(selector, '--ink'))
+    const shellLevel = percent(token(selector, '--shell-l')) * 255
+    for (const accent of ['#000000', '#ffffff']) {
+      const shell = composite(rgb(accent), Array(3).fill(shellLevel), percent(token('.app', '--shell')))
+      const surface = composite(shell, rgb(desktop), surfaceAlpha(.15, light, false))
+      const base = light ? surface : composite(shell, surface, backingAlpha)
+      for (const veil of ['--wash', '--hover']) {
+        const alpha = percent(token('.app', veil))
+        expect(contrast(ink, composite(ink, base, alpha))).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(ink, composite(ink, shell, alpha))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  }
+})

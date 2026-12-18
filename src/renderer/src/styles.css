@@ -173,15 +173,22 @@ p {
   padding: 0 10px;
   line-height: 1;
   border-radius: 6px;
-  background: var(--accent);
-  color: var(--on-accent);
+  --update-veil: var(--wash);
+  /* Keep ink readable even over a bright desktop at minimum dark-glass opacity. */
+  --update-base: rgb(from var(--shell) r g b / 80%);
+  background: linear-gradient(var(--update-veil), var(--update-veil)), var(--update-base);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
   font-weight: 500;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   -webkit-app-region: no-drag;
 }
-.update:enabled:hover { background: color-mix(in srgb, var(--accent) 86%, var(--on-accent)) }
-.update:focus-visible { outline-color: var(--on-accent) }
+.app.light .update { --update-base: transparent }
+.update:enabled:hover { --update-veil: var(--hover) }
+.app[data-reduced=true] .update { --update-base: var(--shell) }
+.update:focus-visible { outline-color: var(--ink) }
 .update:disabled { opacity: 1; cursor: progress }
 .window-buttons {
   display: flex;
@@ -3232,3 +3239,39 @@ button.link {
   .flow-dashboard.has-side:not(:has(.flow-middle)) { grid-template-columns: minmax(0, 372fr) minmax(0, 992fr) }
   .flow-dashboard.has-side:not(:has(.flow-worktrees)) { grid-template-columns: minmax(0, 1fr) }
 }
+
+/* OpenBot requests and messages */
+.openbot-request {
+  padding: 12px;
+  border: 1px solid var(--flow-border);
+  border-radius: 8px;
+}
+.openbot-request fieldset {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  border: 1px solid var(--flow-border); border-radius: 8px; padding: 10px;
+}
+.openbot-request legend { max-width: 100%; padding: 0 4px; overflow-wrap: anywhere; user-select: text }
+.openbot-request .flow-button { max-width: 100%; padding-block: 8px; text-align: left }
+.openbot-request .flow-button[aria-pressed=true] { border-color: var(--flow-text); background: var(--flow-soft) }
+.openbot-request .flow-button[aria-pressed]::before { content: '✓'; flex: none; visibility: hidden }
+.openbot-request .flow-button[aria-pressed=true]::before { visibility: visible }
+.openbot-request .flow-button small { display: block; color: var(--flow-secondary); font-weight: 400; overflow-wrap: anywhere }
+.openbot-request button:disabled, .openbot-message button:disabled { border-style: dashed; cursor: default }
+.openbot-request textarea, .openbot-message textarea, .openbot-send-dialog :is(textarea, select) {
+  min-width: 0; width: 100%; max-width: 100%; padding: 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--wash);
+  color: var(--ink); font: inherit;
+}
+.openbot-request textarea, .openbot-message textarea, .openbot-send-dialog textarea { resize: vertical; user-select: text }
+.openbot-message { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.openbot-message button, .flow .openbot-send-button { align-self: flex-start; max-width: 100% }
+.openbot-command {
+  max-height: 16lh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  padding: 12px; border-radius: 8px; background: var(--flow-log); font: .867em/1.54 var(--mono, monospace);
+}
+.openbot-approval-details { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0 }
+.openbot-approval-details dt { color: var(--flow-secondary); font-size: .867em }
+.openbot-approval-details dd { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.openbot-send-dialog { max-height: 90vh; overflow: auto }
+.openbot-send-dialog button { min-height: 44px }
+.openbot-send-dialog footer { flex-wrap: wrap }

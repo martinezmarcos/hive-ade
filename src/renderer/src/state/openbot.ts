@@ -54,9 +54,10 @@ export const useOpenBotReveal = create<{ target: Reveal | null }>(() => ({ targe
 export function clearOpenBotReveal(target: Reveal) {
   if (useOpenBotReveal.getState().target === target) useOpenBotReveal.setState({ target: null })
 }
+export function revealOpenBot(target: Reveal) {
+  useOpenBotReveal.setState({ target })
+  showView(target.routineId !== null ? 'automations' : 'flow')
+}
 export function connectOpenBotReveal() {
-  return hive.on('openbot.reveal', target => {
-    useOpenBotReveal.setState({ target })
-    showView(target.routineId !== null ? 'automations' : 'flow')
-  })
+  return hive.on('openbot.reveal', revealOpenBot)
 }

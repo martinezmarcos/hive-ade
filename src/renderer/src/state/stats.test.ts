@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
 import type { SpendRow, StatsState } from '@shared/contract'
-import { agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, localDay, periodRange, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal } from './stats'
+import { agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, hasOpenBotStats, localDay, periodRange, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal } from './stats'
 
 const now = new Date(2026, 2, 10, 12).getTime()
 const row = (overrides: Partial<SpendRow> = {}): SpendRow => ({
-  day: '2026-03-10', provider: 'claude', model: 'opus', accountId: 'a', projectId: 'p', folder: '/project',
+  openbot: false, day: '2026-03-10', provider: 'claude', model: 'opus', accountId: 'a', projectId: 'p', folder: '/project',
   input: 1, output: 2, cacheRead: 3, cacheWrite: 4, messages: 1, cost: 1.25,
   ...overrides
 })
@@ -19,14 +19,14 @@ const state: StatsState = {
     row({ day: '2026-02-08', cost: 16 })
   ],
   activity: [
-    { day: '2026-03-10', projectId: 'p', agentId: 'claude', accountId: 'a', agentsStarted: 2, workMs: 90_000 },
-    { day: '2026-03-04', projectId: null, agentId: 'codex', accountId: null, agentsStarted: 4, workMs: 120_000 },
-    { day: '2026-03-03', projectId: 'p', agentId: 'claude', accountId: 'a', agentsStarted: 8, workMs: 240_000 }
+    { openbot: false, day: '2026-03-10', projectId: 'p', agentId: 'claude', accountId: 'a', agentsStarted: 2, workMs: 90_000 },
+    { openbot: false, day: '2026-03-04', projectId: null, agentId: 'codex', accountId: null, agentsStarted: 4, workMs: 120_000 },
+    { openbot: false, day: '2026-03-03', projectId: 'p', agentId: 'claude', accountId: 'a', agentsStarted: 8, workMs: 240_000 }
   ],
   pullRequests: [
-    { url: 'older', at: new Date(2026, 2, 3).getTime(), projectId: 'p', provider: 'claude', accountId: 'a' },
-    { url: 'codex', at: new Date(2026, 2, 4).getTime(), projectId: null, provider: 'codex', accountId: null },
-    { url: 'claude', at: now, projectId: 'p', provider: 'claude', accountId: 'a' }
+    { openbot: false, url: 'older', at: new Date(2026, 2, 3).getTime(), projectId: 'p', provider: 'claude', accountId: 'a' },
+    { openbot: false, url: 'codex', at: new Date(2026, 2, 4).getTime(), projectId: null, provider: 'codex', accountId: null },
+    { openbot: false, url: 'claude', at: now, projectId: 'p', provider: 'claude', accountId: 'a' }
   ],
   sessions: [
     { ...row(), id: 'across-midnight', branch: 'main', start: new Date(2026, 2, 9, 23).getTime(), end: new Date(2026, 2, 10).getTime() },
@@ -83,7 +83,7 @@ it('includes activity from agents without spend or pull request data', () => {
   const { total, activity, pullRequests } = summarizeStats({
     ...state,
     activity: [...state.activity, {
-      day: '2026-03-10', projectId: 'p', agentId: 'antigravity', accountId: 'ag', agentsStarted: 1, workMs: 30_000
+      openbot: false, day: '2026-03-10', projectId: 'p', agentId: 'antigravity', accountId: 'ag', agentsStarted: 1, workMs: 30_000
     }]
   }, 'week', { provider: 'antigravity', accountId: 'ag' }, now)
   expect(total.cost).toBe(0)
@@ -204,4 +204,35 @@ it('compares every agent while respecting the other filters', () => {
   ])
   expect(agentUsage(state, [...ids], 'week', { provider: 'codex', accountId: 'a' }, now).map(agent => agent.share)).toEqual([1, 0, 0])
   expect(agentUsage(state, [...ids], 'week', { model: 'missing' }, now).map(agent => agent.share)).toEqual([0, 0, 0])
+})
+
+it('filters every stats collection by OpenBot source and intersects the other filters', () => {
+  const mixed: StatsState = {
+    ...state,
+    spend: [row(), row({ openbot: true, cost: 7 })],
+    sessions: [state.sessions[0]!, { ...state.sessions[0]!, id: 'bot', openbot: true }],
+    activity: [state.activity[0]!, { ...state.activity[0]!, openbot: true, agentsStarted: 3 }],
+    pullRequests: [state.pullRequests[2]!, { ...state.pullRequests[2]!, url: 'bot', openbot: true }]
+  }
+  expect(hasOpenBotStats(state)).toBe(false)
+  expect(hasOpenBotStats(mixed)).toBe(true)
+  for (const key of ['spend', 'sessions', 'activity', 'pullRequests'] as const) {
+    expect(hasOpenBotStats({ ...state, [key]: mixed[key] })).toBe(true)
+  }
+  const hive = summarizeStats(mixed, 'week', { source: 'hive' }, now)
+  const bot = summarizeStats(mixed, 'week', { source: 'openbot' }, now)
+  const all = summarizeStats(mixed, 'week', {}, now)
+  expect([hive.total.cost, bot.total.cost, all.total.cost]).toEqual([1.25, 7, 8.25])
+  expect([hive.activity?.agentsStarted, bot.activity?.agentsStarted, all.activity?.agentsStarted]).toEqual([2, 3, 5])
+  expect(hive.sessions.map(s => s.id)).toEqual(['across-midnight'])
+  expect(bot.sessions.map(s => s.id)).toEqual(['bot'])
+  expect(hive.pullRequests?.map(pr => pr.url)).toEqual(['claude'])
+  expect(bot.pullRequests?.map(pr => pr.url)).toEqual(['bot'])
+  expect(all.sessions).toHaveLength(2)
+  expect(all.pullRequests).toHaveLength(2)
+  const other = summarizeStats(mixed, 'week', { source: 'openbot', provider: 'codex' }, now)
+  expect(other.spend).toEqual([])
+  expect(other.sessions).toEqual([])
+  expect(other.activity?.agentsStarted).toBe(0)
+  expect(other.pullRequests).toEqual([])
 })

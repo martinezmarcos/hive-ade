@@ -9,6 +9,8 @@ import { Icon } from './Icons'
 import { AgentMark } from './AgentMark'
 import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
 import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
+import { OpenBotMessage, OpenBotRequests, SendToOpenBot } from './OpenBotActions'
+import { worktreeDraft } from '../state/openbotActions'
 
 function rowDetail(row: FlowRow) {
   const a = importantAgent(row.agents)
@@ -120,6 +122,7 @@ function MainTile({ row, agent, choose, now }: { row: FlowRow; agent?: AgentActi
       {!!agent.steps.length && <ol className="flow-steps">{agent.steps.map(step => <FlowStep key={step.id} activity={agent} step={step} now={now}/>)}</ol>}
       <div className="flow-main-actions"><button className={agent.question ? "flow-button" : "flow-button flow-primary"} onClick={() => run(showSession(agent.worktreeId, agent.terminalId))}>Open terminal</button></div>
     </> : <div className="flow-main-title"><h2 className="flow-focus-target" tabIndex={-1} title={row.name}>{row.name}</h2><p className="flow-muted">Nothing running</p>{row.tree?.changes && <p className="flow-muted">{row.tree.changes.files} {row.tree.changes.files === 1 ? 'file' : 'files'} changed</p>}</div>}
+    {row.tree && <SendToOpenBot draft={worktreeDraft(row.tree)}/>}
     {!agent && !!row.pulls.length && <div className="flow-associated-pulls">{row.pulls.map(p => <PullRow key={p.number} pull={p}/>)}</div>}
   </section>
 }
@@ -133,11 +136,6 @@ function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity;
     </button>)}
   </section>
 }
-function BotQuestion({ agent }: { agent: OpenBotAgent }) {
-  return <div className="flow-question"><p>{agent.question || 'It needs you in OpenBot'}</p>
-    <div className="flow-options"><button className="flow-button flow-primary" onClick={() => run(hive.openbot.open())}>Answer in OpenBot</button></div>
-  </div>
-}
 function BotMain({ bot, now }: { bot: OpenBotAgent; now: number }) {
   return <section className="flow-tile flow-main" key={openBotRowId(bot.id)}>
     <header className="flow-tile-head"><span className="flow-breadcrumb" title={['OpenBot', bot.role].filter(Boolean).join(' / ')}>
@@ -149,8 +147,9 @@ function BotMain({ bot, now }: { bot: OpenBotAgent; now: number }) {
       {bot.task && <p className="flow-bot-task" title={bot.task}>{bot.task}</p>}
       {bot.failure && <p className="flow-tone failed">{bot.failure}</p>}
     </div>
-    {bot.state === 'needs-input' && <BotQuestion agent={bot}/>}
+    {bot.state === 'needs-input' && <OpenBotRequests agent={bot}/>}
     {!!bot.steps.length && <ol className="flow-steps">{bot.steps.map(step => <FlowStep key={step.id} activity={bot} step={step} now={now} openbot/>)}</ol>}
+    <OpenBotMessage agent={bot}/>
     {bot.state !== 'needs-input' && <div className="flow-main-actions"><button className="flow-button flow-primary" onClick={() => run(hive.openbot.open())}>Open OpenBot</button></div>}
   </section>
 }
@@ -162,7 +161,7 @@ function Needs({ rows, selected, choose, bots, selectedBot, chooseBot }: { rows:
   return <section className="flow-tile flow-needs">
     <h2 className="flow-focus-target flow-tone needs-input" tabIndex={-1}><StateIcon state="needs-input"/>Needs you</h2>
     {items.map(item => item.kind === 'openbot' ? <div key={openBotRowId(item.agent.id)} className="flow-need-item">
-      <h3>{item.agent.name}</h3><BotQuestion agent={item.agent}/>
+      <h3>{item.agent.name}</h3><OpenBotRequests agent={item.agent}/>
       <button className="flow-branch-link" onClick={() => chooseBot(item.agent)}>OpenBot / {item.agent.name}</button>
     </div> : <div key={'hive:' + item.agent.id} className="flow-need-item">
       <h3>{item.agent.title}</h3>
@@ -223,7 +222,7 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
   }
   const side = tiles.needs || tiles.changes || tiles.pulls
   const selectedAgent = agent ?? bot
-  const calm = !!(row || bot) && !selectedAgent?.question && !selectedAgent?.steps.length && !tiles.next && !tiles.subagents
+  const calm = !!(row || bot) && !selectedAgent?.question && !bot?.requests.length && !selectedAgent?.steps.length && !tiles.next && !tiles.subagents
   return <div className="flow-scroll"><div className={'flow-dashboard' + (side ? ' has-side' : '') + (calm ? ' is-calm' : '')}>
     {tiles.worktrees && <Worktrees groups={groups} selected={row} userRowId={userRowId} choose={choose} openbot={openbot} bots={bots} selectedBot={bot} chooseBot={chooseBot} now={now}/>}
     {tiles.main && <div className="flow-middle">
