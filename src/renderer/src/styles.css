@@ -55,7 +55,7 @@ body,
   color-scheme: light;
   --ink: #27292b;
   --muted: #54595e;
-  --faint: #60666c;
+  --faint: #585d63;
   --shell-l: 92%;
   --card-l: 99%;
   --modal-l: 98%;
@@ -90,7 +90,7 @@ button:where(:enabled):hover {
   background: var(--hover);
 }
 button:disabled {
-  opacity: 0.44;
+  opacity: 0.6;
   cursor: default;
 }
 button:focus-visible,
@@ -166,9 +166,11 @@ p {
   min-width: 18px;
 }
 .update {
-  height: 24px;
+  /* Odd like the title bar, or it lands on half a pixel and the text sits high. */
+  height: 25px;
   margin-right: 4px;
   padding: 0 10px;
+  line-height: 1;
   border-radius: 6px;
   background: var(--accent);
   color: var(--on-accent);
@@ -177,7 +179,7 @@ p {
   font-variant-numeric: tabular-nums;
   -webkit-app-region: no-drag;
 }
-.update:enabled:hover { background: var(--accent); text-decoration: underline }
+.update:enabled:hover { background: color-mix(in srgb, var(--accent) 86%, var(--on-accent)) }
 .update:focus-visible { outline-color: var(--on-accent) }
 .update:disabled { opacity: 1; cursor: progress }
 .window-buttons {
