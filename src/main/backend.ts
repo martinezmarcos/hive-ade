@@ -31,6 +31,15 @@ const ACTIVE_REFRESH_MS = 3_000
 
 export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; shuttingDown: () => void; dispose: () => void }
 
+/** Windows gives no path for a user whose folder is missing, and Electron throws. Hive has to open anyway. */
+function appData(): string {
+  try {
+    return app.getPath('appData')
+  } catch {
+    return join(app.getPath('home'), 'AppData', 'Roaming')
+  }
+}
+
 export async function createBackend(window: () => BrowserWindow | null): Promise<Backend> {
   const dataDir = app.getPath('userData')
   const settings = new JsonFile(join(dataDir, 'settings.json'), parseSettings)
@@ -166,7 +175,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   })
 
   const openbot = new OpenBot({
-    folder: join(app.getPath('appData'), 'OpenBot'), home: app.getPath('home'), emit, settings: current,
+    folder: join(appData(), 'OpenBot'), home: app.getPath('home'), emit, settings: current,
     focused: () => window()?.isFocused() ?? false,
     show: ({ agentId, routineId, title, body, silent }) => {
       if (Notification.isSupported()) notify({ title, body, silent }, () => emit('openbot.reveal', { agentId, routineId }))
