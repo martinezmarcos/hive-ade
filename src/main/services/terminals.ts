@@ -15,6 +15,7 @@ import type { HostClient } from './host-client'
 import type { JsonFile } from './json-file'
 import { loginShell, type Env } from './shell-env'
 import type { ClosedTerminals, State, TerminalRecord } from './state'
+import { typedAgent } from './typed-agent'
 
 /** An agent with no output for this long is considered to be waiting for the user. */
 const QUIET_MS = 3_000
@@ -29,6 +30,8 @@ const MAX_HOST_SCROLLBACK = 10_000
 const KEEP_MS = 60_000
 const MAX_CLOSED = 50
 const CAPTURE_MS = 1_000
+/** How often shells are asked which agent the user typed. A restart of the computer gives no warning. */
+const TYPED_MS = 5_000
 
 /** Exit code for a process that went away with the host. */
 const HOST_LOST = -1
@@ -48,6 +51,10 @@ type Live = {
   lastOutput: number
   /** The agent's own id for the conversation. */
   sessionId: string | null
+  /** Goes on with the agent the user typed into this shell. */
+  typed: string | null
+  /** The last look found no agent. One is not enough to forget it, because it may be starting. */
+  typedMissed: boolean
   resumedAt: number
   pid: number | null
   /** Where Codex keeps its conversations, and since when this one can be among them. */
@@ -80,6 +87,8 @@ type Deps = {
   signals?: AgentSignals
   /** How long a closed process goes on. */
   keepMs?: number
+  /** How often to look for agents typed into shells. */
+  typedMs?: number
 }
 
 const size = (value: number, fallback: number) =>
@@ -103,10 +112,10 @@ export const shellTitle = (title: string): string => {
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
 
-const recordOf = ({ info, renamed, sessionId }: Live): TerminalRecord => ({
+const recordOf = ({ info, renamed, sessionId, typed }: Live): TerminalRecord => ({
   id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
   title: info.title, renamed, cols: info.cols, rows: info.rows,
-  accountId: info.agent?.accountId ?? null, sessionId
+  accountId: info.agent?.accountId ?? null, sessionId, typed
 })
 
 async function readScreen(path: string): Promise<{ screen: string | null; cwd: string | null }> {
@@ -122,6 +131,7 @@ export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
   private leaving = false
+  private looking: NodeJS.Timeout | null = null
 
   constructor(private readonly deps: Deps) {}
 
@@ -155,6 +165,7 @@ export class Terminals {
       if (!this.known(name.replace(/\.json(\.tmp)?$/, ''))) await rm(join(screens!, name), { force: true })
     }
     this.save()
+    this.look()
     this.deps.signals?.watch([...this.live.keys()], (signal) => this.onSignal(signal))
   }
 
@@ -173,7 +184,7 @@ export class Terminals {
         agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() }
       },
       renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
-      lastOutput: 0, sessionId: record.sessionId, resumedAt: 0,
+      lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, resumedAt: 0,
       pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null
     }
   }
@@ -274,6 +285,31 @@ export class Terminals {
     this.save()
   }
 
+  private look(): void {
+    if (this.leaving || process.platform !== 'linux') return
+    this.looking = setTimeout(() => {
+      void Promise.all([...this.live.values()].map((entry) => this.learnTyped(entry).catch(() => {}))).finally(() => this.look())
+    }, this.deps.typedMs ?? TYPED_MS)
+    this.looking.unref()
+  }
+
+  private async learnTyped(entry: Live): Promise<void> {
+    const { pid, info } = entry
+    if (info.agent || pid === null || entry.dormant || info.exitCode !== null) return
+    const typed = await typedAgent(pid, await this.deps.env)
+    // When the computer shuts down the agent can end before its shell does.
+    if (this.leaving || entry.pid !== pid || info.exitCode !== null) return
+    const missed = typed === null
+    if (missed && !entry.typedMissed) {
+      entry.typedMissed = true
+      return
+    }
+    entry.typedMissed = missed
+    if (typed === entry.typed) return
+    entry.typed = typed
+    this.save()
+  }
+
   /** Typing answers a question or starts the next turn. Escape sequences can be the terminal itself talking. */
   private noteInput(entry: Live, data: string): void {
     const { agent } = entry.info
@@ -310,7 +346,9 @@ export class Terminals {
     const saved = entry.screen === null && saveTo ? await readScreen(saveTo) : { screen: entry.screen, cwd: entry.folder }
     const cwd = !info.agent && saved.cwd && (await isFolder(saved.cwd)) ? saved.cwd : info.cwd
     // An agent that goes on with its conversation draws it again by itself.
-    const screen = info.agent && entry.sessionId ? null : saved.screen
+    const typed = !info.agent && command === undefined ? entry.typed : null
+    const screen = typed || (info.agent && entry.sessionId) ? null : saved.screen
+    const input = command ?? typed
     const spec: SpawnSpec = {
       id: info.id, file: program.file, args: program.verbatim ? program.args.join(' ') : program.args, cwd, cols: info.cols, rows: info.rows,
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
@@ -320,7 +358,7 @@ export class Terminals {
         CLAUDE_CODE_ENABLE_TODO_TOOLS: launch.env['CLAUDE_CODE_ENABLE_TODO_TOOLS'] ?? '1',
         ...(info.agent && this.deps.signals?.env(info.id))
       },
-      ...(command && !info.agent ? { initialInput: command } : {}),
+      ...(input && !info.agent ? { initialInput: input } : {}),
       ...(screen ? { screen } : {}),
       ...(saveTo ? { saveTo } : {})
     }
@@ -417,6 +455,7 @@ export class Terminals {
   private async capture(entry: Live): Promise<void> {
     const { id } = entry.info
     await this.learnConversation(entry)
+    await this.learnTyped(entry).catch(() => {})
     if (entry.info.agent && entry.sessionId) return
     const screen = await this.deps.host.call('snapshot', { id }).catch(() => null)
     // The host just saved it, where a shell can be asked or tells.
@@ -454,6 +493,7 @@ export class Terminals {
   /** The computer is shutting down, so what ends from here on was not closed by the user. */
   hold(): void {
     this.leaving = true
+    if (this.looking) clearTimeout(this.looking)
   }
 
   /** Open terminals go on without Hive. Closed ones only leave what they need to come back. */
@@ -479,7 +519,8 @@ export class Terminals {
           id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
           title: before?.info.title ?? title, renamed: before?.renamed ?? false,
           cols: size(cols, 80), rows: size(rows, 24), accountId: null,
-          sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null
+          sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null,
+          typed: null
         },
         null
       )
