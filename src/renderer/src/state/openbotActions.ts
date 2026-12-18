@@ -1,4 +1,4 @@
-import type { InboxItem, OpenBotQuestion, Worktree } from '@shared/contract'
+import type { InboxItem, OpenBotQuestion, OpenBotRequest, Worktree } from '@shared/contract'
 
 export type Answers = Record<string, string[]>
 export function answersComplete(questions: OpenBotQuestion[], answers: Answers) {
@@ -18,4 +18,16 @@ export function inboxDraft(item: Pick<InboxItem, 'title' | 'url'>) {
 
 export function worktreeDraft(tree: Pick<Worktree, 'path' | 'branch'>) {
   return 'Folder: ' + tree.path + (tree.branch ? '\nBranch: ' + tree.branch : '')
+}
+
+export function approvalDetails(request: Extract<OpenBotRequest, { kind: 'approval' }>) {
+  const rows: { label: string; value: string | string[] }[] = [
+    { label: 'Working folder', value: request.cwd ?? '' },
+    { label: 'Folder to change', value: request.folder ?? (request.about === 'file-change' ? 'OpenBot does not know' : '') },
+    { label: 'Reason', value: request.reason ?? '' },
+    { label: 'Read paths', value: request.read },
+    { label: 'Write paths', value: request.write },
+    { label: 'Network', value: request.network ? 'Requested' : '' }
+  ]
+  return rows.filter(row => row.value.length > 0)
 }

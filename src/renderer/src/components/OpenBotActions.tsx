@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { HiveError, type OpenBotAgent, type OpenBotRequest } from '@shared/contract'
 import { hive } from '../api'
 import { run } from '../state/data'
@@ -6,7 +6,7 @@ import { useOpenBot, revealOpenBot } from '../state/openbot'
 import { openBotAgents } from '../state/openbotRules'
 import { Choice } from './Choice'
 import { OpenBotFace } from './OpenBotFace'
-import { answersComplete, canAllow, type Answers } from '../state/openbotActions'
+import { answersComplete, approvalDetails, canAllow, type Answers } from '../state/openbotActions'
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 const openBot = () => run(hive.openbot.open())
@@ -71,17 +71,15 @@ function ApprovalRequest({ agent, request }: { agent: OpenBotAgent; request: Ext
       if (!(reason instanceof HiveError && reason.code === 'conflict')) { sending.current = false; setWaiting(false) }
     }
   }
+  const details = approvalDetails(request)
   return <section className="flow-question openbot-request">
     <strong>{request.about === 'command' ? 'Command approval' : request.about === 'file-change' ? 'File change approval' : 'Permission approval'}</strong>
     {request.command !== null && <pre className="openbot-command" tabIndex={0} aria-label="Command">{request.command}</pre>}
-    <dl className="openbot-approval-details">
-      <dt>Working folder</dt><dd>{request.cwd ?? 'Unknown'}</dd>
-      <dt>Folder to change</dt><dd>{request.folder ?? 'Unknown'}</dd>
-      <dt>Reason</dt><dd>{request.reason ?? 'Not provided'}</dd>
-      <dt>Read paths</dt><dd>{request.read.length ? request.read.map((path, i) => <div key={i}>{path}</div>) : 'None'}</dd>
-      <dt>Write paths</dt><dd>{request.write.length ? request.write.map((path, i) => <div key={i}>{path}</div>) : 'None'}</dd>
-      <dt>Network</dt><dd>{request.network ? 'Requested' : 'Not requested'}</dd>
-    </dl>
+    {!!details.length && <dl className="openbot-approval-details">
+      {details.map(({ label, value }) => <Fragment key={label}>
+        <dt>{label}</dt><dd>{Array.isArray(value) ? value.map((path, i) => <div key={i}>{path}</div>) : value}</dd>
+      </Fragment>)}
+    </dl>}
     <div className="flow-options">
       <button type="button" className="flow-button" disabled={waiting || !agent.reachable || !armed} onClick={() => void decide('accept')}>Allow</button>
       <button type="button" className="flow-button" disabled={waiting || !agent.reachable} onClick={() => void decide('decline')}>Decline</button>

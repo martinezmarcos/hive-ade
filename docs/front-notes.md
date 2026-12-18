@@ -123,11 +123,11 @@ Automations shows read-only schedules, missed runs, last-run results and full er
 
 ### OpenBot actions
 
-Flow renders all parts of reachable OpenBot questions and approval requests in the selected agent and Needs you. Typed answers are held by request identity across snapshots. Approvals display every contract field and reset their 600 ms Allow guard whenever the request changes. Conflicts keep the controls waiting for a fresh snapshot. Requests that only OpenBot can handle and agents without Local scripts retain the OpenBot link.
+Flow renders all parts of reachable OpenBot questions and approval requests in the selected agent and Needs you. Typed answers are held by request identity across snapshots. Approvals display every requested detail in full and reset their 600 ms Allow guard whenever the request changes. Empty fields are omitted, with an explicit unknown-folder message for file changes. Conflicts keep the controls waiting for a fresh snapshot. Requests that only OpenBot can handle and agents without Local scripts retain the OpenBot link.
 
 Reachable agents can receive a message from Flow, or an editable draft from an Inbox item or Hive worktree. Drafts include only the item title and link, or the worktree folder and branch. The send dialog confirms success and can reveal the recipient in Flow. Stats exposes Source only when OpenBot appears in the snapshot and applies it across spend, sessions, activity and PRs.
 
-The update button uses the glass ink wash, a hairline and a top highlight in every phase. Dark glass has a translucent shell-colored backing for readability over bright desktops, and reduced effects uses the solid shell color. The renderer tests cover the minimum-opacity contrast calculation, answer completeness, approval timing, draft content and source filtering. Real OpenBot requests and desktop rendering remain to be verified.
+The update button uses the glass ink wash, a hairline and a top highlight in every phase. Dark glass uses a 12% ink veil (14% on hover), with just enough shell-colored backing to maintain 4.5:1 text contrast over a white desktop. The backing is calculated from the surface opacity, accent and tint for each state and vanishes as soon as the veil alone meets contrast. A white accent over a white desktop needs some backing at 72% opacity, while the default accent needs none at 80%. Reduced effects uses the solid shell color. The renderer tests cover contrast at 15%, 40%, 72% and 100%, answer completeness, approval timing, draft content and source filtering. Real OpenBot requests and desktop rendering remain to be verified.
 
 ### OpenBot faces
 

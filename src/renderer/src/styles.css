@@ -174,8 +174,7 @@ p {
   line-height: 1;
   border-radius: 6px;
   --update-veil: var(--wash);
-  /* Keep ink readable even over a bright desktop at minimum dark-glass opacity. */
-  --update-base: rgb(from var(--shell) r g b / 80%);
+  --update-base: rgb(from var(--shell) r g b / var(--update-base-alpha, 0));
   background: linear-gradient(var(--update-veil), var(--update-veil)), var(--update-base);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -187,6 +186,11 @@ p {
 }
 .app.light .update { --update-base: transparent }
 .update:enabled:hover { --update-veil: var(--hover) }
+.app:not(.light):not([data-reduced=true]) .update { --update-veil: color-mix(in srgb, var(--ink) 12%, transparent); }
+.app:not(.light):not([data-reduced=true]) .update:enabled:hover {
+  --update-veil: color-mix(in srgb, var(--ink) 14%, transparent);
+  --update-base: rgb(from var(--shell) r g b / var(--update-hover-base-alpha, 0));
+}
 .app[data-reduced=true] .update { --update-base: var(--shell) }
 .update:focus-visible { outline-color: var(--ink) }
 .update:disabled { opacity: 1; cursor: progress }

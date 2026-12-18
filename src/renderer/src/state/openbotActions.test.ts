@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { OpenBotQuestion } from '@shared/contract'
-import { answersComplete, canAllow, inboxDraft, worktreeDraft } from './openbotActions'
+import type { OpenBotQuestion, OpenBotRequest } from '@shared/contract'
+import { answersComplete, approvalDetails, canAllow, inboxDraft, worktreeDraft } from './openbotActions'
 
 const question = (id: string, patch: Partial<OpenBotQuestion> = {}): OpenBotQuestion => ({
   id, text: 'Choose', title: '', detail: null,
@@ -30,4 +30,26 @@ it('drafts only the selected item title and link or the worktree folder and bran
   const tree = { path: '/repo', branch: 'fix/payroll', name: 'ignored' }
   expect(worktreeDraft(tree)).toBe('Folder: /repo\nBranch: fix/payroll')
   expect(worktreeDraft({ path: '/repo', branch: null })).toBe('Folder: /repo')
+})
+
+it('only shows requested approval details and explains an unknown file-change folder', () => {
+  const approval: Extract<OpenBotRequest, { kind: 'approval' }> = {
+    id: 'approval', kind: 'approval', about: 'command', command: 'ls', cwd: null, folder: null,
+    reason: '', read: [], write: [], network: false
+  }
+  expect(approvalDetails(approval)).toEqual([])
+  expect(approvalDetails({ ...approval, about: 'file-change' })).toEqual([
+    { label: 'Folder to change', value: 'OpenBot does not know' }
+  ])
+  expect(approvalDetails({
+    ...approval, cwd: '/workspace', folder: '/workspace/src', reason: 'Full reason',
+    read: ['/first', '/second'], write: ['/third'], network: true
+  })).toEqual([
+    { label: 'Working folder', value: '/workspace' },
+    { label: 'Folder to change', value: '/workspace/src' },
+    { label: 'Reason', value: 'Full reason' },
+    { label: 'Read paths', value: ['/first', '/second'] },
+    { label: 'Write paths', value: ['/third'] },
+    { label: 'Network', value: 'Requested' }
+  ])
 })
