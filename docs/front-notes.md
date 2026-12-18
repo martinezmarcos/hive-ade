@@ -107,3 +107,8 @@ Light terminals use a transparent #b0b0b000 background for xterm's contrast calc
 
 
 WebGL transparency uses separate color and alpha blend factors to avoid squaring the alpha of antialiased glyphs. The renderer patch reapplies them when the context is restored. A shared texture-atlas prototype patch uses each atlas's background and contrast configuration: light, dim, default-background non-inverse cells receive an opaque color mixed with the reference background and darkened to 4.5:1. Other cells retain xterm's own behavior. The private hooks follow addon-webgl 0.19 and have unit tests for context restoration, atlas replacement and missing fields. Live desktop pixel verification of these second-round changes remains outstanding.
+
+
+## Agents launched inside a shell
+
+Tabs, pane headings, the project sidebar and palette use the terminal's managed agent or its detected shell agent for the provider mark. Shell-agent detection arrives through the existing terminal snapshot and changed event, so exiting the agent restores the shell icon. This presentation does not create managed-agent status, timing or restart behavior, and closed shell tabs still reopen as shells. The backend detects typed agents on Linux.

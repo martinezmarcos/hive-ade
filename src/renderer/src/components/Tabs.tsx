@@ -5,6 +5,7 @@ import { run, useData } from '../state/data'
 import { docKey, useDocs } from '../state/docs'
 import { activate, addTerminal, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
 import { leaves, reorder } from '../state/tree'
+import { terminalIdentity } from '../state/terminalIdentity'
 import { AgentMark } from './AgentMark'
 import { baseName, FileMark } from './FileMark'
 import { useGlide } from './glide'
@@ -33,8 +34,9 @@ export function Tabs({ worktree }: { worktree: string }) {
           const content = leaves(item.root).find((p) => p.id === item.activePaneId)?.content
           const term =
             content?.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
+          const identity = terminalIdentity(term, agents)
           const title =
-            item.customTitle ?? term?.title ?? (content && content.kind !== 'terminal' ? baseName(content.path) : 'Pane')
+            item.customTitle ?? identity.title ?? (content && content.kind !== 'terminal' ? baseName(content.path) : 'Pane')
           const chosen = item.id === tab?.id
           const state = term?.exitCode != null ? 'exited' : term?.agent?.state
           const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
@@ -90,7 +92,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 {content && content.kind !== 'terminal' ? (
                   <FileMark path={content.path} />
                 ) : (
-                  <AgentMark agent={term?.agent?.id} />
+                  <AgentMark agent={identity.agent} />
                 )}
                 <span>{title}</span>
                 {content?.kind === 'diff' && <small>diff</small>}

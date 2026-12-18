@@ -19,6 +19,7 @@ import { useLayouts } from '../state/layout'
 import { useInbox } from '../state/inbox'
 import { showView, useView } from '../state/view'
 import { leaves, reorder } from '../state/tree'
+import { terminalIdentity } from '../state/terminalIdentity'
 import { Icon, Tool } from './Icons'
 import { Menu } from './Menu'
 function elapsed(ms: number) {
@@ -34,7 +35,7 @@ export function Projects({ active }: { active?: string }) {
     const timer = setInterval(() => setNow(Date.now()), 15000)
     return () => clearInterval(timer)
   }, [])
-  const { projects, terminals, settings } = useData()
+  const { projects, terminals, agents, settings } = useData()
   const view = useView((s) => s.view)
   const unread = useInbox((s) => s.items.filter((i) => i.unread).length)
   const treeIds = projects.flatMap((p) => p.worktrees.map((w) => w.id))
@@ -172,27 +173,30 @@ export function Projects({ active }: { active?: string }) {
                         )}
                       </div>
                     )}
-                    {sessions.map((t) => (
-                      <button
-                        key={t.id}
-                        className={'session-link ' + (t.agent?.state ?? '')}
-                        aria-current={t.id === activeTerminal}
-                        title={t.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? 'Shell'))}
-                        onClick={() => run(showSession(w.id, t.id))}
-                      >
-                        <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />
-                        <AgentMark agent={t.agent?.id} size={14} />
-                        <span>{t.title}</span>
-                        {t.agent && (
-                          <time
-                            dateTime={new Date(t.agent.since).toISOString()}
-                            title={new Date(t.agent.since).toLocaleString()}
-                          >
-                            {elapsed(now - t.agent.since)}
-                          </time>
-                        )}
-                      </button>
-                    ))}
+                    {sessions.map((t) => {
+                      const identity = terminalIdentity(t, agents)
+                      return (
+                        <button
+                          key={t.id}
+                          className={'session-link ' + (t.agent?.state ?? '')}
+                          aria-current={t.id === activeTerminal}
+                          title={identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? identity.name))}
+                          onClick={() => run(showSession(w.id, t.id))}
+                        >
+                          <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />
+                          <AgentMark agent={identity.agent} size={14} />
+                          <span>{identity.title}</span>
+                          {t.agent && (
+                            <time
+                              dateTime={new Date(t.agent.since).toISOString()}
+                              title={new Date(t.agent.since).toLocaleString()}
+                            >
+                              {elapsed(now - t.agent.since)}
+                            </time>
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
                 )
               })}
