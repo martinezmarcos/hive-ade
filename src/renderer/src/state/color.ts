@@ -24,3 +24,13 @@ export function contrastRatio(a: RGB, b: RGB) {
   const first = luminance(a), second = luminance(b)
   return (Math.max(first, second) + .05) / (Math.min(first, second) + .05)
 }
+
+/** Hue in degrees, when the color is sufficiently chromatic. */
+export function rgbHue(rgb: RGB): number | undefined {
+  const [r, g, b] = rgb
+  const max = Math.max(r, g, b), min = Math.min(r, g, b)
+  const chroma = max - min
+  if (chroma < 8) return undefined
+  const sector = max === r ? (g - b) / chroma : max === g ? 2 + (b - r) / chroma : 4 + (r - g) / chroma
+  return (sector * 60 + 360) % 360
+}

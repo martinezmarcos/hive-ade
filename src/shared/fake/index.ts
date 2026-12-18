@@ -175,6 +175,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         { name: 'Cantarell', monospace: false }, { name: 'Fira Code', monospace: true }, { name: 'JetBrainsMono NF', monospace: true },
         { name: 'Noto Sans', monospace: false }, { name: 'SF Pro Text', monospace: false }
       ]),
+      wallpaper: () => reply(() => null),
       testNotification: () => reply(() => undefined),
       restart: () => reply(() => undefined)
     },

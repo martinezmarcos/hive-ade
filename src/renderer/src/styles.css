@@ -13,27 +13,29 @@ body,
   background: transparent;
 }
 .app {
-  --ink: #e7e8e9;
-  --muted: #c4c6cb;
-  --faint: #b6b9bf;
-  --shell-l: 9%;
+  --ink: #f5f6f7;
+  --muted: #eceef0;
+  --faint: #eceef0;
+  --shell-l: 5%;
   --card-l: 7%;
   --modal-l: 14%;
   --line-opacity: 12%;
   --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
-  --wash: color-mix(in srgb, var(--ink) 6%, transparent);
-  --hover: color-mix(in srgb, var(--ink) 10%, transparent);
+  /* Small ink veils keep text readable over the adaptive smoke. */
+  --wash: rgb(0 0 0 / 5%);
+  --hover: rgb(0 0 0 / 15%);
+  --selected: rgb(0 0 0 / 30%);
   --accent-ink: color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink));
-  --green: #98c6a2;
-  --red: #e2a197;
-  --amber: #e7bf7d;
+  --green: var(--state-added-text, #e0fbd4);
+  --red: var(--state-failed-text, #ffe8df);
+  --amber: #fff0c4;
   --mark-l: 68%;
-  --syn-keyword: #c8a5ee;
-  --syn-string: #a5d0a0;
-  --syn-number: #e5b683;
-  --syn-function: #8fbdf2;
-  --syn-type: #e3cc8c;
-  --syn-property: #9fd2d6;
+  --syn-keyword: #f8f0ff;
+  --syn-string: #efffe9;
+  --syn-number: #fff1df;
+  --syn-function: #eaf5ff;
+  --syn-type: #fff5dc;
+  --syn-property: #edfffd;
   /* One pace for everything that moves or appears. See components/glide.ts. */
   --t: 0.24s;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
@@ -48,22 +50,26 @@ body,
   letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
   /* A breath of the accent in the glass. The alpha is set apart, so the tint never makes it more opaque. */
-  --shell: color-mix(in srgb, var(--accent) 9%, hsl(var(--hue) var(--sat) var(--shell-l)));
+  --shell: color-mix(in srgb, var(--accent) var(--shell-accent, 4%), hsl(var(--hue) var(--sat) var(--shell-l)));
   background: rgb(from var(--shell) r g b / var(--surface-alpha));
   user-select: none;
 }
 .app.light {
   color-scheme: light;
   --ink: #101214;
-  --muted: #303438;
-  --faint: #32363a;
+  --muted: #181a1c;
+  --faint: #181a1c;
   --shell-l: 92%;
+  --shell-accent: 9%;
   --card-l: 99%;
   --modal-l: 98%;
-  --green: #143a1c;
-  --red: #611e19;
+  --green: var(--state-added-text, #143a1c);
+  --red: var(--state-failed-text, #611e19);
   --amber: #4d2d00;
   --mark-l: 38%;
+  --wash: rgb(255 255 255 / 7.5%);
+  --hover: rgb(255 255 255 / 22.5%);
+  --selected: rgb(255 255 255 / 45%);
   --syn-keyword: #482065;
   --syn-string: #183e25;
   --syn-number: #4d2b00;
@@ -91,8 +97,9 @@ button:where(:enabled):hover {
   background: var(--hover);
 }
 button:disabled {
-  opacity: 0.6;
   cursor: default;
+  background: none;
+  border-style: solid;
 }
 button:focus-visible,
 input:focus-visible,
@@ -222,17 +229,11 @@ p {
   min-width: 0;
   display: flex;
   overflow: hidden;
-  transition:
-    width var(--t) var(--ease),
-    opacity var(--t) var(--ease);
-}
-.slide[inert] {
-  opacity: 0;
+  transition: width var(--t) var(--ease);
 }
 @starting-style {
   .slide {
     width: 0 !important;
-    opacity: 0;
   }
 }
 /* Keeps its width while the panel around it moves, so nothing inside reflows. */
@@ -271,7 +272,7 @@ p {
   border: 1px solid var(--line);
   border-radius: 11px;
   overflow: hidden;
-  background: hsl(var(--hue) var(--sat) var(--card-l) / var(--panel-alpha));
+  background: transparent;
   box-shadow: 0 1px 4px #0002;
 }
 .divider {
@@ -388,7 +389,8 @@ p {
   padding: 2px 4px 5px;
 }
 .tree-group.current {
-  background: var(--hover);
+  background: var(--selected);
+  border-color: var(--line);
 }
 .tree-select {
   gap: 6px;
@@ -450,17 +452,17 @@ p {
 }
 .dot.working,
 .dot.starting {
-  background: var(--accent-ink);
+  background: var(--state-working-mark);
 }
 .dot.needs-input {
-  background: var(--amber);
+  background: var(--state-needs-mark);
 }
 .dot.done,
 .dot.idle {
-  background: var(--green);
+  background: var(--state-added-mark);
 }
 .dot.exited {
-  background: var(--red);
+  background: var(--state-failed-mark);
 }
 .add-project {
   min-height: 32px;
@@ -514,7 +516,7 @@ p {
   color: var(--ink);
 }
 .tab-item:hover {
-  background: var(--wash);
+  background: var(--hover);
 }
 .tab {
   position: relative;
@@ -562,8 +564,7 @@ p {
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  opacity: var(--inactive);
-  background: hsl(var(--hue) var(--sat) var(--card-l) / var(--term-alpha));
+  background: var(--smoked-surface);
 }
 .pane.focused {
   opacity: 1;
@@ -674,7 +675,7 @@ button.primary {
 .menu,
 dialog {
   color: var(--ink);
-  background: hsl(var(--hue) var(--sat) var(--modal-l) / var(--modal-alpha));
+  background: rgb(from var(--shell) r g b / var(--modal-alpha));
   backdrop-filter: blur(var(--blur));
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -755,7 +756,7 @@ button.danger {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: hsl(var(--hue) var(--sat) var(--modal-l));
+  background: var(--shell);
   border: 1px solid var(--red);
   border-radius: 6px;
   padding: 6px 8px;
@@ -825,12 +826,10 @@ button.danger {
 }
 .dot.done {
   background: transparent;
-  border: 1px solid var(--green);
+  border: 1px solid var(--state-added-mark);
 }
 @keyframes work-pulse {
-  50% {
-    opacity: 0.45;
-  }
+  50% { scale: 1.2 }
 }
 .exit-message {
   font-size: 0.9em;
@@ -904,7 +903,7 @@ button.danger {
   border: 1px solid var(--line);
   border-radius: 5px;
   color: var(--ink);
-  background: hsl(var(--hue) var(--sat) var(--modal-l) / var(--modal-alpha));
+  background: rgb(from var(--shell) r g b / var(--modal-alpha));
   backdrop-filter: blur(var(--blur));
 }
 .find-bar:popover-open {
@@ -934,7 +933,7 @@ button.danger {
   overflow: visible;
 }
 .app.empty > .wordmark {
-  animation: breathe 1.8s ease-in-out infinite;
+
 }
 .home .wordmark-line {
   stroke-dasharray: 1;
@@ -967,20 +966,14 @@ button {
 .fold {
   display: grid;
   grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--t) var(--ease),
-    opacity var(--t) var(--ease);
+  transition: grid-template-rows var(--t) var(--ease);
 }
 .fold > div {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
-.fold.open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
+.fold.open { grid-template-rows: 1fr; }
 .projects .fold,
 .projects .chevron {
   transition-duration: 0.26s;
@@ -994,7 +987,6 @@ button {
 }
 @starting-style {
   .session-link {
-    opacity: 0;
     translate: -8px 0;
   }
 }
@@ -1019,7 +1011,8 @@ button {
   width: anchor-size(width);
   height: anchor-size(height);
   border-radius: 6px;
-  background: var(--hover);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--line);
   pointer-events: none;
   transition:
     top var(--t) var(--ease),
@@ -1057,7 +1050,7 @@ dialog {
 @starting-style {
   .menu:popover-open,
   dialog[open] {
-    opacity: 0;
+    translate: 0 2px;
   }
 }
 dialog::backdrop {
@@ -1068,14 +1061,7 @@ dialog::backdrop {
   z-index: 5;
 }
 @keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes breathe {
-  50% {
-    opacity: 0.5;
-  }
+  from { translate: 0 2px; }
 }
 @keyframes spin {
   to {
@@ -1140,11 +1126,10 @@ textarea::placeholder {
   border-radius: 6px;
   cursor: pointer;
 }
-.picker-item[aria-selected='true'] {
-  background: var(--hover);
-}
+.picker-item[aria-selected='true'] { background: none }
 .picker-item[aria-disabled='true'] {
-  opacity: 0.45;
+  cursor: default;
+  border: 1px solid var(--line);
 }
 .picker-label {
   overflow: hidden;
@@ -1275,10 +1260,7 @@ dialog.palette {
   width: 32px;
   height: 28px;
 }
-.view-switch button[aria-pressed='true'] {
-  background: var(--hover);
-  color: var(--ink);
-}
+.view-switch button[aria-pressed='true'] { background: none; color: var(--ink) }
 .view-switch small {
   position: absolute;
   top: -1px;
@@ -1375,7 +1357,7 @@ dialog.palette {
   color: var(--faint);
 }
 .file-row[aria-selected='true'] {
-  background: var(--hover);
+  background: var(--selected);
 }
 .file-mark {
   display: inline-flex;
@@ -1439,7 +1421,7 @@ dialog.palette {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 .field.busy > svg {
-  animation: breathe 0.9s ease-in-out infinite;
+
 }
 .field input {
   flex: 1;
@@ -1457,7 +1439,7 @@ dialog.palette {
   font-size: 0.88em;
 }
 .field button[aria-pressed='true'] {
-  background: var(--hover);
+  background: var(--selected);
   color: var(--accent-ink);
 }
 .match {
@@ -1487,7 +1469,7 @@ dialog.palette {
 mark {
   color: var(--ink);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--accent-ink) 24%, transparent);
+  background: var(--hover);
 }
 
 /* Source control */
@@ -1513,7 +1495,7 @@ mark {
   padding: 0 7px;
   font-size: 0.86em;
   color: var(--accent-ink);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--hover);
 }
 .spinner {
   flex: none;
@@ -1558,7 +1540,7 @@ mark {
 .thinking {
   color: var(--accent-ink);
   opacity: 1 !important;
-  animation: breathe 1s ease-in-out infinite;
+
 }
 .section-head {
   display: flex;
@@ -1641,7 +1623,7 @@ mark {
   font-style: normal;
   font-size: 0.78em;
   color: var(--accent-ink);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--hover);
 }
 .commit-row time {
   flex: none;
@@ -1756,25 +1738,25 @@ mark {
   background: transparent;
 }
 .code .cm-activeLine {
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  background: var(--wash);
 }
 .code .cm-cursor {
   border-left: 2px solid var(--accent-ink);
 }
 .code .cm-editor .cm-selectionLayer .cm-selectionBackground,
 .code .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  background: color-mix(in srgb, var(--accent-ink) 24%, transparent);
+  background: var(--hover);
 }
 .code .cm-selectionMatch,
 .code .cm-matchingBracket {
-  background: color-mix(in srgb, var(--ink) 14%, transparent) !important;
+  background: var(--hover) !important;
   outline: 0;
 }
 .code .cm-searchMatch {
-  background: color-mix(in srgb, var(--amber) 34%, transparent);
+  background: var(--hover);
 }
 .code .cm-searchMatch-selected {
-  background: color-mix(in srgb, var(--amber) 62%, transparent);
+  background: var(--hover);
 }
 .code .cm-foldPlaceholder {
   color: var(--muted);
@@ -1784,7 +1766,7 @@ mark {
 .code .cm-panels,
 .cm-tooltip {
   color: var(--ink);
-  background: hsl(var(--hue) var(--sat) var(--modal-l));
+  background: var(--shell);
   border-color: var(--line) !important;
 }
 .code .cm-search {
@@ -1826,19 +1808,19 @@ mark {
   color: var(--muted);
 }
 .diff .cm-changedLine {
-  background: color-mix(in srgb, var(--green) 13%, transparent) !important;
+  background: color-mix(in srgb, var(--green) 1%, transparent) !important;
 }
 .diff .cm-changedText {
-  background: color-mix(in srgb, var(--green) 26%, transparent) !important;
+  background: color-mix(in srgb, var(--green) 2%, transparent) !important;
   border-radius: 2px;
 }
 .diff .cm-deletedChunk,
 .diff .cm-merge-a .cm-changedLine {
-  background: color-mix(in srgb, var(--red) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--red) 1%, transparent) !important;
 }
 .diff .cm-deletedChunk .cm-deletedText,
 .diff .cm-merge-a .cm-changedText {
-  background: color-mix(in srgb, var(--red) 28%, transparent) !important;
+  background: color-mix(in srgb, var(--red) 2%, transparent) !important;
   border-radius: 2px;
 }
 .diff .cm-changeGutter {
@@ -1896,12 +1878,7 @@ mark {
   position: absolute;
   right: 2px;
 }
-.tree-select small {
-  transition: opacity var(--t) var(--ease);
-}
-.tree-row:is(:hover, :focus-within) .tree-select small {
-  opacity: 0;
-}
+.tree-row:is(:hover, :focus-within) .tree-select small { visibility: hidden }
 
 /* Hints, on UI SDK's tooltip */
 [data-slot='tooltip-content'] {
@@ -1910,7 +1887,7 @@ mark {
   max-width: 280px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: hsl(var(--hue) var(--sat) var(--modal-l));
+  background: var(--shell);
   color: var(--ink);
   box-shadow: 0 4px 14px #0003;
   font: 12px/1.35 var(--ui-font, system-ui);
@@ -1919,7 +1896,6 @@ mark {
     opacity 0.15s,
     scale 0.15s var(--ease);
   &:is([data-starting-style], [data-ending-style]) {
-    opacity: 0;
     scale: 0.96;
   }
   &[data-instant] {
@@ -1949,7 +1925,7 @@ mark {
   font-weight: 500;
 }
 .side-nav button[aria-current='true'] {
-  background: var(--hover);
+  background: var(--selected);
   color: var(--ink);
 }
 .side-nav small {
@@ -2031,8 +2007,8 @@ mark {
     padding: 0 10px;
     color: var(--muted);
     font-size: 0.93em;
-    &:hover {
-      background: none;
+    &:hover:not([aria-checked=true], :disabled) {
+      background: var(--hover);
       color: var(--ink);
     }
     &[aria-checked='true'] {
@@ -2094,7 +2070,7 @@ mark {
     margin-top: 2px;
   }
   &[aria-current='true'] {
-    background: var(--hover);
+    background: var(--selected);
   }
   & time {
     flex: none;
@@ -2191,14 +2167,30 @@ mark {
   }
 }
 .view button.primary:not(:disabled) {
-  background: var(--ink);
-  border-color: transparent;
   color: hsl(var(--hue) var(--sat) var(--card-l));
   font-weight: 550;
-  &:hover {
-    background: color-mix(in srgb, var(--ink) 86%, transparent);
-  }
 }
+/* Light falls on the filled buttons from above: a bright rim, a sheen that ends halfway and a darker foot. */
+.view button.primary:not(:disabled),
+.flow button.flow-primary {
+  --fill: var(--ink);
+  --sheen: 75%;
+  --foot: 14%;
+  background: linear-gradient(
+    color-mix(in srgb, white var(--sheen), var(--fill)),
+    color-mix(in srgb, white calc(var(--sheen) / 3), var(--fill)) 49%,
+    var(--fill) 51%,
+    color-mix(in srgb, black var(--foot), var(--fill))
+  );
+  border-color: color-mix(in srgb, black 20%, var(--fill));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 18%);
+}
+.app.light :is(.view button.primary:not(:disabled), .flow button.flow-primary) {
+  --sheen: 24%;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px rgb(0 0 0 / 14%);
+}
+:is(.view button.primary, .flow button.flow-primary):not(:disabled):hover { filter: brightness(1.06) }
+:is(.view button.primary, .flow button.flow-primary):not(:disabled):active { filter: brightness(.92) }
 .prose {
   margin-top: 18px;
   white-space: pre-wrap;
@@ -2380,7 +2372,7 @@ button.link {
   scrollbar-width: thin;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: hsl(var(--hue) var(--sat) var(--modal-l));
+  background: var(--shell);
   color: var(--ink);
   box-shadow: 0 8px 28px #0004;
   transform-origin: var(--transform-origin);
@@ -2388,7 +2380,6 @@ button.link {
     opacity 0.15s,
     scale 0.15s var(--ease);
   &:is([data-starting-style], [data-ending-style]) {
-    opacity: 0;
     scale: 0.97;
   }
   & [data-slot='select-item'] {
@@ -2680,7 +2671,7 @@ button.link {
 .settings-nav { width: 148px; flex: none; border-right: 1px solid var(--line) }
 .settings-nav nav { display: grid; gap: 3px; padding: 16px 8px }
 .settings-nav button { width: 100%; justify-content: flex-start; padding: 6px 10px; color: var(--muted) }
-.settings-nav button[aria-current=true] { background: var(--wash); color: var(--ink); font-weight: 550 }
+.settings-nav button[aria-current=true] { background: var(--selected); color: var(--ink); font-weight: 550 }
 .settings .view-scroll { min-width: 0 }
 .settings-column { width: min(720px,100%); padding-top: 18px }
 .settings-section:not(:has(.setting-row)), .setting-group:not(:has(.setting-row)), .settings-column:has(.setting-row) .settings-empty { display: none }
@@ -2884,7 +2875,7 @@ button.link {
 .stats-mix-legend i { width: 8px; height: 8px; border-radius: 2px; flex: none }
 .stats-mix-legend strong { margin-left: auto; min-width: 0 }
 .stats-agent { display: flex; flex-direction: column; text-align: left; align-items: stretch; justify-content: flex-start; gap: 6px }
-.stats-agent[aria-pressed="true"] { border-color: var(--accent-ink); background: var(--hover) }
+.stats-agent[aria-pressed="true"] { border-color: var(--line); background: linear-gradient(var(--selected), var(--selected)), var(--panel-surface); box-shadow: inset 0 0 0 1px var(--line) }
 .stats-agent-name { display: flex; gap: 8px; align-items: center }
 .stats-agent-values { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline }
 .stats-agent-values strong { font-size: 1.2em }
@@ -2953,7 +2944,7 @@ button.link {
   position: relative;
   border-radius: 0;
   & span { display: block; flex: none; width: min(80%, 50px); margin-inline: auto }
-  &[data-active='true'] { background: var(--hover) }
+  &[data-active='true'] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
   &:focus-visible { outline-offset: -2px }
 }
 .stats-dates { display: flex; justify-content: space-between; padding-top: 7px }
@@ -3025,18 +3016,18 @@ button.link {
 /* Flow */
 .flow {
   --flow-on-primary: #141414;
-  --flow-card: var(--wash);
-  --flow-text: #f2f2f2;
-  --flow-secondary: #a6a6a6;
+  --flow-card: var(--panel-surface);
+  --flow-text: #f5f6f7;
+  --flow-secondary: #eceef0;
   --flow-border: var(--line);
   --flow-soft: var(--hover);
   --flow-line: color-mix(in srgb, var(--ink) 25%, transparent);
-  --flow-log: color-mix(in srgb, var(--ink) 4%, transparent);
-  --flow-working: #5cc9b5;
-  --flow-needs: #f08cb0;
-  --flow-pull: #b3a1f7;
-  --flow-added: #8fce7e;
-  --flow-removed: #ee8a80;
+  --flow-log: var(--wash);
+  --flow-working: var(--state-working-text, #c9fff0);
+  --flow-needs: var(--state-needs-text, #ffe5ef);
+  --flow-pull: var(--state-pull-text, #efe8ff);
+  --flow-added: var(--state-added-text, #d6f9c7);
+  --flow-removed: var(--state-failed-text, #ffe8df);
   --accent-ink: var(--flow-text);
   container-type: size;
   position: relative;
@@ -3050,12 +3041,12 @@ button.link {
 .app.light .flow {
   --flow-on-primary: #ebebeb;
   --flow-text: #101214;
-  --flow-secondary: #32363a;
-  --flow-working: #0e3835;
-  --flow-needs: #60143a;
-  --flow-pull: #43217b;
-  --flow-added: #153a18;
-  --flow-removed: #641b15;
+  --flow-secondary: #181a1c;
+  --flow-working: var(--state-working-text, #0e3835);
+  --flow-needs: var(--state-needs-text, #60143a);
+  --flow-pull: var(--state-pull-text, #43217b);
+  --flow-added: var(--state-added-text, #153a18);
+  --flow-removed: var(--state-failed-text, #641b15);
 }
 .flow-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; padding: 32px; scrollbar-color: var(--flow-line) transparent }
 .flow-dashboard {
@@ -3073,21 +3064,24 @@ button.link {
 .flow-tile h3, .flow-tile p { margin: 0 }
 .flow-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .flow-middle, .flow-side { display: flex; flex-direction: column; min-width: 0; gap: 12px }
-.flow-main { flex: 1; gap: 16px; padding: 20px; animation: flow-fade 120ms ease-out }
-.flow-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; min-width: 0; animation: flow-fade 120ms ease-out }
-.flow-extras > .flow-tile { min-height: 260px; animation: flow-fade 120ms ease-out }
+.flow-main { flex: 1; gap: 16px; padding: 20px }
+.flow-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; min-width: 0 }
+.flow-extras > .flow-tile { min-height: 260px }
 .flow-side > .flow-tile { flex: 1 }
-.flow-side > .flow-changes { flex: .7; min-height: 184px; animation: flow-fade 120ms ease-out }
+.flow-side > .flow-changes { flex: .7; min-height: 184px }
 .flow-side > .flow-needs { flex: 1.15 }
 .flow-side > .flow-pulls { min-height: 260px }
-@keyframes flow-fade { from { opacity: .65 } to { opacity: 1 } }
 .flow-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .flow ::selection { background: var(--flow-text); color: var(--flow-on-primary) }
 .flow-muted, .flow-tone, .flow-symbol { color: var(--flow-secondary) }
-.flow-tone.working, .flow-symbol.working { color: var(--flow-working) }
-.flow-tone.needs-input, .flow-symbol.needs-input { color: var(--flow-needs) }
-.flow-tone.pull, .flow-symbol.pull { color: var(--flow-pull) }
-.flow-tone.failed, .flow-symbol.failed, .flow-removed { color: var(--flow-removed) }
+.flow-tone.working { color: var(--flow-working) }
+.flow-symbol.working { color: var(--state-working-mark) }
+.flow-tone.needs-input { color: var(--flow-needs) }
+.flow-symbol.needs-input { color: var(--state-needs-mark) }
+.flow-tone.pull { color: var(--flow-pull) }
+.flow-symbol.pull, .flow-tone.pull > svg { color: var(--state-pull-mark) }
+.flow-tone.failed, .flow-removed { color: var(--flow-removed) }
+.flow-symbol.failed { color: var(--state-failed-mark) }
 .flow-added { color: var(--flow-added) }
 .flow-symbol { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none }
 .flow-symbol i { width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50% }
@@ -3098,12 +3092,12 @@ button.link {
 .flow button { min-height: 44px; min-width: 44px; border-radius: 8px; color: inherit; text-align: left; }
 .flow button:focus-visible, .flow pre:focus-visible, .flow-focus-target:focus-visible { outline: 2px solid var(--flow-text); outline-offset: -2px }
 .flow button:disabled { opacity: 1; cursor: default }
-.flow button:not(:disabled):is(:hover, :active) { background: var(--flow-soft) }
+.flow button:not(:disabled, .flow-primary):is(:hover, :active) { background: var(--flow-soft) }
 .flow-button, .flow-load-error button {
   display: inline-flex; align-items: center; justify-content: center; padding: 0 16px;
-  background: var(--flow-soft); border: 1px solid var(--flow-border); font-size: .933em; font-weight: 500; overflow-wrap: anywhere;
+  background: var(--wash); border: 1px solid var(--flow-border); font-size: .933em; font-weight: 500; overflow-wrap: anywhere;
 }
-.flow button.flow-primary, .flow button.flow-primary:not(:disabled):is(:hover, :active) { background: var(--flow-text); color: var(--flow-on-primary); border-color: var(--flow-text) }
+.flow button.flow-primary { color: var(--flow-on-primary) }
 .flow button.flow-primary:focus-visible { outline-color: var(--flow-on-primary); outline-offset: -4px }
 .flow-load-error { padding: 0 20px; color: var(--flow-secondary) }
 .flow-load-error button { margin-left: 8px }
@@ -3122,7 +3116,7 @@ button.link {
 .flow-rail-item::after { content: ''; position: absolute; left: 0; top: calc(50% - 23px); width: 35px; height: 23px; border-left: 2px solid var(--flow-line); border-bottom: 2px solid var(--flow-line); border-bottom-left-radius: 22px; pointer-events: none; z-index: 1 }
 .flow-worktree-row, .flow-quiet-button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 8px; width: 100%; position: relative }
 .flow-worktree-row { min-height: 56px }
-.flow-worktree-row[aria-current=true] { background: var(--flow-soft) }
+.flow-worktree-row[aria-current=true] { background: var(--selected) }
 .flow-worktree-row > .flow-symbol, .flow-quiet-button > svg { position: relative; z-index: 2; border-radius: 50% }
 .flow-quiet-button { color: var(--flow-secondary) !important; font-size: .867em }
 .flow-row-label { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow: hidden }
@@ -3143,7 +3137,7 @@ button.link {
 .flow-main-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px }
 .flow-agent-switch { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0 }
 .flow-agent-switch button { display: flex; gap: 6px; align-items: center; max-width: 100%; padding: 0 8px; overflow-wrap: anywhere; font-size: .867em; border: 1px solid var(--flow-border) }
-.flow-agent-switch button[aria-pressed=true] { background: var(--flow-soft); border-color: var(--flow-secondary) }
+.flow-agent-switch button[aria-pressed=true] { background: var(--selected); border-color: var(--line) }
 .flow-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 0 6px; font-size: .867em; color: var(--flow-secondary) !important }
 .flow-back svg { transform: rotate(180deg) }
 .flow-steps, .flow-next ol { margin: 0; padding: 0; list-style: none; min-width: 0 }
@@ -3184,12 +3178,12 @@ button.link {
 .flow-change-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
 .flow-change-line strong { font-size: 1.867em; font-weight: 600; letter-spacing: -.02em }
 .flow-change-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: auto; background: var(--flow-soft) }
-.flow-change-bar i:first-child { background: var(--flow-added) }
-.flow-change-bar i:last-child { background: var(--flow-removed) }
+.flow-change-bar i:first-child { background: var(--state-added-mark) }
+.flow-change-bar i:last-child { background: var(--state-failed-mark) }
 @container (width >= 1080px) {
   /* List contents must not set the dashboard's intrinsic height. */
   .flow-side > .flow-pulls { contain: size; min-height: 120px }
-  .flow-pull-list { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-color: var(--flow-line) transparent }
+  .flow-pull-list { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--flow-line) transparent }
   .flow-pulls > h2 { flex: none }
   .flow-dashboard.is-calm { grid-template-columns: minmax(0, 372fr) minmax(0, 992fr); grid-template-rows: auto minmax(0, 1fr) }
   .flow-dashboard.is-calm .flow-worktrees { grid-column: 1; grid-row: 1 / span 2 }
@@ -3201,7 +3195,9 @@ button.link {
 @container (700px <= width < 1080px) {
   .flow-scroll { padding: 20px }
   .flow-dashboard, .flow-dashboard.has-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) }
-  .flow-worktrees { grid-column: 1; grid-row: 1 / span 2; height: max(300px, calc(100cqh - 40px)) }
+  .flow-worktrees { grid-column: 1; grid-row: 1 / span 2; height: auto; position: static }
+  /* The page is what scrolls here. A list scrolling inside it would hold the wheel at each end. */
+  .flow-worktree-scroll { overflow: visible }
   .flow-middle, .flow-side { grid-column: 2 }
   .flow-dashboard:not(.has-side) .flow-worktrees { grid-row: 1 }
   .flow-dashboard:not(:has(.flow-worktrees)) { grid-template-columns: minmax(0, 1fr) }
@@ -3214,7 +3210,8 @@ button.link {
   .flow-middle, .flow-side, .flow-extras { display: contents }
   .flow-needs { order: 0 }
   .flow-main { order: 1; padding: 16px }
-  .flow-worktrees { order: 2; height: auto; max-height: max(270px, min(420px, 65cqh)); align-self: stretch; position: static }
+  .flow-worktrees { order: 2; height: auto; align-self: stretch; position: static }
+  .flow-worktree-scroll { overflow: visible }
   .flow-next, .flow-subagents, .flow-changes, .flow-pulls { order: 3; min-height: 0 !important }
   .flow-tile { flex: none !important }
 }
@@ -3256,11 +3253,11 @@ button.link {
 }
 .openbot-request legend { max-width: 100%; padding: 0 4px; overflow-wrap: anywhere; user-select: text }
 .openbot-request .flow-button { max-width: 100%; padding-block: 8px; text-align: left }
-.openbot-request .flow-button[aria-pressed=true] { border-color: var(--flow-text); background: var(--flow-soft) }
+.openbot-request .flow-button[aria-pressed=true] { border-color: var(--line); background: var(--selected) }
 .openbot-request .flow-button[aria-pressed]::before { content: '✓'; flex: none; visibility: hidden }
 .openbot-request .flow-button[aria-pressed=true]::before { visibility: visible }
 .openbot-request .flow-button small { display: block; color: var(--flow-secondary); font-weight: 400; overflow-wrap: anywhere }
-.openbot-request button:disabled, .openbot-message button:disabled { border-style: dashed; cursor: default }
+.openbot-request button:disabled, .openbot-message button:disabled { border-style: solid; cursor: default }
 .openbot-request textarea, .openbot-message textarea, .openbot-send-dialog :is(textarea, select) {
   min-width: 0; width: 100%; max-width: 100%; padding: 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--wash);
@@ -3289,3 +3286,61 @@ button.link {
 .openbot-agent-picker { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; min-width: 0 }
 .openbot-agent-picker .choice { width: 100%; max-width: 100%; min-height: 44px; justify-content: flex-start }
 .openbot-agent-picker .choice > svg:last-child { margin-left: auto }
+
+/* Text surfaces share one adaptive shell veil. The card frame and tile gaps
+   retain the window's original surface opacity. */
+.app {
+  --smoked-surface: rgb(from var(--shell) r g b / var(--smoke, 1));
+  --panel-surface: rgb(from var(--shell) r g b / max(var(--smoke, 1), var(--panel-alpha)));
+}
+.app.empty, .titlebar, .status, .projects, .inspector, .pane,
+.view:not(.flow, .stats), .workspace > .empty, .home,
+.flow-load-error, .flow-scroll > .flow-muted, .flow-dashboard > .flow-muted,
+.stats .view-head, .stats-card, .stats-agent, .stats .view-column > :not(.stats-metrics, .stats-wide) {
+  background-color: var(--smoked-surface);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.stats-card, .stats-agent, .stats .view-column > :not(.stats-metrics, .stats-wide) {
+  background: var(--panel-surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.stats .view-column > :not(.stats-metrics, .stats-wide, .stats-caption) { padding: 12px }
+.stats .view-column > .stats-caption { width: fit-content; max-width: 100%; align-self: flex-start; padding: 4px 8px; border-radius: 6px }
+.stats-agent:not(:disabled, [aria-pressed=true]):hover { background: linear-gradient(var(--hover), var(--hover)), var(--panel-surface); border-color: var(--line) }
+.flow-tile { box-shadow: inset 0 1px 0 var(--line) }
+.view:not(.flow, .stats), .workspace > .empty, .home { background-color: var(--panel-surface) }
+.pane { background: rgb(from var(--shell) r g b / max(var(--smoke, 1), var(--panel-alpha), var(--term-alpha))) }
+.pane:not(.focused) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) calc((1 - var(--inactive)) * 30%), transparent) }
+.pane, .view, .flow-main, .flow-extras, .flow-side > .flow-tile { animation: none }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1 }
+button:disabled, [aria-disabled=true] { opacity: 1; cursor: default }
+button:disabled { box-shadow: none }
+.app .flow-primary:disabled { color: var(--ink); background: transparent; border-style: solid }
+.app .code .cm-searchMatch-selected { outline: 1px solid var(--accent-ink) }
+.app .code .cm-selectionMatch, .app .code .cm-matchingBracket { outline: 1px solid var(--line) }
+.terminal-message-boxes { position: absolute; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
+.terminal-message-boxes > div { position: absolute; left: 1px; right: 1px; border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--line); }
+
+.terminal-message-boxes ~ canvas { z-index: 1 }
+.app .error { background: var(--shell) }
+.app .flow-worktree-row[aria-current=true], .app .flow-agent-switch button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--line) }
+.app .code .cm-selectionBackground { outline: 1px solid var(--line) }
+
+.titlebar, .status, .projects, .inspector, .pane, .view:not(.flow, .stats), .home {
+  box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
+}
+.pane:not(.focused) { box-shadow: inset 0 1px 0 var(--line), inset 0 0 0 1px color-mix(in srgb, var(--ink) calc((1 - var(--inactive)) * 30%), transparent) }
+
+/* The glider owns selection for tabs, inspector navigation and the picker.
+   Other selected controls carry the same veil directly. */
+.app button:is([aria-current=true], [aria-pressed=true], [aria-selected=true]):not(:disabled, .tab, .tree-select, .stats-agent, .toggle, .view-switch button) {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.app .flow button:not(:disabled, .flow-primary):is([aria-current=true], [aria-pressed=true]) { background: var(--selected) }
+.app .choice-list [data-slot=select-item][data-selected] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
+.app .segment-mark { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
+.picker-item:not([aria-disabled=true], [aria-selected=true]):hover { background: var(--hover) }
+.app button:disabled, .app [aria-disabled=true] {
+  background: none !important; border: 1px solid var(--line) !important; box-shadow: none !important;
+  cursor: default; opacity: 1;
+}

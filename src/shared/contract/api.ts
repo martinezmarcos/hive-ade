@@ -22,6 +22,8 @@ export interface HiveApi {
     window(action: 'minimize' | 'toggle-maximize' | 'close'): Promise<void>
     /** Installed font families. Empty where the system cannot list them, so always allow typing a name. */
     fonts(): Promise<FontFamily[]>
+    /** The file of the picture behind the window, in a format the browser decodes. Null where it cannot be known: then count on any brightness. */
+    wallpaper(): Promise<Uint8Array | null>
     /** Shows one now, whatever the settings and the focus say. Rejects when the system has none. The desktop may still hide it. */
     testNotification(): Promise<void>
     /** Closes Hive and opens it again. Terminals keep running. Save what is pending first. */
@@ -257,6 +259,8 @@ export type HiveEvents = {
   'git.changed': { worktreeId: string }
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
+  /** Read it again with `system.wallpaper`. */
+  'wallpaper.changed': null
   'settings.changed': Settings
   'updates.changed': UpdateState
 }

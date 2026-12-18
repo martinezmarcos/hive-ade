@@ -1,0 +1,69 @@
+import { useSyncExternalStore } from 'react'
+import type { HiveApi } from '@shared/contract'
+import { luminance, rgbHue, type RGB } from './color'
+
+export type WallpaperMeasure = { darkest: number; brightest: number; hue?: number }
+export const UNKNOWN_WALLPAPER: WallpaperMeasure = { darkest: 0, brightest: 1 }
+
+export function measureCells(pixels: Uint8ClampedArray): WallpaperMeasure {
+  const values: number[] = []
+  const sum: RGB = [0, 0, 0]
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] !== 255) return UNKNOWN_WALLPAPER
+    const rgb: RGB = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!]
+    values.push(luminance(rgb))
+    sum[0] += rgb[0]; sum[1] += rgb[1]; sum[2] += rgb[2]
+  }
+  if (!values.length) return UNKNOWN_WALLPAPER
+  values.sort((a, b) => a - b)
+  const hue = rgbHue(sum.map(channel => channel / values.length) as RGB)
+  return { darkest: values[Math.floor((values.length - 1) * .01)]!, brightest: values[Math.ceil((values.length - 1) * .99)]!, ...(hue === undefined ? {} : { hue }) }
+}
+
+async function measureWallpaper(bytes: Uint8Array | null): Promise<WallpaperMeasure> {
+  if (!bytes) return UNKNOWN_WALLPAPER
+  try {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
+    try {
+      let source: CanvasImageSource = image
+      let width = image.width, height = image.height
+      while (Math.max(width, height) > 64) {
+        const ratio = Math.max(.5, 64 / Math.max(width, height))
+        width = Math.max(1, Math.round(width * ratio))
+        height = Math.max(1, Math.round(height * ratio))
+        const canvas = document.createElement('canvas')
+        canvas.width = width; canvas.height = height
+        const ctx = canvas.getContext('2d')!
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(source, 0, 0, width, height)
+        source = canvas
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width; canvas.height = height
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(source, 0, 0)
+      return measureCells(ctx.getImageData(0, 0, width, height).data)
+    } finally { image.close() }
+  } catch { return UNKNOWN_WALLPAPER }
+}
+
+let measure = UNKNOWN_WALLPAPER
+const listeners = new Set<() => void>()
+export function connectWallpaper(hive: HiveApi, decode = measureWallpaper) {
+  let generation = 0, live = true
+  async function read() {
+    const current = ++generation
+    let next = UNKNOWN_WALLPAPER
+    try { next = await decode(await hive.system.wallpaper()) } catch { /* Unavailable wallpaper is the worst case. */ }
+    if (live && generation === current) {
+      measure = next
+      listeners.forEach(listener => listener())
+    }
+  }
+  const off = hive.on('wallpaper.changed', () => void read())
+  void read()
+  return () => { live = false; off() }
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+export const getWallpaper = () => measure
+export const useWallpaper = () => useSyncExternalStore(subscribe, getWallpaper)

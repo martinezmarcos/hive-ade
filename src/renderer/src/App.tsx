@@ -25,6 +25,7 @@ import { connectUpdates } from './state/updates'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
+import { connectWallpaper } from './state/wallpaper'
 import { connectOpenBotReveal } from './state/openbot'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
@@ -108,6 +109,7 @@ export function App() {
   const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
   const view = useView((s) => s.view)
   useEffect(connect, [])
+  useEffect(() => connectWallpaper(hive), [])
   useEffect(connectInbox, [])
   useEffect(connectAutomations, [])
   useEffect(connectUpdates, [])
