@@ -85,3 +85,16 @@ Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checke
 ## Stats model filter
 
 `ActivityRow` and `PullRequestStat` lack model attribution. To report agents started, time working and pull requests for a selected model, Stats needs model attribution on those records from main. The renderer shows those figures as unavailable while a model is selected.
+
+## Flow
+
+- Add a configurable `flow.open` command to KEYBINDINGS.
+- Expose subagents with stable IDs, parent agent or subagent ID, name, state, start and end times (and state-change time), plus snapshot and change events.
+- Expose agent messages or handoffs with stable IDs, sender, receiver and timestamp, including live events.
+- Provide a Git log range for commits reachable from the checkout but absent from its upstream or the primary checkout. The current primary ahead count and ordinary log cannot identify the exact set in histories with merges.
+
+### Flow redesign
+
+Activity now supplies nested agents, turn steps, output, durations, questions and failures. Flow uses these directly, with no demo fixture or terminal-agent inference. Flow uses the pull request snapshot and changed event, joining by project and branch. Running steps show the command or live output supplied by the activity service. Full logs refresh while open. Separate file-change history remains unavailable. Commit and message visualization are retired for the approved design.
+
+The renderer uses measured card heights, an interruptible spring and view-width responsive layout. The repository seal is shared with the sidebar. Browser screenshots and interaction checks remain to be run outside the sandbox.

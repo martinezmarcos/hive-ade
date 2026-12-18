@@ -19,7 +19,8 @@ body,
   --shell-l: 9%;
   --card-l: 7%;
   --modal-l: 14%;
-  --line: color-mix(in srgb, var(--ink) 12%, transparent);
+  --line-opacity: 12%;
+  --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
   --wash: color-mix(in srgb, var(--ink) 6%, transparent);
   --hover: color-mix(in srgb, var(--ink) 10%, transparent);
   --accent-ink: color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink));
@@ -342,6 +343,7 @@ p {
   height: var(--row-height);
   text-align: left;
 }
+.project-seal { display: inline-flex; flex: none }
 .project-name {
   padding: 0 5px;
   gap: 6px;
@@ -3009,3 +3011,135 @@ button.link {
 @container (max-width: 280px) {
   .stats-metrics.activity, .stats-metrics.usage { grid-template-columns: minmax(0, 1fr) }
 }
+
+/* Flow */
+.flow {
+  --flow-bg: #141414; --flow-card: #1f1f1f; --flow-text: #f2f2f2;
+  --flow-secondary: #a3a3a3; --flow-border: #343434; --flow-soft: #292929; --flow-line: #3d3d3d;
+  --flow-inverse: #f2f2f2; --flow-inverse-text: #161616; --flow-inverse-secondary: #555; --flow-inverse-soft: #dedede;
+  container-type: inline-size; position: relative; overflow: hidden; background: var(--flow-bg);
+  color: var(--flow-text); font-size: calc(var(--size, 13px) * 15 / 13); animation: none;
+}
+.app.light .flow {
+  --flow-bg: #ebebeb; --flow-card: #fafafa; --flow-text: #161616;
+  --flow-secondary: #5c5c5c; --flow-border: #d6d6d6; --flow-soft: #efefef; --flow-line: #bdbdbd;
+  --flow-inverse: #161616; --flow-inverse-text: #f7f7f7; --flow-inverse-secondary: #b5b5b5; --flow-inverse-soft: #2e2e2e;
+}
+.flow .view-head { height: auto; padding: 26px 20px 30px; border: none }
+.flow .view-head h1 { font-size: 2.133em; letter-spacing: -.025em; line-height: 1.05 }
+.flow-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; padding: 0 20px 150px }
+.flow-tree { position: relative; max-width: 1200px; margin: auto; font-variant-numeric: tabular-nums }
+.flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--flow-line); stroke-width: 1.5; stroke-linecap: round }
+.flow-lines .flow-run { stroke: var(--flow-text); stroke-width: 2 }
+.flow-node { position: absolute; top: 0; left: 0; border: 1px solid var(--flow-border); border-radius: 11px; background: var(--flow-card); overflow: hidden; visibility: hidden; color: var(--flow-text); }
+.flow-node.needs-input, .flow-jumps > .needs-input { background: var(--flow-inverse); color: var(--flow-inverse-text); --flow-card: var(--flow-inverse); --flow-secondary: var(--flow-inverse-secondary); --flow-soft: var(--flow-inverse-soft) }
+.flow-node.failed { border-color: var(--flow-text) }
+.flow-node.quiet { background: transparent; border-color: transparent; color: var(--flow-secondary) }
+.flow button { color: inherit; text-align: left; min-height: 44px; border-radius: 8px; }
+.flow button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px }
+.flow button:disabled { opacity: 1; cursor: default }
+.flow-head { display: flex; width: 100%; align-items: center; gap: 10px; padding: 8px 11px; }
+.flow-head:not(:disabled):hover .flow-title { text-decoration: underline; text-underline-offset: 3px }
+.flow-head > svg, .flow-state, .repo-seal { flex: none }
+.flow-label { display: block; flex: 1; min-width: 0; }
+.flow-name { display: flex; align-items: center; justify-content: flex-start; gap: 5px; min-width: 0; font-weight: 500; line-height: 1.3 }
+.flow-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.flow-node.project .flow-name { font-size: 1.133em; font-weight: 600 }
+.flow-label small { display: block; color: var(--flow-secondary); font-size: .867em; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.flow .agent-mark { color: var(--flow-secondary) !important; flex: none; opacity: .7 }
+.flow .agent-mark circle { fill: var(--flow-card) }
+.flow-state { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.flow-state .track { opacity: .25 }
+.flow-state .spin { transform-origin: 13px 13px; animation: flow-spin 1.4s linear infinite }
+@keyframes flow-spin { to { transform: rotate(1turn) } }
+.flow-body { position: relative; border-top: 1px solid var(--flow-border); padding: 8px 8px 10px }
+.flow-body[data-open=false] { pointer-events: none }
+.flow-question { padding: 0 8px 8px }
+.flow-question p { margin: 6px 0 12px; overflow-wrap: anywhere }
+.flow-options { display: flex; flex-wrap: wrap; gap: 8px }
+.flow-button { padding: 0 12px; border: 1px solid var(--flow-border); background: var(--flow-soft); overflow-wrap: anywhere }
+.flow-options .flow-button:first-child { background: var(--flow-text); color: var(--flow-bg) }
+.flow-node.needs-input .flow-options .flow-button:first-child { background: var(--flow-inverse-text); color: var(--flow-inverse) }
+.flow-steps { list-style: none; padding: 0; margin: 0; position: relative }
+.flow-step { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 4px 7px; }
+.flow-step > span { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.flow-step time { flex: none; font-size: .867em; color: var(--flow-secondary) }
+.flow-step.pending { color: var(--flow-secondary) }
+.flow-step:hover { background: transparent }
+.flow-output { margin: 0 8px 10px 40px; position: relative; }
+.flow-output pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 2px 0 6px; padding: 9px 11px; border-radius: 7px; background: var(--flow-soft); font: .867em/1.6 var(--mono, monospace) }
+.flow-output .remove { text-decoration: line-through; color: var(--flow-secondary) }
+.flow-output .add { font-weight: 600 }
+.flow-terminal { color: var(--flow-secondary) !important; padding: 0 8px; }
+.flow-terminal:hover { text-decoration: underline }
+.flow-bar { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; max-width: calc(100% - 24px); background: var(--flow-card); border: 1px solid var(--flow-border); border-radius: 12px; }
+.flow-tabs { display: flex; position: relative; padding: 0 6px }
+.flow-tabs button { min-width: 44px; min-height: 54px; padding: 0 14px; white-space: nowrap; color: var(--flow-secondary) }
+.flow-tabs button[aria-pressed=true] { color: var(--flow-text) }
+.flow-underline { position: absolute; left: 0; top: -1px; height: 3px; background: var(--flow-text); border-radius: 0 0 3px 3px; transition: transform .35s, width .35s; }
+.flow-jumps { display: flex; gap: 2px; padding: 4px; border-left: 1px solid var(--flow-border) }
+.flow-jumps > button { display: grid; place-items: center; width: 44px; flex: 1 1 44px; min-width: 0; }
+.flow-jumps button:hover { background: var(--flow-soft) }
+.flow-overflow { position: absolute; bottom: calc(100% + 8px); right: 0; max-height: 45vh; overflow: auto; width: min(300px, 100%); background: var(--flow-card); border: 1px solid var(--flow-border); border-radius: 11px; padding: 6px }
+.flow-overflow button { display: flex; gap: 8px; align-items: center; width: 100%; overflow-wrap: anywhere; padding: 6px }
+.flow-empty { text-align: center; color: var(--flow-secondary); margin: 30px 0 }
+.flow-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+@container (max-width: 620px) {
+  .flow-bar { flex-direction: column-reverse }
+  .flow-jumps { border-left: 0; border-bottom: 1px solid var(--flow-border); justify-content: space-between }
+  .flow-tabs { justify-content: space-between }
+  .flow-tabs button { padding: 0 10px; min-height: 48px }
+  .flow-underline { top: auto; bottom: -1px }
+  .flow-scroll { padding-inline: 14px }
+}
+.app[data-reduced=true] .flow *, .app[data-reduced=true] .flow *::before { transition: none !important; animation: none !important }
+@media (prefers-reduced-motion: reduce) {
+  .flow *, .flow *::before { animation: none !important; transition: none !important }
+}
+.flow { --hover: var(--flow-soft); --accent-ink: var(--flow-text) }
+.flow-head { position: relative; padding-left: 15px }
+.flow-head > svg { position: relative; z-index: 2 }
+.flow-question { position: relative; padding-left: 34px }
+.flow-deliveries { stroke: var(--flow-text); stroke-width: 1.8; z-index: 1 }
+.flow-deliveries path { opacity: 0 }
+.flow-tree[data-hidden=true] .spin { animation-play-state: paused }
+.flow-node[inert] .spin { animation-play-state: paused }
+.flow-scroll { scrollbar-color: var(--flow-line) var(--flow-bg) }
+.flow-load-error { padding: 0 20px; color: var(--flow-secondary) }
+.flow-load-error button { padding: 0 12px; background: var(--flow-soft) }
+.flow-body { user-select: text }
+.flow-body button { user-select: none }
+.flow-node .flow-body[data-open=false] .spin { animation-play-state: paused }
+.flow-output pre { overflow: auto; overscroll-behavior: contain; max-height: calc(12lh + 18px); scrollbar-color: var(--flow-line) var(--flow-soft); }
+.flow-output pre > span { display: block; min-height: 1lh; }
+.flow-output pre.live-log { min-height: min(var(--flow-log-height, 0px), calc(6lh + 18px)); max-height: calc(6lh + 18px); }
+.flow-output pre.full-log { height: calc(12lh + 18px); }
+.flow-step.pending:hover { background: transparent }
+.flow-pull-details { padding: 8px; overflow-wrap: anywhere }
+.flow-pull-details + .flow-pull-details { border-top: 1px solid var(--flow-border) }
+.flow-pull-title { margin: 0 0 12px; font-weight: 500 }
+.flow-pull-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0 }
+.flow-pull-details dt { color: var(--flow-secondary) }
+.flow-pull-details dd { margin: 0 }
+.flow-output pre { overflow-anchor: none }
+.flow-output pre:empty:not(.live-log, .full-log) { display: none }
+.flow-next-more { position: relative; display: flex; align-items: center; min-height: 44px; padding-left: 40px; color: var(--flow-secondary); }
+.flow-pull-details > small { display: block; color: var(--flow-secondary); font-size: .867em; margin-bottom: 4px }
+
+.flow-measure { position: relative }
+.flow-inner-thread { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--flow-line); stroke-width: 1.5; stroke-linecap: round }
+.flow-node .flow-state { position: relative; z-index: 2; background: var(--flow-card); border-radius: 50%; box-shadow: 0 0 0 3px var(--flow-card) }
+.flow-node .flow-head, .flow-node .flow-head:is(:hover, :focus-visible, :active) { background: transparent; color: inherit }
+.flow-chevron { display: inline-flex; flex: none; color: var(--flow-secondary) }
+.flow-node button:is(:hover, :focus-visible, :active) { background: var(--flow-soft); color: inherit }
+.flow-node button.flow-head:is(:hover, :focus-visible, :active),
+.flow-node button.flow-step:is(:hover, :focus-visible, :active) { background: transparent }
+.flow-node button.flow-step:hover > span { text-decoration: underline; text-underline-offset: 3px }
+.flow-node .flow-options .flow-button:first-child,
+.flow-node .flow-options .flow-button:first-child:is(:hover, :focus-visible, :active) { background: var(--flow-text); color: var(--flow-bg) }
+.flow-node.needs-input .flow-options .flow-button:first-child,
+.flow-node.needs-input .flow-options .flow-button:first-child:is(:hover, :focus-visible, :active) { background: var(--flow-inverse-text); color: var(--flow-inverse) }
+.flow-jumps > button.needs-input:is(:hover, :focus-visible, :active) { background: var(--flow-inverse-soft); color: var(--flow-inverse-text) }
+.flow .flow-terminal:is(:hover, :focus-visible, :active) { background: var(--flow-soft); color: var(--flow-secondary) !important }
+.flow-node button:disabled { opacity: 1 }
+.flow-entry-thread { stroke: var(--flow-line); stroke-width: 1.5; opacity: 0 }

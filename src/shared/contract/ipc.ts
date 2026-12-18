@@ -14,6 +14,8 @@ export const METHODS: MethodTable = {
     list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, clear: true,
     close: true, reopen: true
   },
+  pulls: { list: true, refresh: true },
+  activity: { watch: true, unwatch: true, log: true, answer: true },
   agents: { list: true, refresh: true },
   accounts: { list: true, setActive: true, rename: true, remove: true, startSignIn: true, cancelSignIn: true },
   usage: { list: true, refresh: true },
@@ -38,6 +40,8 @@ const EVENTS: Record<HiveEventName, true> = {
   'terminal.changed': true,
   'terminal.closed': true,
   'terminal.reveal': true,
+  'pulls.changed': true,
+  'activity.changed': true,
   'agents.changed': true,
   'accounts.changed': true,
   'accounts.signIn': true,

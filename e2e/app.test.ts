@@ -6,7 +6,7 @@ import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
 import type { HiveBridge } from '../src/shared/contract/ipc'
-import type { Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
+import type { AgentActivity, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
 /** HIVE_APP tests a packaged app. Without it, the last build runs on the Electron of node_modules. */
 const packaged = process.env['HIVE_APP']
@@ -278,6 +278,40 @@ it('brings shells back with their text after the computer restarts', async () =>
 it.runIf(process.env['HIVE_AGENTS'])('finds the agents that npm installed', async () => {
   const agents = await call<{ id: string; version: string | null }[]>('agents', 'list')
   for (const id of ['claude', 'codex', 'opencode']) expect(agents.find((a) => a.id === id)?.version, id).toMatch(/^\d+\./)
+})
+
+// Hive finds the process through /proc, which only Linux has.
+it.skipIf(process.platform !== 'linux')('follows an agent typed into a shell and answers its question', async () => {
+  const conversation = join(home, '.claude/projects', repo.replace(/[^a-zA-Z0-9]/g, '-'), 'e2e-session.jsonl')
+  const line = (type: string, block: object) => JSON.stringify({ type, timestamp: new Date().toISOString(), message: { content: [block] } })
+  const question = { question: 'Own line?', options: [{ label: 'Yes' }, { label: 'No' }] }
+  mkdirSync(join(home, '.claude/sessions'), { recursive: true })
+  mkdirSync(join(conversation, '..'), { recursive: true })
+  writeFileSync(conversation, line('assistant', { type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: { questions: [question] } }) + '\n')
+  // Stands in for Claude Code: it says which conversation it is in, waits for one key, and writes the answer down.
+  writeFileSync(join(home, 'claude'), [
+    '#!/bin/bash',
+    `echo '{"sessionId":"e2e-session","cwd":"${repo}","name":"Typed agent","status":"waiting"}' > "$HOME/.claude/sessions/$$.json"`,
+    'read -rsn1 key',
+    `echo '${line('user', { type: 'tool_result', tool_use_id: 'q', content: 'KEY' })}' | sed "s/KEY/key-$key/" >> '${conversation}'`,
+    'read -rsn1 key', ''
+  ].join('\n'), { mode: 0o755 })
+
+  const [project] = await call<Project[]>('projects', 'list')
+  const { id } = await call<TerminalInfo>('terminals', 'create', { worktreeId: project!.worktrees[0]!.id, cols: 80, rows: 24 })
+  const mine = async () => (await call<AgentActivity[]>('activity', 'watch')).find((a) => a.terminalId === id)
+  try {
+    expect(await mine()).toBeUndefined()
+    await call('terminals', 'write', id, '"$HOME/claude"\r')
+    await expect.poll(async () => (await mine())?.question?.id, { timeout: 15_000 }).toBe('q')
+    expect(await mine()).toMatchObject({ agent: 'claude', title: 'Typed agent', state: 'needs-input' })
+    await call('activity', 'answer', id, 'q', 1)
+    await expect.poll(async () => (await mine())?.steps[0]?.lines.at(-1)?.text, { timeout: 10_000 }).toBe('key-2')
+    expect((await mine())!.question).toBeNull()
+  } finally {
+    await call('activity', 'unwatch')
+    await call('terminals', 'close', id)
+  }
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))

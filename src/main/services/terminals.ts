@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { HiveError, type AgentId, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { HostEvent, SavedScreen, SessionState, SpawnSpec } from '../../pty-host/protocol'
 import type { Status } from '../../pty-host/status'
+import type { RunningTerminal } from './activity/activity'
 import type { AgentSignals, Signal } from './agent-signals'
 import type { Agents } from './agents'
 import { resolveCommand, shellCommand } from './command'
@@ -315,6 +316,8 @@ export class Terminals {
       scrollback: Math.min(settings.terminal.scrollback, MAX_HOST_SCROLLBACK),
       env: {
         ...launch.env, PWD: cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
+        // Lets Claude Code keep a task list, also when typed into a shell. Flow shows what is left of it.
+        CLAUDE_CODE_ENABLE_TODO_TOOLS: launch.env['CLAUDE_CODE_ENABLE_TODO_TOOLS'] ?? '1',
         ...(info.agent && this.deps.signals?.env(info.id))
       },
       ...(command && !info.agent ? { initialInput: command } : {}),
@@ -383,6 +386,12 @@ export class Terminals {
   /** Which login each known conversation runs under, so stats can tell accounts apart in logs that do not say. */
   conversations = (): { agentId: AgentId; sessionId: string; accountId: string | null }[] =>
     this.all().flatMap(({ info, sessionId }) => (info.agent && sessionId ? [{ agentId: info.agent.id, sessionId, accountId: info.agent.accountId }] : []))
+
+  /** Those with a process, also plain shells, where the user may have typed an agent. */
+  running = (): RunningTerminal[] =>
+    [...this.live.values()].flatMap(({ info, pid, dormant }) => (dormant || pid === null || info.exitCode !== null ? [] : [{
+      terminalId: info.id, worktreeId: info.worktreeId, title: info.title, pid, agent: info.agent
+    }]))
 
   async closeFor(worktreeIds: string[]): Promise<void> {
     const ids = [...this.live.values()].filter((t) => worktreeIds.includes(t.info.worktreeId)).map((t) => t.info.id)

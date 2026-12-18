@@ -136,6 +136,10 @@ function Everything({ filesOnly }: { filesOnly: boolean }) {
   }
   if (w && (filesOnly || query)) items.push(...files.map((path) => fileItem(w.id, path, close)))
   if (!filesOnly) {
+    if (includes('Flow', query)) items.push({
+      id: 'flow.open', label: 'Flow', group: 'Commands', icon: <Icon name="activity" size={14} />,
+      run: () => (close(), showView('flow'))
+    })
     for (const id of COMMANDS)
       if (includes(id === 'stats.open' ? 'Stats & usage' : KEYBINDINGS[id].title, query))
         items.push({
