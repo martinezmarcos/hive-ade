@@ -23,8 +23,11 @@ body,
   --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
   /* Small ink veils keep text readable over the adaptive smoke. */
   --wash: rgb(0 0 0 / 5%);
-  --hover: rgb(0 0 0 / 15%);
-  --selected: rgb(0 0 0 / 30%);
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --soft-fill: rgb(0 0 0 / 9%);
+  --selected: rgb(0 0 0 / 18%);
+  --selected-group: rgb(0 0 0 / 8%);
+  --selected-session: rgb(0 0 0 / 10.869%);
   --accent-ink: color-mix(in srgb, var(--accent) var(--accent-strength, 35%), var(--ink));
   --green: var(--state-added-text, #e0fbd4);
   --red: var(--state-failed-text, #ffe8df);
@@ -68,8 +71,11 @@ body,
   --amber: #4d2d00;
   --mark-l: 38%;
   --wash: rgb(255 255 255 / 7.5%);
-  --hover: rgb(255 255 255 / 22.5%);
-  --selected: rgb(255 255 255 / 45%);
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --soft-fill: rgb(255 255 255 / 15%);
+  --selected: rgb(255 255 255 / 30%);
+  --selected-group: rgb(255 255 255 / 15%);
+  --selected-session: rgb(255 255 255 / 17.647%);
   --syn-keyword: #482065;
   --syn-string: #183e25;
   --syn-number: #4d2b00;
@@ -93,7 +99,7 @@ button {
   border-radius: 5px;
   min-width: 0;
 }
-button:where(:enabled):hover {
+button:where(:enabled):not(:where([aria-current=true], [aria-pressed=true], [aria-selected=true], [aria-checked=true])):hover {
   background: var(--hover);
 }
 button:disabled {
@@ -356,7 +362,7 @@ p {
   text-align: left;
 }
 .project-name {
-  padding: 0 5px;
+  padding: 0 8px;
   gap: 6px;
 }
 .project-name strong,
@@ -392,10 +398,14 @@ p {
   background: var(--selected);
   border-color: var(--line);
 }
+.tree-group.current:has(.session-link[aria-current=true]) {
+  background: var(--selected-group);
+}
 .tree-select {
   gap: 6px;
   font-weight: 550;
-  padding: 0 2px;
+  padding: 0 8px;
+  margin-inline: -4px;
   color: var(--ink);
 }
 .tree-select svg {
@@ -432,9 +442,9 @@ p {
   color: var(--red);
 }
 .session-link {
-  width: calc(100% - 7px);
-  margin-left: 7px;
-  padding: 0 4px;
+  width: calc(100% - 1px);
+  margin-left: 1px;
+  padding: 0 10px;
   height: calc(var(--row-height) - 4px);
   color: var(--muted);
   font-size: 0.91em;
@@ -512,10 +522,10 @@ p {
   color: var(--muted);
 }
 .tab-item.chosen {
-  background: var(--hover);
+  background: var(--selected);
   color: var(--ink);
 }
-.tab-item:hover {
+.tab-item:not(.chosen):hover {
   background: var(--hover);
 }
 .tab {
@@ -682,6 +692,7 @@ dialog {
   box-shadow: 0 8px 28px #0004;
 }
 .menu {
+  background: var(--shell);
   position: fixed;
   inset: auto;
   margin: 0;
@@ -784,9 +795,7 @@ button.danger {
 .tree-row:is(:hover, :focus-within) > .menu-anchor {
   opacity: 1;
 }
-.project-row:hover {
-  background: var(--wash);
-}
+
 .project-name small {
   background: none;
 }
@@ -903,8 +912,7 @@ button.danger {
   border: 1px solid var(--line);
   border-radius: 5px;
   color: var(--ink);
-  background: rgb(from var(--shell) r g b / var(--modal-alpha));
-  backdrop-filter: blur(var(--blur));
+  background: var(--shell);
 }
 .find-bar:popover-open {
   display: flex;
@@ -1330,7 +1338,7 @@ dialog.palette {
   height: calc(var(--row-height) - 4px);
   justify-content: flex-start;
   gap: 5px;
-  padding: 0 7px;
+  padding: 0 10px;
   text-align: left;
   color: var(--muted);
 }
@@ -1447,7 +1455,7 @@ dialog.palette {
   height: 22px;
   justify-content: flex-start;
   gap: 8px;
-  padding: 0 7px 0 24px;
+  padding: 0 10px 0 24px;
   text-align: left;
   color: var(--muted);
 }
@@ -1469,7 +1477,7 @@ dialog.palette {
 mark {
   color: var(--ink);
   border-radius: 2px;
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 
 /* Source control */
@@ -1495,7 +1503,7 @@ mark {
   padding: 0 7px;
   font-size: 0.86em;
   color: var(--accent-ink);
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 .spinner {
   flex: none;
@@ -1584,7 +1592,7 @@ mark {
   height: calc(var(--row-height) - 4px);
   justify-content: flex-start;
   gap: 6px;
-  padding: 0 7px 0 4px;
+  padding: 0 10px;
   text-align: left;
 }
 .commit {
@@ -1623,7 +1631,7 @@ mark {
   font-style: normal;
   font-size: 0.78em;
   color: var(--accent-ink);
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 .commit-row time {
   flex: none;
@@ -1694,7 +1702,7 @@ mark {
   flex: none;
   padding: 3px 9px;
   color: var(--ink);
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 .empty.quiet {
   animation: appear var(--t) var(--ease) var(--t) backwards;
@@ -1745,18 +1753,18 @@ mark {
 }
 .code .cm-editor .cm-selectionLayer .cm-selectionBackground,
 .code .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  background: var(--hover);
+  background: var(--selected);
 }
 .code .cm-selectionMatch,
 .code .cm-matchingBracket {
-  background: var(--hover) !important;
+  background: var(--soft-fill) !important;
   outline: 0;
 }
 .code .cm-searchMatch {
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 .code .cm-searchMatch-selected {
-  background: var(--hover);
+  background: var(--soft-fill);
 }
 .code .cm-foldPlaceholder {
   color: var(--muted);
@@ -2024,7 +2032,7 @@ mark {
   width: var(--segmented-control-indicator-width);
   height: var(--segmented-control-indicator-height);
   border-radius: 5px;
-  background: var(--hover);
+  background: var(--selected);
   transition: left 0.2s var(--ease), width 0.2s var(--ease);
   &[data-activation-direction='none'] {
     transition: none;
@@ -2065,7 +2073,7 @@ mark {
   gap: 10px;
   padding: 8px 10px;
   text-align: left;
-  border-radius: 7px;
+  border-radius: 8px;
   & > .service-mark {
     margin-top: 2px;
   }
@@ -2387,7 +2395,7 @@ button.link {
     align-items: center;
     gap: 8px;
     padding: 5px 8px;
-    border-radius: 5px;
+    border-radius: 8px;
     cursor: pointer;
     outline: none;
     &[data-highlighted] {
@@ -2419,7 +2427,7 @@ button.link {
     background: var(--ink);
     transition: translate var(--t) var(--ease);
   }
-  &:enabled:hover { background: color-mix(in srgb, var(--ink) 30%, transparent) }
+  &:enabled:hover { background: linear-gradient(var(--hover), var(--hover)), color-mix(in srgb, var(--ink) 22%, transparent) }
   &[aria-checked='true']:focus-visible { outline-color: var(--on-accent) }
   &[aria-checked='true'], &[aria-checked='true']:enabled:hover {
     background: var(--accent);
@@ -2466,12 +2474,15 @@ button.link {
 .view .connection > .automation-name {
   flex: 1;
   display: block;
-  padding: 2px 0;
+  min-width: 0;
+  padding: 2px 10px;
+  margin-inline: -10px;
+  border-radius: 8px;
   border: 0;
   background: none;
   text-align: left;
   &:hover:not(:disabled) {
-    background: none;
+    background: var(--hover);
   }
 }
 .templates {
@@ -2623,7 +2634,7 @@ button.link {
   & i {
     height: 5px;
     border-radius: 3px;
-    background: var(--hover);
+    background: var(--soft-fill);
     overflow: hidden;
   }
   & b {
@@ -2696,7 +2707,7 @@ button.link {
   translate: 0 -50%;
   height: 5px;
   border-radius: 3px;
-  background: var(--hover);
+  background: var(--soft-fill);
   box-shadow: inset 0 0 0 1px var(--line);
   pointer-events: none;
   &::before {
@@ -2867,8 +2878,9 @@ button.link {
 .stats-intensity button[data-level="2"] { background: color-mix(in srgb, var(--accent-ink) 50%, var(--wash)) }
 .stats-intensity button[data-level="3"] { background: color-mix(in srgb, var(--accent-ink) 75%, var(--wash)) }
 .stats-intensity button[data-level="4"] { background: var(--accent-ink) }
-.stats-intensity button:is(:hover,:focus-visible) { outline: 1px solid var(--ink); outline-offset: 1px }
-.stats-mix-bar, .stats-share { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--hover); margin: 12px 0 }
+.stats-intensity button:hover { box-shadow: inset 0 0 0 20px var(--hover) }
+.stats-intensity button:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px }
+.stats-mix-bar, .stats-share { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--soft-fill); margin: 12px 0 }
 .stats-mix-bar span { flex-shrink: 1 }
 .stats-mix-legend { display: grid; gap: 5px }
 .stats-mix-legend > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
@@ -2989,7 +3001,7 @@ button.link {
   & tfoot { font-weight: 600 }
   & th:not(:first-child), & td { text-align: right }
   &.sessions :is(td, th):nth-child(2) { text-align: left }
-  & button { display: inline-flex; align-items: center; gap: 3px; padding: 0 }
+  & button { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; margin: -2px -8px; border-radius: 8px }
   & small { display: block; color: var(--faint); font-size: 0.9em }
 }
 .stats-unpriced { color: var(--faint); font-weight: 500 }
@@ -3020,7 +3032,6 @@ button.link {
   --flow-text: #f5f6f7;
   --flow-secondary: #eceef0;
   --flow-border: var(--line);
-  --flow-soft: var(--hover);
   --flow-line: color-mix(in srgb, var(--ink) 25%, transparent);
   --flow-log: var(--wash);
   --flow-working: var(--state-working-text, #c9fff0);
@@ -3092,7 +3103,7 @@ button.link {
 .flow button { min-height: 44px; min-width: 44px; border-radius: 8px; color: inherit; text-align: left; }
 .flow button:focus-visible, .flow pre:focus-visible, .flow-focus-target:focus-visible { outline: 2px solid var(--flow-text); outline-offset: -2px }
 .flow button:disabled { opacity: 1; cursor: default }
-.flow button:not(:disabled, .flow-primary):is(:hover, :active) { background: var(--flow-soft) }
+.flow button:not(:disabled, .flow-primary, [aria-current=true], [aria-pressed=true]):is(:hover, :active) { background: var(--hover) }
 .flow-button, .flow-load-error button {
   display: inline-flex; align-items: center; justify-content: center; padding: 0 16px;
   background: var(--wash); border: 1px solid var(--flow-border); font-size: .933em; font-weight: 500; overflow-wrap: anywhere;
@@ -3104,7 +3115,7 @@ button.link {
 .flow-worktrees { height: max(300px, calc(100cqh - 64px)); align-self: start; position: sticky; top: 0; }
 .flow-counts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: .867em; font-variant-numeric: tabular-nums }
 .flow-counts > span { display: inline-flex; align-items: center; gap: 4px }
-.flow-worktree-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--flow-line) transparent; padding-right: 2px }
+.flow-worktree-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--flow-line) transparent; margin-inline: -2px; padding-inline: 2px 4px }
 .flow-project + .flow-project { margin-top: 26px }
 .flow-project h3 { display: flex; align-items: center; position: relative; gap: 14px; font-size: 1em; font-weight: 600; padding: 0 0 8px 6px; }
 .flow-project h3 i { width: 12px; height: 12px; flex: none; align-self: flex-start; margin-top: 5px; border-radius: 50%; border: 2px solid var(--flow-text); position: relative; z-index: 1 }
@@ -3114,7 +3125,7 @@ button.link {
 .flow-rail-item::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--flow-line) }
 .flow-rail-item:last-child::before { bottom: calc(50% + 22px) }
 .flow-rail-item::after { content: ''; position: absolute; left: 0; top: calc(50% - 23px); width: 35px; height: 23px; border-left: 2px solid var(--flow-line); border-bottom: 2px solid var(--flow-line); border-bottom-left-radius: 22px; pointer-events: none; z-index: 1 }
-.flow-worktree-row, .flow-quiet-button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 8px; width: 100%; position: relative }
+.flow-worktree-row, .flow-quiet-button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 10px; width: calc(100% + 4px); margin-inline: -2px; position: relative }
 .flow-worktree-row { min-height: 56px }
 .flow-worktree-row[aria-current=true] { background: var(--selected) }
 .flow-worktree-row > .flow-symbol, .flow-quiet-button > svg { position: relative; z-index: 2; border-radius: 50% }
@@ -3135,13 +3146,14 @@ button.link {
 .flow-main-title h2 { font-size: 1.867em; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; color: var(--flow-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .flow-state-label { display: flex; align-items: center; gap: 7px; font-size: .867em; font-weight: 500; font-variant-numeric: tabular-nums }
 .flow-main-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px }
+.flow-main-actions.openbot-unreachable-actions { margin-top: 0 }
 .flow-agent-switch { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0 }
 .flow-agent-switch button { display: flex; gap: 6px; align-items: center; max-width: 100%; padding: 0 8px; overflow-wrap: anywhere; font-size: .867em; border: 1px solid var(--flow-border) }
 .flow-agent-switch button[aria-pressed=true] { background: var(--selected); border-color: var(--line) }
-.flow-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 0 6px; font-size: .867em; color: var(--flow-secondary) !important }
+.flow-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 0 10px; margin-inline: -4px; font-size: .867em; color: var(--flow-secondary) !important }
 .flow-back svg { transform: rotate(180deg) }
 .flow-steps, .flow-next ol { margin: 0; padding: 0; list-style: none; min-width: 0 }
-.flow-step { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; padding: 4px 0; font-size: .933em; }
+.flow-step { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: calc(100% + 20px); margin-inline: -10px; padding: 4px 10px; font-size: .933em; }
 .flow-step > span:not(.flow-symbol) { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
 .flow-step time { margin-left: auto; flex: none; color: var(--flow-secondary); font-size: .933em; font-variant-numeric: tabular-nums }
 .flow-step:has(.done) { color: var(--flow-secondary) }
@@ -3163,21 +3175,21 @@ button.link {
 .flow-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 .flow-next li { display: flex; align-items: flex-start; gap: 10px; min-height: 34px; padding: 5px 0; overflow-wrap: anywhere }
 .flow-next li .flow-symbol { margin-top: 4px }
-.flow-pull-row { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; padding: 4px 0; min-width: 0 }
+.flow-pull-row { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: calc(100% + 20px); margin-inline: -10px; padding: 4px 10px; min-width: 0 }
 .flow-pull-row > .flow-tone { display: inline-flex; flex: none }
 .flow-associated-pulls { display: flex; flex-direction: column; border-top: 1px solid var(--flow-border); padding-top: 8px }
 .flow-subagents, .flow-pulls { gap: 8px }
-.flow-pull-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0 }
+.flow-pull-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; margin-inline: -10px; padding-inline: 10px }
 .flow-pull-list > button { flex: none }
 .flow-needs { border-color: color-mix(in srgb, var(--flow-needs) 45%, var(--flow-border)) }
 .flow-needs h2 { display: flex; align-items: center; gap: 7px; color: var(--flow-needs); font-weight: 500 }
 .flow-need-item { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
 .flow-need-item + .flow-need-item { border-top: 1px solid var(--flow-border); padding-top: 12px }
 .flow-need-item h3 { font-size: 1.133em; font-weight: 600; line-height: 1.45 }
-.flow-branch-link { align-self: flex-start; padding: 0 4px; font-size: .867em; color: var(--flow-secondary) !important; overflow-wrap: anywhere }
+.flow-branch-link { align-self: flex-start; padding: 0 10px; margin-inline: -6px; max-width: calc(100% + 12px); font-size: .867em; color: var(--flow-secondary) !important; overflow-wrap: anywhere }
 .flow-change-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
 .flow-change-line strong { font-size: 1.867em; font-weight: 600; letter-spacing: -.02em }
-.flow-change-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: auto; background: var(--flow-soft) }
+.flow-change-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: auto; background: var(--soft-fill) }
 .flow-change-bar i:first-child { background: var(--state-added-mark) }
 .flow-change-bar i:last-child { background: var(--state-failed-mark) }
 @container (width >= 1080px) {
@@ -3305,7 +3317,7 @@ button.link {
 }
 .stats .view-column > :not(.stats-metrics, .stats-wide, .stats-caption) { padding: 12px }
 .stats .view-column > .stats-caption { width: fit-content; max-width: 100%; align-self: flex-start; padding: 4px 8px; border-radius: 6px }
-.stats-agent:not(:disabled, [aria-pressed=true]):hover { background: linear-gradient(var(--hover), var(--hover)), var(--panel-surface); border-color: var(--line) }
+.stats-agent:not(:disabled, [aria-pressed=true]):hover { background: linear-gradient(var(--hover), var(--hover)), var(--panel-surface) }
 .flow-tile { box-shadow: inset 0 1px 0 var(--line) }
 .view:not(.flow, .stats), .workspace > .empty, .home { background-color: var(--panel-surface) }
 .pane { background: rgb(from var(--shell) r g b / max(var(--smoke, 1), var(--panel-alpha), var(--term-alpha))) }
@@ -3336,6 +3348,10 @@ button:disabled { box-shadow: none }
   background: var(--selected);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+/* Divide the selection veil between a current group and its current session. */
+.app .tree-group.current .session-link[aria-current=true] {
+  background: var(--selected-session);
+}
 .app .flow button:not(:disabled, .flow-primary):is([aria-current=true], [aria-pressed=true]) { background: var(--selected) }
 .app .choice-list [data-slot=select-item][data-selected] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
 .app .segment-mark { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
@@ -3344,3 +3360,27 @@ button:disabled { box-shadow: none }
   background: none !important; border: 1px solid var(--line) !important; box-shadow: none !important;
   cursor: default; opacity: 1;
 }
+
+/* Keep row hit areas padded without double-painting an active selection. */
+.project-name, .tree-select, .session-link, .side-nav button, .file-row, .match, .commit-row,
+.inbox-row, .stats-prs button, .automation-name, .picker-item { border-radius: 8px }
+.app .tree-group.current .tree-select:hover { background: none }
+.app .choice-list [data-slot=select-item][data-selected]:hover { background: var(--selected) }
+.app .view-switch button[aria-pressed=true]:hover, .app .tab-item.chosen > .tab:hover { background: none }
+.app .stats-day[data-active=true]:hover { background: var(--selected) }
+.font-control { width: 190px; max-width: 100%; min-width: 0; flex: 0 1 190px; overflow-wrap: anywhere }
+.font-field { display: flex; align-items: stretch; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--wash) }
+.settings .font-field input { flex: 1; width: 0; min-width: 0; border: 0; background: none; border-radius: 7px 0 0 7px }
+.font-field:focus-within { border-color: var(--accent-ink) }
+.settings .font-field .font-trigger { flex: none; min-width: 24px; border: 0; background: none; padding: 0 6px; border-radius: 0 6px 6px 0; color: var(--faint) }
+.settings .font-field .font-trigger:hover:not([aria-expanded=true]) { background: var(--hover) }
+.font-list { background: var(--shell); width: max-content; min-width: var(--anchor-width, 190px); scrollbar-width: thin }
+.font-list [data-slot=combobox-item] {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 8px; min-height: 28px; cursor: pointer;
+  content-visibility: auto; contain-intrinsic-size: auto 28px;
+}
+.font-list [data-slot=combobox-item] + [data-slot=combobox-item] { margin-top: 3px }
+.font-list [data-slot=combobox-item][data-highlighted]:not([data-selected]) { background: var(--hover) }
+.font-list [data-slot=combobox-item][data-selected] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--line) }
+.font-list [data-slot=combobox-item] > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.font-empty { color: var(--muted); padding: 8px; font-size: .9em }
