@@ -117,7 +117,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       info: {
         id, worktreeId, title, cwd: findWorktree(worktreeId).path, cols: 80, rows: 24, exitCode: null,
         agent: agentId && { id: agentId, state, accountId: account?.id ?? null, since: now() },
-        shellAgent: null
+        shellAgent: null, shellAccountId: null
       },
       buffer: agentId ? `\x1b[1m${title}\x1b[0m\r\n\r\n> ` : PROMPT,
       seq: 1, line: '', attached: false
@@ -284,6 +284,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         }),
       detach: (id) => reply(() => void (findTerminal(id).attached = false)),
       // No latency: typing must echo at once.
+      useAccount: () => reply(() => undefined),
       write: async (id, data) => {
         const terminal = findTerminal(id)
         if (terminal.info.exitCode !== null) return

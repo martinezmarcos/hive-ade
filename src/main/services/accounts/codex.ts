@@ -118,6 +118,7 @@ type CodexAccount = { type: string; email?: string | null; planType?: string }
 
 export const codex: Driver = {
   folderVariable: 'CODEX_HOME',
+  home: '.codex',
   prepare(folder, env) {
     const from = env['CODEX_HOME'] || join(env['HOME'] ?? homedir(), '.codex')
     // Conversations are shared, which is what lets one go on under another account.

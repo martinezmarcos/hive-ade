@@ -70,6 +70,12 @@ export interface HiveApi {
      * goes on for a minute while Hive is open, and its screen and conversation stay, also after a restart.
      */
     close(terminalId: string, options?: { keep?: boolean }): Promise<void>
+    /**
+     * Moves the agent the user typed into this shell to the account in use: ends it and starts it again in
+     * the same shell. Claude Code goes on with its conversation. Does nothing when there is nothing to move,
+     * and rejects with `conflict` when the agent does not give the terminal back. Linux only.
+     */
+    useAccount(terminalId: string): Promise<void>
     /** Brings back a terminal closed with `keep`, under the same id. Rejects with `not-found` when there is nothing left of it. */
     reopen(terminalId: string): Promise<TerminalInfo>
   }

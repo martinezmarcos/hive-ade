@@ -227,9 +227,9 @@ export async function addTerminal(id: string, agentId: AgentId | null, options: 
 }
 
 /** Starts the agent again in the same pane, with the account in use now. */
-export async function restartAgent({ id, worktreeId, agent, cols, rows }: TerminalInfo) {
+export async function restartAgent({ id, worktreeId, agent, cols, rows, title }: TerminalInfo, continueConversation = true) {
   await loadLayout(worktreeId)
-  const next = await hive.terminals.create({ worktreeId, agentId: agent!.id, cols, rows, continueFrom: id })
+  const next = await hive.terminals.create({ worktreeId, agentId: agent!.id, cols, rows, ...(continueConversation ? { continueFrom: id } : {}) })
   const layout = layoutFor(worktreeId)!
   setLayout(worktreeId, {
     ...layout,
@@ -243,6 +243,7 @@ export async function restartAgent({ id, worktreeId, agent, cols, rows }: Termin
     }))
   })
   await hive.terminals.close(id)
+  if (!continueConversation && next.title !== title) await hive.terminals.rename(next.id, title)
 }
 
 function remember(id: string, entry: ClosedTab) {

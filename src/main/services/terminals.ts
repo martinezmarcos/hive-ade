@@ -13,9 +13,11 @@ import { codexConversation, newestCodexConversation, newOpenCodeSession } from '
 import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { JsonFile } from './json-file'
+import type { Accounts } from './accounts/accounts'
 import { loginShell, type Env } from './shell-env'
 import type { ClosedTerminals, State, TerminalRecord } from './state'
-import { agentIn, typedAgent } from './typed-agent'
+import type { AgentProcess } from './activity/processes'
+import { agentIn, foreground, quote, startAgain, typedAgent } from './typed-agent'
 
 /** An agent with no output for this long is considered to be waiting for the user. */
 const QUIET_MS = 3_000
@@ -34,6 +36,8 @@ const CAPTURE_MS = 1_000
 const TYPED_MS = 5_000
 /** An agent shows up this long after the Enter that starts it, and leaves after the key that ends it. */
 const SOON_MS = 500
+/** Claude Code runs the hooks of the user before it leaves. */
+const LEAVE_MS = 15_000
 
 /** Exit code for a process that went away with the host. */
 const HOST_LOST = -1
@@ -57,6 +61,8 @@ type Live = {
   typed: string | null
   /** The last look found no agent. One is not enough to forget it, because it may be starting. */
   typedMissed: boolean
+  /** The conversation of the agent typed into it, while it runs. */
+  typedSession: string | null
   /** Looks for such an agent after a key that may have started or ended one. */
   soon: NodeJS.Timeout | null
   resumedAt: number
@@ -87,6 +93,8 @@ type Deps = {
   agents: Agents
   worktree: (id: string) => Worktree
   host: Pick<HostClient, 'call' | 'ensure'>
+  /** Without it shells start with the CLI's own login, and nobody knows which one an agent in them uses. */
+  accounts?: Pick<Accounts, 'forShell' | 'accountAt' | 'forAgent' | 'prefix'>
   /** Without it every agent is judged by its output alone. */
   signals?: AgentSignals
   /** How long a closed process goes on. */
@@ -134,6 +142,7 @@ async function readScreen(path: string): Promise<{ screen: string | null; cwd: s
 export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
+  private readonly moving = new Set<string>()
   private leaving = false
   private looking: NodeJS.Timeout | null = null
 
@@ -186,10 +195,10 @@ export class Terminals {
         id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
         cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
         agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() },
-        shellAgent: null
+        shellAgent: null, shellAccountId: null
       },
       soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
-      lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, resumedAt: 0,
+      lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
       pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null
     }
   }
@@ -302,10 +311,14 @@ export class Terminals {
     const { pid, info } = entry
     if (info.agent || pid === null || entry.dormant || info.exitCode !== null) return
     const found = await agentIn(pid)
-    this.showShellAgent(entry, pid, found?.agent ?? null)
-    const typed = await typedAgent(found, await this.deps.env)
+    const base = await this.deps.env
+    this.showShellAgent(entry, pid, found, base)
+    const account = this.accountOf(found, base)
+    const conversation = await typedAgent(found, base, account !== null && !account.startsWith('system-'))
+    const typed = conversation?.command ?? null
     // When the computer shuts down the agent can end before its shell does.
     if (this.leaving || entry.pid !== pid || info.exitCode !== null) return
+    entry.typedSession = conversation?.sessionId ?? null
     const missed = typed === null
     if (missed && !entry.typedMissed) {
       entry.typedMissed = true
@@ -317,12 +330,46 @@ export class Terminals {
     this.save()
   }
 
-  private showShellAgent(entry: Live, pid: number, agent: AgentId | null): void {
+  private accountOf = (found: AgentProcess | null, base: Env): string | null =>
+    found && (this.deps.accounts?.accountAt(found.agent, found.env, base) ?? null)
+
+  private showShellAgent(entry: Live, pid: number, found: AgentProcess | null, base: Env): void {
     const { info } = entry
+    const agent = found?.agent ?? null
+    const account = this.accountOf(found, base)
     // It may have ended or started again while /proc was read.
-    if (this.leaving || entry.pid !== pid || info.exitCode !== null || info.shellAgent === agent) return
+    if (this.leaving || entry.pid !== pid || info.exitCode !== null || (info.shellAgent === agent && info.shellAccountId === account)) return
     info.shellAgent = agent
+    info.shellAccountId = account
     this.changed(entry)
+  }
+
+  private async moveAgent(entry: Live): Promise<void> {
+    const { info, pid } = entry
+    const { accounts } = this.deps
+    if (process.platform !== 'linux' || !accounts || info.agent || pid === null || entry.dormant || info.exitCode !== null) return
+    const base = await this.deps.env
+    const found = await agentIn(pid)
+    const from = this.accountOf(found, base)
+    // A login of the user's own stays.
+    if (!found || from === null || accounts.forAgent(found.agent, null)?.id === from) return
+    const again = await startAgain(found, base)
+    if (again === null) return
+    const group = await foreground(found.pid)
+    if (!group || group.own !== group.front) throw new HiveError('conflict', `${info.title} has a paused agent. Go back to it first.`)
+    process.kill(found.pid, 'SIGTERM')
+    const limit = Date.now() + LEAVE_MS
+    for (;;) {
+      const shell = await foreground(pid)
+      if (!shell || entry.pid !== pid || info.exitCode !== null) return
+      if (shell.own === shell.front) break
+      if (Date.now() > limit) throw new HiveError('conflict', `The agent in ${info.title} did not close.`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    // First clears what was typed while it closed, or that would become part of the command.
+    const line = `\x15env ${accounts.prefix(found.agent, base).map((part) => (part === '-u' ? part : quote(part))).join(' ')} ${again}\r`
+    await this.deps.host.call('write', { id: info.id, data: line })
+    this.lookSoon(entry, '\r')
   }
 
   private lookSoon(entry: Live, data: string): void {
@@ -330,7 +377,7 @@ export class Terminals {
     entry.soon = setTimeout(() => {
       entry.soon = null
       const { pid } = entry
-      if (pid !== null) void agentIn(pid).then((found) => this.showShellAgent(entry, pid, found?.agent ?? null)).catch(() => {})
+      if (pid !== null) void Promise.all([agentIn(pid), this.deps.env]).then(([found, base]) => this.showShellAgent(entry, pid, found, base)).catch(() => {})
     }, SOON_MS)
     entry.soon.unref()
   }
@@ -363,7 +410,7 @@ export class Terminals {
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: await this.deps.env, accountId: null }
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
     const program = resolveCommand(launch.file, launch.args, launch.env)
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
@@ -395,6 +442,8 @@ export class Terminals {
     entry.dormant = false
     info.exitCode = null
     info.shellAgent = null
+    info.shellAccountId = null
+    entry.typedSession = null
     if (!this.live.has(info.id)) await this.deps.host.call('kill', { id: info.id })
   }
 
@@ -425,6 +474,7 @@ export class Terminals {
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.info.exitCode = exitCode
     entry.info.shellAgent = null
+    entry.info.shellAccountId = null
     // Trying the same conversation again would fail the same way.
     if (exitCode !== 0 && exitCode !== HOST_LOST && !killed && !this.leaving && !entry.interrupted && Date.now() - entry.resumedAt < RESUME_FAILED_MS) {
       entry.sessionId = null
@@ -446,11 +496,14 @@ export class Terminals {
   }
 
   /** Also terminals that are not running yet, because they start with the account they had. */
-  usesAccount = (accountId: string): boolean => this.all().some(({ info }) => info.agent?.accountId === accountId)
+  usesAccount = (accountId: string): boolean => this.all().some(({ info }) => info.agent?.accountId === accountId || info.shellAccountId === accountId)
 
   /** Which login each known conversation runs under, so stats can tell accounts apart in logs that do not say. */
   conversations = (): { agentId: AgentId; sessionId: string; accountId: string | null }[] =>
-    this.all().flatMap(({ info, sessionId }) => (info.agent && sessionId ? [{ agentId: info.agent.id, sessionId, accountId: info.agent.accountId }] : []))
+    this.all().flatMap(({ info, sessionId, typedSession }) => {
+      if (info.agent) return sessionId ? [{ agentId: info.agent.id, sessionId, accountId: info.agent.accountId }] : []
+      return info.shellAgent && typedSession && info.shellAccountId ? [{ agentId: info.shellAgent, sessionId: typedSession, accountId: info.shellAccountId }] : []
+    })
 
   /** Those with a process, also plain shells, where the user may have typed an agent. */
   running = (): RunningTerminal[] =>
@@ -577,6 +630,12 @@ export class Terminals {
     detach: async (id) => {
       const entry = this.find(id)
       if (!entry.dormant && entry.info.exitCode === null) await this.deps.host.call('detach', { id })
+    },
+    useAccount: async (id) => {
+      const entry = this.find(id)
+      if (this.moving.has(id)) return
+      this.moving.add(id)
+      await this.moveAgent(entry).finally(() => this.moving.delete(id))
     },
     write: async (id, data) => {
       const entry = this.find(id)

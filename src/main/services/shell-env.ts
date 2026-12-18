@@ -7,7 +7,7 @@ export type Env = Record<string, string>
  * Variables that describe the process Hive was started from. Passing them on would make an agent
  * believe it runs inside another agent, another terminal app, or Electron itself.
  */
-const INHERITED = /^(ELECTRON_|ORCA_|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|CHROME_DESKTOP$|ORIGINAL_XDG_CURRENT_DESKTOP$|APPIMAGE$|APPDIR$|ARGV0$|OWD$|SHLVL$|_$)/
+const INHERITED = /^(ELECTRON_|ORCA_|HIVE_|BASH_FUNC_(?:claude|codex)%%$|CLAUDECODE$|CLAUDE_CODE_|CODEX_(SANDBOX|THREAD)|VSCODE_|TMUX|TERM$|TERM_PROGRAM|COLORTERM$|NODE_ENV$|npm_|INIT_CWD$|CHROME_DESKTOP$|ORIGINAL_XDG_CURRENT_DESKTOP$|APPIMAGE$|APPDIR$|ARGV0$|OWD$|SHLVL$|_$)/
 
 /** An AppImage puts its own folders first in PATH, LD_LIBRARY_PATH and others. Null when nothing else was there. */
 function withoutAppImage(value: string): string | null {
@@ -20,6 +20,8 @@ export function cleanEnv(env: NodeJS.ProcessEnv): Env {
   return Object.fromEntries(
     Object.entries(env)
       .filter((entry): entry is [string, string] => entry[1] !== undefined && !INHERITED.test(entry[0]))
+      // A login Hive gave to the shell it was started from is not the user's own.
+      .filter(([name, value]) => !value || env[`HIVE_${name}`] !== value)
       .map(([name, value]) => [name, withoutAppImage(value)] as const)
       .filter((entry): entry is [string, string] => entry[1] !== null)
       // Windows writes it `Path` and ignores case. A plain object does not.

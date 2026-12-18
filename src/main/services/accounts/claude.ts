@@ -119,6 +119,7 @@ function askUsage({ file, env, cwd }: Tool): Promise<{ rate_limits_available?: b
 
 export const claude: Driver = {
   folderVariable: 'CLAUDE_CONFIG_DIR',
+  home: '.claude',
 
   prepare(folder, env) {
     const own = env['CLAUDE_CONFIG_DIR']

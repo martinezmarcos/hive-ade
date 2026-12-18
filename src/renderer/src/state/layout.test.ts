@@ -9,7 +9,7 @@ const { canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reope
 
 const worktree = 'worktree'
 const terminal = (id: string) => ({
-  id, worktreeId: worktree, title: id, cwd: '/', cols: 80, rows: 24, exitCode: null, agent: null, shellAgent: null
+  id, worktreeId: worktree, title: id, cwd: '/', cols: 80, rows: 24, exitCode: null, agent: null, shellAgent: null, shellAccountId: null
 })
 function setup(...ids: string[]) {
   const first = leaf(ids[0]!)
@@ -41,6 +41,18 @@ it('ends the old terminal when restarting an agent', async () => {
   vi.spyOn(hive.terminals, 'create').mockResolvedValue(terminal('replacement'))
   await restartAgent({ ...terminal('a'), agent: { id: 'codex', state: 'idle', accountId: null, since: 0 } })
   expect(hive.terminals.close).toHaveBeenCalledWith('a')
+  expect(hive.terminals.create).toHaveBeenCalledWith(expect.objectContaining({ continueFrom: 'a' }))
+})
+
+it('can restart in the same pane with a new conversation when switching Codex accounts', async () => {
+  setup('a')
+  vi.spyOn(hive.terminals, 'create').mockResolvedValue(terminal('replacement'))
+  vi.spyOn(hive.terminals, 'rename').mockResolvedValue()
+  await restartAgent({ ...terminal('a'), agent: { id: 'codex', state: 'idle', accountId: 'old', since: 0 } }, false)
+  expect(hive.terminals.create).toHaveBeenCalledWith({ worktreeId: worktree, agentId: 'codex', cols: 80, rows: 24 })
+  expect(hive.terminals.close).toHaveBeenCalledWith('a')
+  expect(hive.terminals.rename).toHaveBeenCalledWith('replacement', 'a')
+  expect(leaves(layoutFor(worktree)!.tabs[0]!.root)[0]?.content).toEqual({ kind: 'terminal', terminalId: 'replacement' })
 })
 
 const missing = new HiveError('not-found', 'gone')

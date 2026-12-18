@@ -6,6 +6,7 @@ import { hive } from '../api'
 import { data, report } from './data'
 import { restartAgent } from './layout'
 import { showSession } from './projects'
+import { accountSwitchTerminals } from './accountRules'
 
 export type SignIn = { id: string; state: SignInState }
 export const useAccounts = create<{
@@ -50,18 +51,22 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** Agents that are open keep their login until they restart, so the user says what happens to them. */
 export async function switchAccount(account: Account) {
   const { onSwitch } = data().settings.accounts
-  const open = data().terminals.filter(
-    (t) => t.agent?.id === account.provider && t.agent.accountId !== account.id && t.exitCode === null
-  )
+  const { managed: open, shells, unknownShells } = accountSwitchTerminals(data().terminals, account)
+  const count = open.length + shells.length
   let restart = onSwitch === 'restart'
-  if (open.length && onSwitch === 'ask') {
-    const busy = open.filter((t) => t.agent!.state === 'working').length
+  if (count && onSwitch === 'ask') {
+    const busy = open.filter(t => t.agent!.state === 'working').length
+    const messages = [plural(count, 'open agent') + ' will stay on the previous account until restarted.']
+    const interrupted: string[] = []
+    if (busy) interrupted.push(plural(busy, 'managed agent') + ' at work')
+    if (shells.length) interrupted.push('agents you started in shells and any work they are doing')
+    if (interrupted.length) messages.push('Restarting interrupts ' + interrupted.join(' and ') + '.')
+    messages.push(account.provider === 'claude' ? 'Conversations go on where they were.' : 'Restarting begins a new conversation.')
+    if (unknownShells.length) messages.push(plural(unknownShells.length, 'agent') + ' with a manually chosen login ' +
+      (unknownShells.length === 1 ? 'keeps its account.' : 'keep their accounts.'))
     const answer = await ask({
-      title: `Switch to ${account.label}?`,
-      message:
-        `${plural(open.length, 'open agent')} will stay on the previous account until restarted.` +
-        (busy ? ` Restarting interrupts ${busy} at work.` : '') +
-        (account.provider === 'claude' ? ' Conversations go on where they were.' : ' Restarting begins a new conversation.'),
+      title: 'Switch to ' + account.label + '?',
+      message: messages.join(' '),
       submit: 'Switch and restart',
       other: 'Only switch'
     })
@@ -69,7 +74,21 @@ export async function switchAccount(account: Account) {
     restart = answer.choice !== 'other'
   }
   await hive.accounts.setActive(account.id)
-  if (restart) for (const t of open) await restartAgent(t)
+  if (restart) {
+    let firstError: { error: unknown } | undefined
+    const actions = [
+      ...open.map(t => () => restartAgent(t, account.provider !== 'codex')),
+      ...shells.map(t => () => hive.terminals.useAccount(t.id))
+    ]
+    for (const action of actions) {
+      try {
+        await action()
+      } catch (error) {
+        firstError ??= { error }
+      }
+    }
+    if (firstError) throw firstError.error
+  }
 }
 
 export const shownPercent = (w: UsageWindow) =>

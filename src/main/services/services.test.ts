@@ -1,3 +1,4 @@
+import type { Accounts } from './accounts/accounts'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -46,7 +47,7 @@ function repo(name = 'shop'): string {
 }
 
 /** A whole backend on temporary files. Calling it twice on the same folder is an app restart. */
-async function start({ keepMs, typedMs, commands = {} }: { keepMs?: number; typedMs?: number; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
+async function start({ keepMs, typedMs, accounts, commands = {} }: { keepMs?: number; typedMs?: number; accounts?: Pick<Accounts, 'forShell' | 'accountAt' | 'forAgent' | 'prefix'>; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
   const dataDir = join(dir, 'data')
   const store = new JsonFile(join(dataDir, 'state.json'), parseState)
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
@@ -64,7 +65,7 @@ async function start({ keepMs, typedMs, commands = {} }: { keepMs?: number; type
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
     store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
-    ...(keepMs === undefined ? {} : { keepMs }), ...(typedMs === undefined ? {} : { typedMs })
+    ...(accounts ? { accounts } : {}), ...(keepMs === undefined ? {} : { keepMs }), ...(typedMs === undefined ? {} : { typedMs })
   })
   await terminals.restore()
   await projects.refresh()
@@ -428,6 +429,61 @@ describe.skipIf(windows)('agents that report their state', () => {
     await vi.waitFor(() => expect(second.store.value.terminals[0]?.typed).toBeNull(), 4000)
     expect(await shown(second)).toBeNull()
     await second.terminals.api.close(shell.id)
+  })
+  it.runIf(process.platform === 'linux')('gives shells the login in use, and says which one a typed agent has', async () => {
+    const id = '0a1b2c3d-0000-4000-8000-000000000002'
+    const path = repo()
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    const login = (name: string) => {
+      const folder = join(dir, name)
+      mkdirSync(join(folder, 'sessions'), { recursive: true })
+      mkdirSync(join(folder, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-')), { recursive: true })
+      writeFileSync(join(folder, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), '{}\n')
+      return folder
+    }
+    const chosen = login('chosen')
+    const own = login('own')
+    const next = login('next')
+    let inUse = 'claude-chosen'
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho "$@" >> '${dir}/ran'\necho '{"sessionId":"${id}","cwd":"${path}"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"\nread end\n`)
+    chmodSync(join(bin, 'claude'), 0o755)
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`)
+    await startHost()
+    const app = await start({
+      typedMs: 50,
+      accounts: {
+        forShell: () => ({ CLAUDE_CONFIG_DIR: chosen }),
+        accountAt: (_, given) => (given['CLAUDE_CONFIG_DIR'] === chosen ? 'claude-chosen' : given['CLAUDE_CONFIG_DIR'] === next ? 'claude-next' : null),
+        forAgent: () => ({ id: inUse, env: {} }), prefix: () => [`CLAUDE_CONFIG_DIR=${inUse === 'claude-next' ? next : chosen}`]
+      }
+    })
+    const project = await app.projects.projectsApi.add(path)
+    const shell = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: null })
+    await app.terminals.api.attach(shell.id)
+    await app.terminals.api.write(shell.id, 'claude --effort high\r')
+    const shown = async () => (await app.terminals.api.list())[0]
+    await vi.waitFor(async () => expect(await shown()).toMatchObject({ shellAgent: 'claude', shellAccountId: 'claude-chosen' }), 4000)
+    // Without the folder, so that the next shell decides.
+    await vi.waitFor(() => expect(app.store.value.terminals[0]?.typed).toBe(`claude --resume ${id} --effort high`), 4000)
+    expect(app.terminals.usesAccount('claude-chosen')).toBe(true)
+    expect(app.terminals.conversations()).toEqual([{ agentId: 'claude', sessionId: id, accountId: 'claude-chosen' }])
+    // Choosing another account moves it, in the same shell and with the same conversation.
+    const before = app.store.value.terminals[0]!.id
+    await app.terminals.api.useAccount(shell.id)
+    expect(await shown()).toMatchObject({ shellAccountId: 'claude-chosen' })
+    inUse = 'claude-next'
+    await app.terminals.api.useAccount(shell.id)
+    await vi.waitFor(async () => expect(await shown()).toMatchObject({ id: before, shellAgent: 'claude', shellAccountId: 'claude-next', exitCode: null }), 6000)
+    expect(readFileSync(join(dir, 'ran'), 'utf8').trim().split('\n')).toEqual(['--effort high', `--resume ${id} --effort high`])
+    await app.terminals.api.write(shell.id, '\r')
+    await vi.waitFor(async () => expect(await shown()).toMatchObject({ shellAgent: null, shellAccountId: null }), 4000)
+    // A folder the user names wins.
+    await app.terminals.api.write(shell.id, `CLAUDE_CONFIG_DIR='${own}' claude\r`)
+    await vi.waitFor(async () => expect(await shown()).toMatchObject({ shellAgent: 'claude', shellAccountId: null }), 4000)
+    await vi.waitFor(() => expect(app.store.value.terminals[0]?.typed).toContain(`CLAUDE_CONFIG_DIR=${own} `), 4000)
+    expect(app.terminals.usesAccount('claude-chosen')).toBe(false)
+    await app.terminals.api.close(shell.id)
   })
   it.runIf(process.platform === 'linux')('continues the conversation of Codex, not the one of its subagent', async () => {
     await startHost()
