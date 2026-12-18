@@ -89,12 +89,9 @@ Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checke
 ## Flow
 
 - Add a configurable `flow.open` command to KEYBINDINGS.
-- Expose subagents with stable IDs, parent agent or subagent ID, name, state, start and end times (and state-change time), plus snapshot and change events.
-- Expose agent messages or handoffs with stable IDs, sender, receiver and timestamp, including live events.
-- Provide a Git log range for commits reachable from the checkout but absent from its upstream or the primary checkout. The current primary ahead count and ordinary log cannot identify the exact set in histories with merges.
 
-### Flow redesign
+Flow is a responsive bento with a scrollable worktree graph, the selected agent or branch, and contextual tiles for next steps, nested subagents, changes, questions and pull requests. Empty tiles are omitted. Selection starts with the most important activity and stays on the chosen row and agent until they disappear. Open PRs join their local branch by project and branch name, and quiet rows fold per project.
 
-Activity now supplies nested agents, turn steps, output, durations, questions and failures. Flow uses these directly, with no demo fixture or terminal-agent inference. Flow uses the pull request snapshot and changed event, joining by project and branch. Running steps show the command or live output supplied by the activity service. Full logs refresh while open. Separate file-change history remains unavailable. Commit and message visualization are retired for the approved design.
+Activity and PR snapshots still subscribe before fetching. PRs refresh once a minute while the view is visible. Running output retains its DOM lines, scroll anchor and selection, full logs refresh while open, and question answers and terminal links use the existing contract. Changes use the worktree's aggregate file and line counts. Ahead and behind are omitted because the aggregate has no tracking counts and a separate Git status request would be needed.
 
-The renderer uses measured card heights, an interruptible spring and view-width responsive layout. The repository seal is shared with the sidebar. Browser screenshots and interaction checks remain to be run outside the sandbox.
+The approved palette is scoped to Flow. The light added-lines token is #286b2a to maintain 4.5:1 contrast on all tile surfaces. The previous card tree, springs, filter bar and their tests are retired. Browser screenshots and interaction checks remain to be run outside the sandbox.

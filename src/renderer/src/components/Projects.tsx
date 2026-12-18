@@ -1,4 +1,3 @@
-import { RepoSeal } from './RepoSeal'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useState } from 'react'
 import { AgentMark } from './AgentMark'
@@ -100,8 +99,8 @@ export function Projects({ active }: { active?: string }) {
                 <span className={'chevron ' + (p.collapsed ? '' : 'open')}>
                   <Icon name="chevron" size={13} />
                 </span>
-                <span className="project-seal" style={{ color: p.color ?? 'var(--muted)' }}>
-                  <RepoSeal name={p.name} />
+                <span style={{ color: p.color ?? 'var(--muted)' }}>
+                  <Icon name={p.collapsed ? 'folder' : 'folderOpen'} />
                 </span>
                 <strong>{p.name}</strong>
                 <small>{p.worktrees.length}</small>
