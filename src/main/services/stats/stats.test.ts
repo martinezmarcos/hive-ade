@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Project, StatsState } from '@shared/contract'
 import { JsonFile } from '../json-file'
+import { DatabaseSync } from 'node:sqlite'
 import { newReaderState, readClaudeLine, readCodexLine } from './logs'
+import { readOpenCode } from './opencode'
 import { costOf, findPrice, pickPrices, Prices, type Table } from './prices'
 import { dayOf, parseScan, parseStats, projectAt, Stats } from './stats'
 
@@ -48,6 +50,30 @@ describe('reading logs', () => {
     // Reported again with nothing new.
     expect(readCodexLine(total(1000, 600, 10), state)).toEqual([])
     expect(readCodexLine(total(1500, 1000, 30), state)[0]?.spent).toMatchObject({ input: 100, cacheRead: 400, output: 20 })
+  })
+})
+
+describe('OpenCode', () => {
+  it('reads finished replies after the cursor, with its own cost, and waits for one still streaming', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hive-opencode-'))
+    const path = join(dir, 'opencode.db')
+    const db = new DatabaseSync(path)
+    db.exec(`create table session_v2 (id text primary key, directory text not null);
+      create table session_message (id text primary key, session_id text not null, type text not null, time_updated integer not null, data text not null);
+      insert into session_v2 values ('s1', '/work/bot');`)
+    const reply = (id: string, updated: number, completed: number | null) =>
+      db.prepare('insert into session_message values (?, ?, ?, ?, ?)').run(id, 's1', 'assistant', updated, JSON.stringify({
+        time: { created: updated - 5, completed }, model: { id: 'free-model' }, cost: 0.25,
+        tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 1 } }
+      }))
+    reply('m1', 100, 100)
+    reply('m2', 200, null)
+    db.close()
+    const read = await readOpenCode(path, 0)
+    expect(read?.cursor).toBe(100)
+    expect(read?.found).toEqual([{ key: 'opencode:m1', spent: expect.objectContaining({ provider: 'opencode', session: 's1', folder: '/work/bot', model: 'free-model', input: 10, output: 7, cacheRead: 100, cacheWrite: 1, reportedCost: 0.25 }) }])
+    expect(await readOpenCode(join(dir, 'none.db'), 0)).toBeNull()
+    rmSync(dir, { recursive: true, force: true })
   })
 })
 

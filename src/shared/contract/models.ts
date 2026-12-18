@@ -73,11 +73,11 @@ export type TokenCounts = {
   cacheWrite: number
 }
 
-/** Tokens of one local day, one model, one account and one folder. */
+/** Tokens of one local day, one model, one account and one folder. Claude Code, Codex and OpenCode record them; Antigravity does not. */
 export type SpendRow = TokenCounts & {
   /** Local date, YYYY-MM-DD. */
   day: string
-  provider: 'claude' | 'codex'
+  provider: AgentId
   model: string
   /** Null for a login Hive does not know, such as another app's. */
   accountId: string | null
@@ -95,7 +95,7 @@ export type SpendRow = TokenCounts & {
 export type SpendSession = TokenCounts & {
   /** The agent's own id. */
   id: string
-  provider: 'claude' | 'codex'
+  provider: AgentId
   /** The one that spent the most. */
   model: string
   accountId: string | null
@@ -121,7 +121,7 @@ export type ActivityRow = {
 }
 
 /** Opened by an agent with `gh pr create`. */
-export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: 'claude' | 'codex'; accountId: string | null }
+export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: AgentId; accountId: string | null }
 
 export type StatsState = {
   /** `scanning` while logs are read for the first time; totals grow meanwhile. */
@@ -132,12 +132,14 @@ export type StatsState = {
   since: number | null
   updatedAt: number | null
   spend: SpendRow[]
-  /** The most recent first, at most 300. */
+  /** The most recent first. */
   sessions: SpendSession[]
   activity: ActivityRow[]
   pullRequests: PullRequestStat[]
   /** Models whose cost is counted as 0. */
   unpriced: string[]
+  /** Agents Hive can read tokens for. Others only have activity. */
+  measured: AgentId[]
 }
 
 // Projects and worktrees

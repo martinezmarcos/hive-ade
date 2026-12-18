@@ -6,22 +6,23 @@ import { z } from 'zod'
 import type { ActivityRow, AgentId, AgentState, HiveApi, Project, SpendRow, SpendSession, StatsState, TerminalInfo } from '@shared/contract'
 import type { Emit } from '../events'
 import type { JsonFile } from '../json-file'
+import { readOpenCode, openCodeDatabase } from './opencode'
 import { newReaderState, readClaudeLine, readCodexLine, type Found, type Provider, type ReaderState } from './logs'
 import { costOf, findPrice, type Prices } from './prices'
 
-const SCAN_EVERY_MS = 60_000
-const AFTER_TURN_MS = 4_000
 const EMIT_EVERY_MS = 2_000
 /** Claude Code deletes logs after 30 days by default, so a reply cannot come back after this. */
 const KEEP_KEYS_DAYS = 45
 const CHUNK = 1 << 20
-const SESSIONS_SHOWN = 300
 
-const counts = { input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number(), messages: z.number() }
+const counts = {
+  input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number(), messages: z.number(),
+  reportedCost: z.number().catch(0)
+}
 const rowSchema = z.object(counts)
 const sessionSchema = z.object({ folder: z.string(), branch: z.string().nullable(), start: z.number(), end: z.number() })
 const activitySchema = z.object({ agentsStarted: z.number(), workMs: z.number() })
-const prSchema = z.object({ at: z.number(), folder: z.string(), provider: z.enum(['claude', 'codex']), session: z.string().catch('') })
+const prSchema = z.object({ at: z.number(), folder: z.string(), provider: z.enum(['claude', 'codex', 'opencode']), session: z.string().catch('') })
 const loose = <T extends z.ZodType>(item: T) =>
   z.record(z.string(), z.unknown()).catch({}).transform((all) => {
     const kept: Record<string, z.infer<T>> = {}
@@ -55,7 +56,9 @@ const readerSchema = z.object({
 const scanSchema = z.object({
   files: loose(z.object({ size: z.number(), offset: z.number(), reader: readerSchema })),
   /** Replies already counted, with the day number they were seen. */
-  seen: loose(z.number())
+  seen: loose(z.number()),
+  /** For a database, the last change read. */
+  cursors: loose(z.number())
 })
 export type ScanState = z.infer<typeof scanSchema>
 export const parseScan = (raw: unknown): ScanState => scanSchema.parse(raw && typeof raw === 'object' ? raw : {})
@@ -117,8 +120,6 @@ type Deps = {
 }
 
 export class Stats {
-  private timer: NodeJS.Timeout | null = null
-  private soon: NodeJS.Timeout | null = null
   private emitTimer: NodeJS.Timeout | null = null
   private running: Promise<void> | null = null
   private status: StatsState['status']
@@ -138,18 +139,17 @@ export class Stats {
     refresh: () => this.scan()
   }
 
+  /** Reads once at launch. After that only when asked: the Stats view asks when it opens. */
   start(): void {
-    const prices = () => void this.deps.prices.update().then((changed) => changed && this.changed())
-    void this.deps.prices.load().then(() => (prices(), this.scan()))
-    this.timer = setInterval(() => {
-      prices()
-      void this.scan()
-    }, SCAN_EVERY_MS)
+    void this.deps.prices.load().then(() => {
+      void this.deps.prices.update().then((changed) => changed && this.changed())
+      return this.scan()
+    })
   }
 
   dispose(): void {
     this.disposed = true
-    for (const timer of [this.timer, this.soon, this.emitTimer]) if (timer) clearTimeout(timer)
+    if (this.emitTimer) clearTimeout(this.emitTimer)
     for (const [id] of this.agents) this.terminalClosed(id)
     this.deps.store.flush()
     this.deps.scan.flush()
@@ -168,11 +168,6 @@ export class Stats {
     if (before?.state === 'working' && agent.state !== 'working') this.addActivity(now, before, { agentsStarted: 0, workMs: now - before.since })
     const since = agent.state === 'working' && before?.state === 'working' ? before.since : now
     this.agents.set(info.id, { state: agent.state, since, ...who })
-    // The logs have the turn's tokens once it ends.
-    if (before?.state === 'working' && agent.state !== 'working') {
-      if (this.soon) clearTimeout(this.soon)
-      this.soon = setTimeout(() => void this.scan(), AFTER_TURN_MS)
-    }
   }
 
   terminalClosed(id: string): void {
@@ -203,7 +198,7 @@ export class Stats {
     const value = this.deps.store.value
     let owners: StoredStats['owners'] | null = null
     for (const { agentId, sessionId, accountId } of this.deps.conversations()) {
-      if (agentId !== 'claude' && agentId !== 'codex') continue
+      if (agentId !== 'claude' && agentId !== 'codex' && agentId !== 'opencode') continue
       const key = `${agentId}:${sessionId}`
       if (value.owners[key] === accountId) continue
       owners ??= { ...value.owners }
@@ -248,11 +243,24 @@ export class Stats {
         }
       })
     }
+    await this.readOpenCode()
     this.forget()
     this.status = 'ready'
     this.progress = null
     this.updatedAt = this.now()
     this.changed()
+  }
+
+  private async readOpenCode(): Promise<void> {
+    const path = openCodeDatabase(this.deps.home ?? homedir(), this.deps.env ?? process.env)
+    const read = await readOpenCode(path, this.deps.scan.value.cursors[path] ?? 0).catch((error: unknown) => {
+      console.warn('[hive] could not read OpenCode usage', error)
+      return null
+    })
+    if (!read) return
+    this.add(read.found)
+    const scan = this.deps.scan.value
+    this.deps.scan.set({ ...scan, cursors: { ...scan.cursors, [path]: read.cursor } })
   }
 
   /** Reads whole lines from where the last read stopped. Returns the bytes read. */
@@ -311,10 +319,11 @@ export class Stats {
       }
       const id = `${spent.provider}:${spent.session}`
       const rowKey = `${dayOf(spent.at)}|${spent.provider}|${spent.model}|${spent.session}`
-      const row = rows[rowKey] ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 0 }
+      const row = rows[rowKey] ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 0, reportedCost: 0 }
       rows[rowKey] = {
         input: row.input + spent.input, output: row.output + spent.output, cacheRead: row.cacheRead + spent.cacheRead,
-        cacheWrite: row.cacheWrite + spent.cacheWrite, cacheWrite1h: row.cacheWrite1h + spent.cacheWrite1h, messages: row.messages + 1
+        cacheWrite: row.cacheWrite + spent.cacheWrite, cacheWrite1h: row.cacheWrite1h + spent.cacheWrite1h, messages: row.messages + 1,
+        reportedCost: row.reportedCost + (spent.reportedCost ?? 0)
       }
       const session = sessions[id]
       sessions[id] = {
@@ -365,8 +374,9 @@ export class Stats {
       const accountId = owners[id] ?? null
       const projectId = projectFor(folder)
       const price = findPrice(table, model)
-      if (!price) unpriced.add(model)
-      const cost = price ? costOf(price, row) : 0
+      // OpenCode prices what it runs, free models included.
+      if (!price && provider !== 'opencode') unpriced.add(model)
+      const cost = price ? costOf(price, row) : row.reportedCost
       const spendKey = `${day}|${provider}|${model}|${accountId ?? ''}|${folder}`
       const old = spend.get(spendKey)
       spend.set(spendKey, {
@@ -389,7 +399,6 @@ export class Stats {
     }
     const shown = [...perSession.values()]
       .sort((a, b) => b.end - a.end)
-      .slice(0, SESSIONS_SHOWN)
       .map(({ byModel, ...s }) => ({ ...s, model: [...byModel].sort((a, b) => b[1] - a[1])[0]?.[0] ?? s.model }))
     const activityRows: ActivityRow[] = Object.entries(activity).map(([key, a]) => {
       const [day, projectId, agentId, accountId] = key.split('|') as [string, string, string | undefined, string | undefined]
@@ -410,7 +419,8 @@ export class Stats {
       pullRequests: Object.entries(pullRequests)
         .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder), accountId: owners[`${p.provider}:${p.session}`] ?? null }))
         .sort((a, b) => b.at - a.at),
-      unpriced: [...unpriced].sort()
+      unpriced: [...unpriced].sort(),
+      measured: ['claude', 'codex', 'opencode']
     }
   }
 }

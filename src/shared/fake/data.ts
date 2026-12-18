@@ -153,13 +153,14 @@ export function fakeStats(now: number): StatsState {
     { projectId: 'p-api', folder: '/home/dev/code/payments-api' },
     { projectId: null, folder: '/home/dev/scratch' }
   ]
-  const models: { provider: 'claude' | 'codex'; model: string; accountId: string | null; perM: [number, number, number, number]; weight: number }[] = [
+  const models: { provider: 'claude' | 'codex' | 'opencode'; model: string; accountId: string | null; perM: [number, number, number, number]; weight: number }[] = [
     { provider: 'claude', model: 'claude-opus-5-5', accountId: 'a-claude-1', perM: [4, 20, 0.2, 5], weight: 1 },
     { provider: 'claude', model: 'claude-opus-5-5', accountId: 'a-claude-2', perM: [4, 20, 0.2, 5], weight: 0.6 },
     { provider: 'claude', model: 'claude-sonnet-5-5', accountId: 'a-claude-1', perM: [2, 10, 0.1, 2.5], weight: 0.4 },
     { provider: 'claude', model: 'claude-haiku-5-5', accountId: null, perM: [0.5, 2.5, 0.05, 0.6], weight: 0.3 },
     { provider: 'codex', model: 'gpt-6-sol', accountId: 'a-codex-1', perM: [2, 10, 0.2, 2.5], weight: 0.5 },
-    { provider: 'codex', model: 'gpt-6.3-nova', accountId: 'a-codex-1', perM: [0, 0, 0, 0], weight: 0.1 }
+    { provider: 'codex', model: 'gpt-6.3-nova', accountId: 'a-codex-1', perM: [0, 0, 0, 0], weight: 0.1 },
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free', accountId: null, perM: [0, 0, 0, 0], weight: 0.2 }
   ]
   const spend: StatsState['spend'] = []
   const activity: StatsState['activity'] = []
@@ -189,7 +190,7 @@ export function fakeStats(now: number): StatsState {
           })
       }
     for (const projectId of ['p-shop', 'p-api', null])
-      for (const [agentId, accountId] of [['claude', 'a-claude-1'], ['claude', 'a-claude-2'], ['codex', 'a-codex-1']] as const)
+      for (const [agentId, accountId] of [['claude', 'a-claude-1'], ['claude', 'a-claude-2'], ['codex', 'a-codex-1'], ['opencode', null], ['antigravity', 'a-agy-1']] as const)
         if (random() < busy * 0.5)
           activity.push({ day: day(at), projectId, agentId, accountId, agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
   }
@@ -202,6 +203,7 @@ export function fakeStats(now: number): StatsState {
       { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex', accountId: 'a-codex-1' },
       { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude', accountId: null }
     ],
-    unpriced: ['gpt-6.3-nova']
+    unpriced: ['gpt-6.3-nova'],
+    measured: ['claude', 'codex', 'opencode']
   }
 }

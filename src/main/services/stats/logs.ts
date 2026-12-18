@@ -3,7 +3,7 @@
  * under, and both may write the same reply twice, so the caller dedupes and attributes.
  */
 
-export type Provider = 'claude' | 'codex'
+export type Provider = 'claude' | 'codex' | 'opencode'
 
 export type Spent = {
   provider: Provider
@@ -19,6 +19,8 @@ export type Spent = {
   /** All cache writes, the hour-long ones included. */
   cacheWrite: number
   cacheWrite1h: number
+  /** What the agent itself estimated, used when Hive knows no price. */
+  reportedCost?: number
 }
 
 export type Opened = { url: string; at: number; folder: string; provider: Provider; session: string }
