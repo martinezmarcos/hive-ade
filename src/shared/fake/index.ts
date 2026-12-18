@@ -7,6 +7,7 @@ import {
   fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
 } from './data'
 import { fakeActivity } from './activity'
+import { fakeOpenBot } from './openbot'
 
 type FakeTerminal = { info: TerminalInfo; buffer: string; seq: number; line: string; attached: boolean }
 
@@ -342,6 +343,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       answered: (id) => setAgentState(findTerminal(id), 'working'),
       finished: (id) => setAgentState(findTerminal(id), 'done')
     }),
+    openbot: fakeOpenBot({ now, reply, emit: (state) => emit('openbot.changed', state) }),
     agents: {
       list: () => reply(() => agents),
       refresh: () =>

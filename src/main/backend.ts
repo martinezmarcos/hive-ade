@@ -1,4 +1,5 @@
 import { Activity } from './services/activity/activity'
+import { OpenBot } from './services/openbot/openbot'
 import { ghList, Pulls } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -164,6 +165,18 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     write: (id, data) => terminals.api.write(id, data)
   })
 
+  const openbot = new OpenBot({
+    folder: join(app.getPath('appData'), 'OpenBot'), home: app.getPath('home'), emit, settings: current,
+    focused: () => window()?.isFocused() ?? false,
+    show: ({ agentId, routineId, title, body, silent }) => {
+      if (Notification.isSupported()) notify({ title, body, silent }, () => emit('openbot.reveal', { agentId, routineId }))
+    },
+    launch: () => shell.openExternal('openbot://').catch(() => {
+      throw new HiveError('not-installed', 'This system does not know how to open OpenBot.')
+    })
+  })
+  openbot.start()
+
   const pulls = new Pulls({ projects: () => projects.list(), list: ghList(env), emit })
 
   const stats = new Stats({
@@ -262,6 +275,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     terminals: terminals.api,
     pulls: pulls.api,
     activity: activity.api,
+    openbot: openbot.api,
     agents: agents.api,
     accounts: accounts.accounts,
     usage: accounts.usage,
@@ -291,6 +305,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       inbox.dispose()
       automations.dispose()
       activity.dispose()
+      openbot.dispose()
       stats.dispose()
       accounts.dispose()
       updates.dispose()

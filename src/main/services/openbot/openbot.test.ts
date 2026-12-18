@@ -1,0 +1,170 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS } from '@shared/contract'
+import { scheduleText } from './database'
+import { OpenBot, type BotNotice } from './openbot'
+
+const NOW = Date.parse('2026-12-18T12:00:00.000Z')
+const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+
+describe('OpenBot', () => {
+  let root: string
+  let db: DatabaseSync
+  let running: boolean
+  let focused: boolean
+  let notices: BotNotice[]
+  let settings: typeof DEFAULT_SETTINGS
+  const run = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).run(...values)
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'hive-openbot-'))
+    running = true
+    focused = false
+    notices = []
+    settings = structuredClone(DEFAULT_SETTINGS)
+  })
+  afterEach(() => {
+    try { db.close() } catch { /* not every test opens one */ }
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  const create = () => {
+    db = new DatabaseSync(join(root, 'openbot.db'))
+    db.exec(`pragma journal_mode = wal;
+      create table projection_agents (agent_id text, agent_json text, sort_order integer);
+      create table projection_threads (thread_id text, agent_id text);
+      create table projection_provider_sessions (id text, provider text, external_session_id text);
+      create table projection_turns (turn_id text, thread_id text, provider_session_id text, status text, started_at text, completed_at text);
+      create table projection_deliveries (delivery_id text, turn_id text, error text);
+      create table projection_thread_messages (thread_id text, turn_id text, author text, item_type text, ordinal integer, message_json text);
+      create table projection_thread_activities (thread_id text, turn_id text, activity_type text, payload_json text);
+      create table projection_agent_routines (routine_id text, agent_id text, name text, active integer, timezone text, created_at text);
+      create table projection_routine_triggers (routine_id text, schedule_json text, next_run_at text);
+      create table projection_routine_runs (run_id text, routine_id text, delivery_id text, status text, error text, created_at text, updated_at text);`)
+  }
+  const agent = (id: string, provider = 'opencode', more = {}) => {
+    run('insert into projection_agents values (?, ?, 1)', id, JSON.stringify({ name: id.toUpperCase(), title: 'Helper', provider, workspacePath: `/bots/${id}`, ...more }))
+    run('insert into projection_threads values (?, ?)', `thread-${id}`, id)
+  }
+  const turn = (id: string, of: string, status = 'running', session: string | null = null) => {
+    run('insert into projection_turns values (?, ?, ?, ?, ?, null)', id, `thread-${of}`, session, status, ago(5))
+    message(id, of, 'user', null, { text: `Do ${id}\nwith care` })
+  }
+  let ordinal = 0
+  const message = (turnId: string, of: string, author: string, type: string | null, body: object) =>
+    run('insert into projection_thread_messages values (?, ?, ?, ?, ?, ?)', `thread-${of}`, turnId, author, type, ++ordinal, JSON.stringify({ id: `m${ordinal}`, createdAt: ago(4), ...body }))
+  const activity = (turnId: string, of: string, type: string, requestId: string) =>
+    run('insert into projection_thread_activities values (?, ?, ?, ?)', `thread-${of}`, turnId, type, JSON.stringify({ requestId }))
+  const start = () => new OpenBot({
+    folder: root, home: root, emit: () => {}, settings: () => settings, focused: () => focused, show: (notice) => notices.push(notice),
+    launch: async () => {}, running: async () => running, now: () => NOW
+  })
+
+  it('is absent without a database, and unreadable with one it does not understand', async () => {
+    const bot = start()
+    expect((await bot.api.watch()).status).toBe('absent')
+    db = new DatabaseSync(join(root, 'openbot.db'))
+    db.exec('create table other (a text)')
+    expect(await bot.api.watch()).toEqual({ status: 'unreadable', agents: [], routines: [] })
+  })
+
+  it('follows a turn from work to a question and to its end, and tells each once', async () => {
+    create()
+    agent('ada')
+    agent('leo')
+    turn('t1', 'ada')
+    message('t1', 'ada', 'assistant', 'commentary', { text: 'Looking at the files' })
+    const bot = start()
+    const first = await bot.api.watch()
+    expect(first).toMatchObject({ status: 'running', agents: [{ id: 'ada', state: 'working', agent: 'opencode', task: 'Do t1', steps: [{ title: 'Looking at the files', status: 'working' }] }, { id: 'leo', state: 'idle' }] })
+    expect(notices).toEqual([])
+
+    activity('t1', 'ada', 'prompt.requested', 'q1')
+    message('t1', 'ada', 'assistant', 'question_prompt', { questionPrompt: { requestId: 'q1', questions: [{ question: 'Which build?' }] } })
+    expect((await bot.api.watch()).agents[0]).toMatchObject({ state: 'needs-input', question: 'Which build?' })
+    await bot.api.watch()
+    expect(notices).toMatchObject([{ title: 'ADA needs you', body: 'OpenBot · Which build?', agentId: 'ada' }])
+
+    activity('t1', 'ada', 'prompt.resolved', 'q1')
+    expect((await bot.api.watch()).agents[0]).toMatchObject({ state: 'working', question: null })
+    run(`update projection_turns set status = 'completed', completed_at = ?`, ago(0))
+    expect((await bot.api.watch()).agents[0]).toMatchObject({ state: 'done', since: NOW, steps: [{ status: 'done' }] })
+    expect(notices.map((n) => n.title)).toEqual(['ADA needs you', 'ADA is done'])
+  })
+
+  it('does not show the text of a secret question', async () => {
+    create()
+    agent('ada')
+    turn('t1', 'ada')
+    activity('t1', 'ada', 'prompt.requested', 'q1')
+    message('t1', 'ada', 'assistant', 'question_prompt', { questionPrompt: { requestId: 'q1', questions: [{ question: 'The key?', isSecret: true }] } })
+    expect((await start().api.watch()).agents[0]).toMatchObject({ state: 'needs-input', question: null })
+  })
+
+  it('says that work stopped when OpenBot is closed', async () => {
+    create()
+    agent('ada')
+    turn('t1', 'ada')
+    running = false
+    expect(await start().api.watch()).toMatchObject({ status: 'closed', agents: [{ state: 'stopped' }] })
+  })
+
+  it('reads the steps of Claude from its own conversation, only those of this turn', async () => {
+    create()
+    agent('ada', 'claude')
+    run(`insert into projection_provider_sessions values ('s', 'claude', 'session-1')`)
+    turn('t1', 'ada', 'running', 's')
+    const folder = join(root, '.claude/projects/-bots-ada')
+    mkdirSync(folder, { recursive: true })
+    const use = (id: string, at: string, command: string) => JSON.stringify({ type: 'assistant', timestamp: at, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })
+    writeFileSync(join(folder, 'session-1.jsonl'), `${use('old', ago(60), 'before')}\n${use('new', ago(3), 'npm test')}\n`)
+    const bot = start()
+    expect((await bot.api.watch()).agents[0]!.steps).toMatchObject([{ id: 'new', title: 'npm test', status: 'working' }])
+    expect(await bot.api.log('ada', 'new')).toEqual([{ kind: 'text', text: '$ npm test' }])
+    await expect(bot.api.log('ada', 'nothing')).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('tells a run of a routine once, with its name and why it failed', async () => {
+    create()
+    agent('ada')
+    run(`insert into projection_agent_routines values ('r', 'ada', 'Standup', 1, 'UTC', '1')`)
+    run(`insert into projection_routine_triggers values ('r', ?, ?)`, JSON.stringify({ kind: 'weekdays', time: '09:00' }), ago(-60))
+    run(`insert into projection_routine_runs values ('run', 'r', 'd', 'running', null, ?, ?)`, ago(5), ago(5))
+    run(`insert into projection_deliveries values ('d', 't1', null)`)
+    turn('t1', 'ada')
+    const bot = start()
+    expect(await bot.api.watch()).toMatchObject({
+      agents: [{ routineId: 'r' }], routines: [{ name: 'Standup', agentName: 'ADA', schedule: 'Weekdays at 09:00', nextRunAt: NOW + 3_600_000, lastRun: { status: 'running', endedAt: null } }]
+    })
+    run(`update projection_turns set status = 'failed', completed_at = ?`, ago(0))
+    run(`update projection_routine_runs set status = 'failed', error = 'No credit', updated_at = ?`, ago(0))
+    expect((await bot.api.watch()).routines[0]!.lastRun).toMatchObject({ status: 'failed', error: 'No credit', endedAt: NOW })
+    expect(notices).toMatchObject([{ title: 'Standup failed', body: 'OpenBot · ADA · No credit', routineId: 'r' }])
+  })
+
+  it('stays quiet when it is turned off or the window is in front', async () => {
+    for (const quiet of [() => (settings.notifications.openbot = false), () => ((settings.notifications.openbot = true), (focused = true))]) {
+      rmSync(join(root, 'openbot.db'), { force: true })
+      for (const end of ['-wal', '-shm']) rmSync(join(root, `openbot.db${end}`), { force: true })
+      create()
+      agent('ada')
+      turn('t1', 'ada')
+      quiet()
+      const bot = start()
+      await bot.api.watch()
+      run(`update projection_turns set status = 'completed', completed_at = ?`, ago(0))
+      expect((await bot.api.watch()).agents[0]!.state).toBe('done')
+      db.close()
+    }
+    expect(notices).toEqual([])
+  })
+
+  it('names every kind of schedule', () => {
+    expect(['hourly', 'weekly', 'monthly', 'interval', 'custom', 'other'].map((kind) =>
+      scheduleText({ kind, minute: 5, weekday: 5, day: 3, time: '17:00', amount: 6, unit: 'hours', expression: '0 9 * * 1' })
+    )).toEqual(['Every hour at :05', 'Fridays at 17:00', 'Day 3 of the month at 17:00', 'Every 6 hours', 'Cron 0 9 * * 1', 'Custom schedule'])
+  })
+})

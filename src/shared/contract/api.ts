@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, PullsState, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, OpenBotState, Project, ProviderId, PullsState, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -84,6 +84,15 @@ export interface HiveApi {
     log(activityId: string, stepId: string): Promise<StepLine[]>
     /** Picks an option by position. Rejects with `invalid` when the question is no longer open. */
     answer(activityId: string, questionId: string, option: number): Promise<void>
+  }
+  openbot: {
+    /** `openbot.changed` comes only while watching, so pair it with `unwatch`. Notifications do not need it. */
+    watch(): Promise<OpenBotState>
+    unwatch(): Promise<void>
+    /** All the output of one step. Rejects with `not-found` when it is no longer kept. */
+    log(agentId: string, stepId: string): Promise<StepLine[]>
+    /** Brings the app to the front, or starts it. It cannot be sent to one agent. */
+    open(): Promise<void>
   }
   agents: {
     list(): Promise<AgentInfo[]>
@@ -228,6 +237,9 @@ export type HiveEvents = {
   'terminal.reveal': { terminalId: string; worktreeId: string }
   'pulls.changed': PullsState
   'activity.changed': AgentActivity[]
+  'openbot.changed': OpenBotState
+  /** The user clicked a notification about this agent of OpenBot, or about one of its routines. */
+  'openbot.reveal': { agentId: string; routineId: string | null }
   'agents.changed': AgentInfo[]
   'accounts.changed': Account[]
   'accounts.signIn': { signInId: string; provider: ProviderId; state: SignInState }

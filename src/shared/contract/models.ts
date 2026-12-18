@@ -250,6 +250,60 @@ export type AgentActivity = {
   failure: string | null
 }
 
+// OpenBot: another app of the user that runs agents. Hive only looks at what it wrote to disk.
+
+/** `stopped` was interrupted, also by OpenBot closing. `idle` has not worked in the last week. */
+export type OpenBotAgentState = 'working' | 'needs-input' | 'done' | 'failed' | 'stopped' | 'idle'
+export type OpenBotAgent = {
+  id: string
+  name: string
+  /** What it is for, such as "Reviewer". May be empty. */
+  role: string
+  /** Which logo it gets. Null for a provider Hive does not know; `provider` still names it. */
+  agent: AgentId | null
+  provider: string
+  state: OpenBotAgentState
+  /** When it entered that state. Unix ms. */
+  since: number
+  /** The first line of what it was last asked. Empty when idle. */
+  task: string
+  /** The routine that asked it. */
+  routineId: string | null
+  /** Of its last turn, oldest first. Empty when that was over a day ago. */
+  steps: AgentStep[]
+  next: string[]
+  /** What it waits for. It has to be answered in OpenBot. */
+  question: string | null
+  failure: string | null
+}
+export type OpenBotRun = {
+  status: 'queued' | 'running' | 'needs-attention' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled'
+  startedAt: number
+  /** Null until it ends. */
+  endedAt: number | null
+  error: string | null
+}
+export type OpenBotRoutine = {
+  id: string
+  name: string
+  agentId: string
+  agentName: string
+  active: boolean
+  /** Such as "Weekdays at 09:00". In `timezone`. */
+  schedule: string
+  timezone: string
+  /** Null when paused or without a schedule. It may be past when OpenBot was closed then. */
+  nextRunAt: number | null
+  lastRun: OpenBotRun | null
+}
+export type OpenBotState = {
+  /** `absent`: not on this computer. `closed`: what it last wrote is shown, and no routine runs. `unreadable`: a version Hive does not understand. */
+  status: 'absent' | 'closed' | 'running' | 'unreadable'
+  /** In the order of OpenBot. */
+  agents: OpenBotAgent[]
+  routines: OpenBotRoutine[]
+}
+
 /** Enough to repaint a terminal. Then apply only `terminal.data` events with `seq` above this one. */
 export type TerminalSnapshot = { info: TerminalInfo; data: string; seq: number }
 
