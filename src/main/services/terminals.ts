@@ -15,7 +15,7 @@ import type { HostClient } from './host-client'
 import type { JsonFile } from './json-file'
 import { loginShell, type Env } from './shell-env'
 import type { ClosedTerminals, State, TerminalRecord } from './state'
-import { typedAgent } from './typed-agent'
+import { agentIn, typedAgent } from './typed-agent'
 
 /** An agent with no output for this long is considered to be waiting for the user. */
 const QUIET_MS = 3_000
@@ -32,6 +32,8 @@ const MAX_CLOSED = 50
 const CAPTURE_MS = 1_000
 /** How often shells are asked which agent the user typed. A restart of the computer gives no warning. */
 const TYPED_MS = 5_000
+/** An agent shows up this long after the Enter that starts it, and leaves after the key that ends it. */
+const SOON_MS = 500
 
 /** Exit code for a process that went away with the host. */
 const HOST_LOST = -1
@@ -55,6 +57,8 @@ type Live = {
   typed: string | null
   /** The last look found no agent. One is not enough to forget it, because it may be starting. */
   typedMissed: boolean
+  /** Looks for such an agent after a key that may have started or ended one. */
+  soon: NodeJS.Timeout | null
   resumedAt: number
   pid: number | null
   /** Where Codex keeps its conversations, and since when this one can be among them. */
@@ -181,9 +185,10 @@ export class Terminals {
       info: {
         id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
         cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
-        agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() }
+        agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() },
+        shellAgent: null
       },
-      renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
+      soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, resumedAt: 0,
       pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null
     }
@@ -296,7 +301,9 @@ export class Terminals {
   private async learnTyped(entry: Live): Promise<void> {
     const { pid, info } = entry
     if (info.agent || pid === null || entry.dormant || info.exitCode !== null) return
-    const typed = await typedAgent(pid, await this.deps.env)
+    const found = await agentIn(pid)
+    this.showShellAgent(entry, pid, found?.agent ?? null)
+    const typed = await typedAgent(found, await this.deps.env)
     // When the computer shuts down the agent can end before its shell does.
     if (this.leaving || entry.pid !== pid || info.exitCode !== null) return
     const missed = typed === null
@@ -308,6 +315,24 @@ export class Terminals {
     if (typed === entry.typed) return
     entry.typed = typed
     this.save()
+  }
+
+  private showShellAgent(entry: Live, pid: number, agent: AgentId | null): void {
+    const { info } = entry
+    // It may have ended or started again while /proc was read.
+    if (this.leaving || entry.pid !== pid || info.exitCode !== null || info.shellAgent === agent) return
+    info.shellAgent = agent
+    this.changed(entry)
+  }
+
+  private lookSoon(entry: Live, data: string): void {
+    if (entry.info.agent || entry.soon || process.platform !== 'linux' || !/[\r\x03\x04]/.test(data)) return
+    entry.soon = setTimeout(() => {
+      entry.soon = null
+      const { pid } = entry
+      if (pid !== null) void agentIn(pid).then((found) => this.showShellAgent(entry, pid, found?.agent ?? null)).catch(() => {})
+    }, SOON_MS)
+    entry.soon.unref()
   }
 
   /** Typing answers a question or starts the next turn. Escape sequences can be the terminal itself talking. */
@@ -369,6 +394,7 @@ export class Terminals {
     entry.folder = null
     entry.dormant = false
     info.exitCode = null
+    info.shellAgent = null
     if (!this.live.has(info.id)) await this.deps.host.call('kill', { id: info.id })
   }
 
@@ -398,6 +424,7 @@ export class Terminals {
   private exited(entry: Live, exitCode: number, killed = false): void {
     if (entry.quiet) clearTimeout(entry.quiet)
     entry.info.exitCode = exitCode
+    entry.info.shellAgent = null
     // Trying the same conversation again would fail the same way.
     if (exitCode !== 0 && exitCode !== HOST_LOST && !killed && !this.leaving && !entry.interrupted && Date.now() - entry.resumedAt < RESUME_FAILED_MS) {
       entry.sessionId = null
@@ -555,6 +582,7 @@ export class Terminals {
       const entry = this.find(id)
       if (entry.dormant || entry.info.exitCode !== null) return
       this.noteInput(entry, data)
+      this.lookSoon(entry, data)
       await this.deps.host.call('write', { id, data })
     },
     ack: async (id, seq) => {

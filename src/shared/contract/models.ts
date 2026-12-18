@@ -181,6 +181,8 @@ export type TerminalInfo = {
   exitCode: number | null
   /** Null for a plain shell. */
   agent: { id: AgentId; state: AgentState; accountId: string | null; since: number } | null
+  /** The agent the user typed into a plain shell, while it runs. Linux only; null elsewhere and for terminals with `agent`. */
+  shellAgent: AgentId | null
 }
 
 // Pull requests of the projects, read from GitHub through the `gh` CLI.

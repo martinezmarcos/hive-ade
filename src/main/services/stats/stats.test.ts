@@ -207,7 +207,7 @@ describe('the stats service', () => {
     let now = Date.now()
     const { stats } = setup([], () => now)
     const info = (state: 'starting' | 'working' | 'done', agentId: 'antigravity' | 'claude' = 'antigravity') =>
-      ({ id: agentId, worktreeId: 'w1', title: '', cwd: '', cols: 80, rows: 24, exitCode: null, agent: { id: agentId, state, accountId: null, since: now } }) as const
+      ({ id: agentId, worktreeId: 'w1', title: '', cwd: '', cols: 80, rows: 24, exitCode: null, shellAgent: null, agent: { id: agentId, state, accountId: null, since: now } }) as const
     stats.terminalChanged(info('starting', 'claude'))
     stats.terminalChanged(info('starting'))
     now += 1000
