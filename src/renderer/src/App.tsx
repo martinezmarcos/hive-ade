@@ -30,6 +30,8 @@ const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.In
 
 const Automations = lazy(() => import('./components/Automations').then(m => ({ default: m.Automations })))
 
+const Stats = lazy(() => import('./components/Stats').then(m => ({ default: m.Stats })))
+
 const SettingsView = lazy(() => import('./components/settings/Settings').then(m => ({ default: m.SettingsView })))
 
 const focusOf = (target: EventTarget | null) => {
@@ -224,7 +226,7 @@ export function App() {
         </div>
         <div className="card">
           <Suspense fallback={<main className="view empty quiet" role="status">Loading…</main>}>
-            {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : <Workspace w={w} light={light} />}
+            {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : view === 'stats' ? <Stats /> : <Workspace w={w} light={light} />}
           </Suspense>
           <div className="side-divider" inert={!inspecting}>
             {side(false)}

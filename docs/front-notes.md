@@ -81,3 +81,7 @@ Not done: a hundred tabs, a thousand changed files and 2560x1440 were not checke
 **AppImage.** Its files are a disk that goes away with the window, so the PTY host starts the AppImage again to get its own (`hostCommand`). Its variables are kept out of the terminals (`cleanEnv`). 
 
 **Updates.** A push to `main` with a new version in `package.json` publishes a release (`release.yml`). Hive looks for it at the start and every four hours, and shows a button in the title bar: one press downloads it, installs it and opens Hive again. electron-updater finds, downloads and checks the file against the sum in the release. `installer.ts` replaces the AppImage, or asks for the password and calls pacman. On Windows the installer does it, and has to end the running terminals, which come back with their text. `e2e/update.test.ts` updates a real copy to a version 9.9.9.
+
+## Stats model filter
+
+`ActivityRow` and `PullRequestStat` lack model attribution. To report agents started, time working and pull requests for a selected model, Stats needs model attribution on those records from main. The renderer shows those figures as unavailable while a model is selected.

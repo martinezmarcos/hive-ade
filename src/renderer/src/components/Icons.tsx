@@ -39,6 +39,7 @@ const paths = {
   collapse: 'M8 4.5l4 4 4-4 M8 19.5l4-4 4 4',
   back: 'm14 6-6 6 6 6',
   forward: 'm10 6 6 6-6 6',
+  stats: 'M4 19h16 M7 15v-4 M12 15V5 M17 15V8',
   activity: 'M2 12h5l3-7 4 14 3-7h5',
   leaf: 'M4 5h16v14H4z M4 9h16'
 }

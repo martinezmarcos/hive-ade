@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, SearchMatch, SignInState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, SearchMatch, SignInState, StatsState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -88,6 +88,12 @@ export interface HiveApi {
   usage: {
     list(): Promise<AccountUsage[]>
     refresh(accountId?: string): Promise<void>
+  }
+  /** Tokens and estimated cost from the agents' logs, across every account, plus what Hive saw them do. */
+  stats: {
+    get(): Promise<StatsState>
+    /** Reads what the logs gained since the last look. */
+    refresh(): Promise<void>
   }
   files: {
     list(worktreeId: string, path: string): Promise<FileEntry[]>
@@ -210,6 +216,8 @@ export type HiveEvents = {
   'accounts.changed': Account[]
   'accounts.signIn': { signInId: string; provider: ProviderId; state: SignInState }
   'usage.changed': AccountUsage[]
+  /** At most every few seconds. */
+  'stats.changed': StatsState
   /** Refetch what is on screen for this worktree. */
   'files.changed': { worktreeId: string; paths: string[] }
   'git.changed': { worktreeId: string }

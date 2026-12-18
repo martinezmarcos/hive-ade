@@ -1,0 +1,165 @@
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Project, StatsState } from '@shared/contract'
+import { JsonFile } from '../json-file'
+import { DatabaseSync } from 'node:sqlite'
+import { newReaderState, readClaudeLine, readCodexLine } from './logs'
+import { readOpenCode } from './opencode'
+import { costOf, findPrice, pickPrices, Prices, type Table } from './prices'
+import { dayOf, parseScan, parseStats, projectAt, Stats } from './stats'
+
+const claudeReply = (id: string, request: string, usage: object, extra: object = {}) =>
+  JSON.stringify({
+    type: 'assistant', timestamp: '2026-12-10T15:00:00.000Z', sessionId: 'c1', cwd: '/work/shop', gitBranch: 'main', requestId: request,
+    message: { id, model: 'claude-opus-5-5', usage, content: [] }, ...extra
+  })
+const codexLine = (type: string, payload: object, at = '2026-12-10T15:00:00.000Z') => JSON.stringify({ type, timestamp: at, payload })
+const total = (input: number, cached: number, output: number) =>
+  codexLine('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } })
+
+describe('reading logs', () => {
+  it('takes Claude usage with the hour-long cache writes apart', () => {
+    const [found] = readClaudeLine(
+      claudeReply('m1', 'r1', { input_tokens: 3, output_tokens: 50, cache_read_input_tokens: 1000, cache_creation_input_tokens: 400, cache_creation: { ephemeral_1h_input_tokens: 300 } }),
+      newReaderState()
+    )
+    expect(found?.key).toBe('m1:r1')
+    expect(found?.spent).toMatchObject({ provider: 'claude', session: 'c1', folder: '/work/shop', branch: 'main', input: 3, output: 50, cacheRead: 1000, cacheWrite: 400, cacheWrite1h: 300 })
+  })
+
+  it('finds a pull request opened with gh, and not one only mentioned', () => {
+    const state = newReaderState()
+    const call = JSON.stringify({
+      type: 'assistant', timestamp: '2026-12-10T15:00:00.000Z', cwd: '/work/shop',
+      message: { content: [{ type: 'tool_use', id: 't1', input: { command: 'gh pr create --title x' } }] }
+    })
+    const result = (id: string) =>
+      JSON.stringify({ type: 'user', timestamp: '2026-12-10T15:00:05.000Z', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'https://github.com/acme/shop/pull/7\n' }] } })
+    readClaudeLine(call, state)
+    expect(readClaudeLine(result('other'), state)).toEqual([])
+    expect(readClaudeLine(result('t1'), state)).toEqual([{ opened: { url: 'https://github.com/acme/shop/pull/7', at: Date.parse('2026-12-10T15:00:05.000Z'), folder: '/work/shop', provider: 'claude', session: '' } }])
+  })
+
+  it('turns Codex running totals into what each turn added, cached input apart', () => {
+    const state = newReaderState()
+    readCodexLine(codexLine('session_meta', { id: 'x1', cwd: '/work/api', git: { branch: 'dev' } }), state)
+    readCodexLine(codexLine('turn_context', { model: 'gpt-6-sol' }), state)
+    expect(readCodexLine(total(1000, 600, 10), state)[0]?.spent).toMatchObject({ session: 'x1', model: 'gpt-6-sol', folder: '/work/api', branch: 'dev', input: 400, cacheRead: 600, output: 10 })
+    // Reported again with nothing new.
+    expect(readCodexLine(total(1000, 600, 10), state)).toEqual([])
+    expect(readCodexLine(total(1500, 1000, 30), state)[0]?.spent).toMatchObject({ input: 100, cacheRead: 400, output: 20 })
+  })
+})
+
+describe('OpenCode', () => {
+  it('reads finished replies after the cursor, with its own cost, and waits for one still streaming', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hive-opencode-'))
+    const path = join(dir, 'opencode.db')
+    const db = new DatabaseSync(path)
+    db.exec(`create table session_v2 (id text primary key, directory text not null);
+      create table session_message (id text primary key, session_id text not null, type text not null, time_updated integer not null, data text not null);
+      insert into session_v2 values ('s1', '/work/bot');`)
+    const reply = (id: string, updated: number, completed: number | null) =>
+      db.prepare('insert into session_message values (?, ?, ?, ?, ?)').run(id, 's1', 'assistant', updated, JSON.stringify({
+        time: { created: updated - 5, completed }, model: { id: 'free-model' }, cost: 0.25,
+        tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 1 } }
+      }))
+    reply('m1', 100, 100)
+    reply('m2', 200, null)
+    db.close()
+    const read = await readOpenCode(path, 0)
+    expect(read?.cursor).toBe(100)
+    expect(read?.found).toEqual([{ key: 'opencode:m1', spent: expect.objectContaining({ provider: 'opencode', session: 's1', folder: '/work/bot', model: 'free-model', input: 10, output: 7, cacheRead: 100, cacheWrite: 1, reportedCost: 0.25 }) }])
+    expect(await readOpenCode(join(dir, 'none.db'), 0)).toBeNull()
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('prices', () => {
+  const table: Table = { 'claude-opus-5-5': [4e-6, 2e-5, 2e-7, 5e-6, 8e-6], 'gpt-6-sol': [2e-6, 1e-5, 2e-7, null, null] }
+
+  it('finds a model named with a date, a context marker or a newer point release', () => {
+    expect(findPrice(table, 'claude-opus-5-5-20261201')).toBe(table['claude-opus-5-5'])
+    expect(findPrice(table, 'claude-opus-5-5[1m]')).toBe(table['claude-opus-5-5'])
+    expect(findPrice(table, 'gpt-6.2-sol')).toBe(table['gpt-6-sol'])
+    expect(findPrice(table, 'gpt-7-sol')).toBeNull()
+  })
+
+  it('charges hour-long cache writes at their own price', () => {
+    const cost = costOf(table['claude-opus-5-5']!, { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 2e6, cacheWrite1h: 1e6 })
+    expect(cost).toBeCloseTo(4 + 20 + 0.2 + 5 + 8)
+  })
+
+  it('keeps only the models agents use from the full list', () => {
+    expect(Object.keys(pickPrices({ 'claude-opus-5-5': { input_cost_per_token: 1 }, 'bedrock/claude-x': { input_cost_per_token: 1 }, 'mistral-large': { input_cost_per_token: 1 } }))).toEqual(['claude-opus-5-5'])
+  })
+})
+
+describe('the stats service', () => {
+  const dirs: string[] = []
+  afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
+  function setup(conversations: { agentId: 'claude' | 'codex'; sessionId: string; accountId: string | null }[] = [], now = Date.now) {
+    const root = mkdtempSync(join(tmpdir(), 'hive-stats-'))
+    dirs.push(root)
+    const home = join(root, 'home')
+    const claudeDir = join(home, '.claude', 'projects', '-work-shop')
+    mkdirSync(claudeDir, { recursive: true })
+    const data = join(root, 'data')
+    mkdirSync(join(data, 'accounts', 'a2'), { recursive: true })
+    // A login Hive added links the same logs, which must count once.
+    symlinkSync(join(home, '.claude', 'projects'), join(data, 'accounts', 'a2', 'projects'))
+    const projects: Project[] = [{ id: 'p1', name: 'shop', path: '/work/shop', isGitRepo: true, color: null, collapsed: false, worktrees: [] }]
+    const events: StatsState[] = []
+    const prices = new Prices(join(data, 'prices.json'), async () => ({}))
+    const stats = new Stats({
+      store: new JsonFile(join(data, 'stats.json'), parseStats), scan: new JsonFile(join(data, 'stats-scan.json'), parseScan),
+      prices, emit: (event, payload) => event === 'stats.changed' && events.push(payload as StatsState),
+      projects: () => projects, projectOf: () => 'p1', conversations: () => conversations, accountsDir: join(data, 'accounts'), home, env: {}, now: () => now()
+    })
+    return { stats, log: join(claudeDir, 'c1.jsonl') }
+  }
+
+  it('counts each reply once across reads, links and repeated lines, and only whole lines', async () => {
+    const { stats, log } = setup([{ agentId: 'claude', sessionId: 'c1', accountId: 'a2' }])
+    const usage = { input_tokens: 10, output_tokens: 1_000_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    writeFileSync(log, claudeReply('m1', 'r1', usage) + '\n' + claudeReply('m1', 'r1', usage) + '\n' + claudeReply('m2', 'r2', usage).slice(0, 40))
+    await stats.scan()
+    expect(stats.state().spend.map((r) => r.output)).toEqual([1_000_000])
+    appendFileSync(log, claudeReply('m2', 'r2', usage).slice(40) + '\n')
+    await stats.scan()
+    const [row] = stats.state().spend
+    expect(row).toMatchObject({ day: dayOf(Date.parse('2026-12-10T15:00:00.000Z')), accountId: 'a2', projectId: 'p1', output: 2_000_000, messages: 2 })
+    // Two million output tokens of Opus 5.5 at $20 a million.
+    expect(row!.cost).toBeCloseTo(40, 2)
+    expect(stats.state().sessions).toHaveLength(1)
+    stats.dispose()
+  })
+
+  it('times how long agents work and counts the ones started', () => {
+    let now = Date.now()
+    const { stats } = setup([], () => now)
+    const info = (state: 'starting' | 'working' | 'done') =>
+      ({ id: 't1', worktreeId: 'w1', title: '', cwd: '', cols: 80, rows: 24, exitCode: null, agent: { id: 'claude', state, accountId: null, since: now } }) as const
+    stats.terminalChanged(info('starting'))
+    now += 1000
+    stats.terminalChanged(info('working'))
+    now += 60_000
+    stats.terminalChanged(info('done'))
+    expect(stats.state().activity).toEqual([expect.objectContaining({ projectId: 'p1', agentId: 'claude', accountId: null, agentsStarted: 1 })])
+    expect(stats.state().activity[0]!.workMs).toBe(60_000)
+    stats.dispose()
+  })
+})
+
+describe('placing folders', () => {
+  it('picks the deepest project and respects folder boundaries', () => {
+    const p = (id: string, path: string): Project => ({ id, name: id, path, isGitRepo: true, color: null, collapsed: false, worktrees: [] })
+    const projects = [p('outer', '/code'), p('inner', '/code/shop')]
+    expect(projectAt(projects, '/code/shop/src')).toBe('inner')
+    expect(projectAt(projects, '/code/shopping')).toBe('outer')
+    expect(projectAt(projects, '/elsewhere')).toBeNull()
+  })
+})

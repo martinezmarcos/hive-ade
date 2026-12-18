@@ -99,8 +99,9 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       return true
     case 'inbox.open':
     case 'accounts.open':
-    case 'automations.open': {
-      const next = key === 'inbox.open' ? 'inbox' : key === 'accounts.open' ? 'accounts' : 'automations'
+    case 'automations.open':
+    case 'stats.open': {
+      const next = key === 'stats.open' ? 'stats' : key === 'inbox.open' ? 'inbox' : key === 'accounts.open' ? 'accounts' : 'automations'
       showView(view() === next ? 'work' : next)
       return true
     }
