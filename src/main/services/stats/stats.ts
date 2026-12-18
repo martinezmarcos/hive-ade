@@ -1,6 +1,6 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { join } from 'node:path'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ActivityRow, AgentId, AgentState, HiveApi, Project, SpendRow, SpendSession, StatsState, TerminalInfo } from '@shared/contract'
@@ -76,7 +76,8 @@ export function projectAt(projects: Project[], folder: string): string | null {
   let best: { id: string; length: number } | null = null
   for (const project of projects)
     for (const path of [project.path, ...project.worktrees.map((w) => w.path)]) {
-      const inside = folder === path || folder.startsWith(path.endsWith(sep) ? path : path + sep)
+      // Either separator: Windows paths may come with either, and tests run everywhere.
+      const inside = folder === path || (folder.startsWith(path) && (/[\\/]$/.test(path) || /[\\/]/.test(folder.charAt(path.length))))
       if (inside && (!best || path.length > best.length)) best = { id: project.id, length: path.length }
     }
   return best?.id ?? null
