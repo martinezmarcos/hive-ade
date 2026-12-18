@@ -409,8 +409,10 @@ describe.skipIf(windows)('agents that report their state', () => {
     const shell = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 80, rows: 24, agentId: null })
     await app.terminals.api.attach(shell.id)
     await app.terminals.api.write(shell.id, `CLAUDE_CONFIG_DIR='${folder}' claude -c --dangerously-skip-permissions 'a private message'\r`)
+    const shown = async (of: typeof app) => (await of.terminals.api.list())[0]?.shellAgent
     const kept = () => app.store.value.terminals[0]?.typed
     await vi.waitFor(() => expect(kept()).toBe(`CLAUDE_CONFIG_DIR='${folder}' claude --resume ${id} --dangerously-skip-permissions`), 4000)
+    expect(await shown(app)).toBe('claude')
     app.stop()
 
     // Another runtime folder has no host, as after a restart.
@@ -424,6 +426,7 @@ describe.skipIf(windows)('agents that report their state', () => {
     await vi.waitFor(() => expect(second.store.value.terminals[0]?.typed).toContain(id), 4000)
     await second.terminals.api.write(shell.id, '\r')
     await vi.waitFor(() => expect(second.store.value.terminals[0]?.typed).toBeNull(), 4000)
+    expect(await shown(second)).toBeNull()
     await second.terminals.api.close(shell.id)
   })
   it.runIf(process.platform === 'linux')('continues the conversation of Codex, not the one of its subagent', async () => {

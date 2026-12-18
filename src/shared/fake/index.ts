@@ -115,7 +115,8 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     const terminal: FakeTerminal = {
       info: {
         id, worktreeId, title, cwd: findWorktree(worktreeId).path, cols: 80, rows: 24, exitCode: null,
-        agent: agentId && { id: agentId, state, accountId: account?.id ?? null, since: now() }
+        agent: agentId && { id: agentId, state, accountId: account?.id ?? null, since: now() },
+        shellAgent: null
       },
       buffer: agentId ? `\x1b[1m${title}\x1b[0m\r\n\r\n> ` : PROMPT,
       seq: 1, line: '', attached: false
