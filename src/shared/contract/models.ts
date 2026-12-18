@@ -63,6 +63,81 @@ export type AccountUsage = {
   message: string | null
 }
 
+// Stats: what the agents spent, read from their own logs, and what Hive saw them do. Kept after the logs are gone.
+
+export type TokenCounts = {
+  /** Not read from the cache. */
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
+/** Tokens of one local day, one model, one account and one folder. */
+export type SpendRow = TokenCounts & {
+  /** Local date, YYYY-MM-DD. */
+  day: string
+  provider: 'claude' | 'codex'
+  model: string
+  /** Null for a login Hive does not know, such as another app's. */
+  accountId: string | null
+  /** The Hive project the folder belongs to, else null. */
+  projectId: string | null
+  /** Where the agent ran. */
+  folder: string
+  /** Model replies. */
+  messages: number
+  /** US dollars at API prices. 0 for a model without a known price: see `StatsState.unpriced`. */
+  cost: number
+}
+
+/** One conversation, as ccusage's session report shows it. */
+export type SpendSession = TokenCounts & {
+  /** The agent's own id. */
+  id: string
+  provider: 'claude' | 'codex'
+  /** The one that spent the most. */
+  model: string
+  accountId: string | null
+  projectId: string | null
+  folder: string
+  branch: string | null
+  /** Unix ms. */
+  start: number
+  end: number
+  messages: number
+  cost: number
+}
+
+/** What Hive saw its agents do on one local day, in one project. */
+export type ActivityRow = {
+  day: string
+  projectId: string | null
+  agentsStarted: number
+  /** Time agents spent in `working`. */
+  workMs: number
+}
+
+/** Opened by an agent with `gh pr create`. */
+export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: 'claude' | 'codex' }
+
+export type StatsState = {
+  /** `scanning` while logs are read for the first time; totals grow meanwhile. */
+  status: 'scanning' | 'ready'
+  /** 0 to 1 while scanning. */
+  progress: number | null
+  /** Unix ms of the oldest thing counted. */
+  since: number | null
+  updatedAt: number | null
+  spend: SpendRow[]
+  /** The most recent first, at most 300. */
+  sessions: SpendSession[]
+  activity: ActivityRow[]
+  pullRequests: PullRequestStat[]
+  /** Models whose cost is counted as 0. */
+  unpriced: string[]
+}
+
 // Projects and worktrees
 
 export type Project = {

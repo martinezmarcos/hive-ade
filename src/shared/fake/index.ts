@@ -4,7 +4,7 @@ import {
   type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
-  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeUsage
+  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
 } from './data'
 
 type FakeTerminal = { info: TerminalInfo; buffer: string; seq: number; line: string; attached: boolean }
@@ -27,6 +27,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   let agents = fakeAgents()
   let accounts = fakeAccounts()
   let usage = fakeUsage(now())
+  let stats = fakeStats(now())
   let settings = DEFAULT_SETTINGS
   let branches = fakeBranches(now())
   const log = fakeLog(now())
@@ -393,6 +394,14 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
             usage = usage.map((u) => (u.status === 'loading' ? { ...u, status: 'ok', updatedAt: now(), message: null } : u))
             emit('usage.changed', usage)
           }, 600)
+        })
+    },
+    stats: {
+      get: () => reply(() => stats),
+      refresh: () =>
+        reply(() => {
+          stats = { ...stats, updatedAt: now() }
+          emit('stats.changed', stats)
         })
     },
     files: {

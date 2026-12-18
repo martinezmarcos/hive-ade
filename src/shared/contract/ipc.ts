@@ -17,6 +17,7 @@ export const METHODS: MethodTable = {
   agents: { list: true, refresh: true },
   accounts: { list: true, setActive: true, rename: true, remove: true, startSignIn: true, cancelSignIn: true },
   usage: { list: true, refresh: true },
+  stats: { get: true, refresh: true },
   files: {
     list: true, read: true, write: true, createFolder: true, rename: true, trash: true, find: true, search: true
   },
@@ -41,6 +42,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'accounts.changed': true,
   'accounts.signIn': true,
   'usage.changed': true,
+  'stats.changed': true,
   'files.changed': true,
   'git.changed': true,
   'inbox.changed': true,

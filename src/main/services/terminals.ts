@@ -380,6 +380,10 @@ export class Terminals {
   /** Also terminals that are not running yet, because they start with the account they had. */
   usesAccount = (accountId: string): boolean => this.all().some(({ info }) => info.agent?.accountId === accountId)
 
+  /** Which login each known conversation runs under, so stats can tell accounts apart in logs that do not say. */
+  conversations = (): { agentId: AgentId; sessionId: string; accountId: string | null }[] =>
+    this.all().flatMap(({ info, sessionId }) => (info.agent && sessionId ? [{ agentId: info.agent.id, sessionId, accountId: info.agent.accountId }] : []))
+
   async closeFor(worktreeIds: string[]): Promise<void> {
     const ids = [...this.live.values()].filter((t) => worktreeIds.includes(t.info.worktreeId)).map((t) => t.info.id)
     const gone = [...this.closed.values()].filter((c) => worktreeIds.includes(c.entry.info.worktreeId)).map((c) => c.entry.info.id)

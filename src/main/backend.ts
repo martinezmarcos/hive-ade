@@ -21,6 +21,8 @@ import { readShellEnv } from './services/shell-env'
 import { SourceControl } from './services/source-control'
 import { checkUi, parseClosed, parseState } from './services/state'
 import { Terminals } from './services/terminals'
+import { Prices } from './services/stats/prices'
+import { parseScan, parseStats, Stats } from './services/stats/stats'
 
 const ACTIVE_REFRESH_MS = 3_000
 
@@ -154,6 +156,20 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   inbox.start()
   automations.start()
 
+  const stats = new Stats({
+    store: new JsonFile(join(dataDir, 'stats.json'), parseStats),
+    scan: new JsonFile(join(dataDir, 'stats-scan.json'), parseScan),
+    prices: new Prices(join(dataDir, 'prices.json')),
+    emit,
+    projects: () => projects.list(),
+    projectOf: (id) => projects.list().find((p) => p.worktrees.some((w) => w.id === id))?.id ?? null,
+    conversations: () => terminals.conversations(),
+    accountsDir: join(dataDir, 'accounts')
+  })
+  on('terminal.changed', (terminal) => stats.terminalChanged(terminal))
+  on('terminal.closed', ({ terminalId }) => stats.terminalClosed(terminalId))
+  stats.start()
+
   const timer = setInterval(() => {
     const active = store.value.ui.activeWorktreeId
     if (active && window()?.isFocused()) void projects.refreshWorktree(active)
@@ -237,6 +253,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     agents: agents.api,
     accounts: accounts.accounts,
     usage: accounts.usage,
+    stats: stats.api,
     files: files.api,
     git: sourceControl.api,
     inbox: inbox.api,
@@ -261,6 +278,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       files.dispose()
       inbox.dispose()
       automations.dispose()
+      stats.dispose()
       accounts.dispose()
       updates.dispose()
       signals.dispose()

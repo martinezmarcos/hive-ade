@@ -1,6 +1,6 @@
 import { INBOX_PROVIDERS } from '../contract'
 import type {
-  Account, AccountUsage, AgentInfo, GitBranch, GitCommit, GitStatus, InboxItem, InboxState, Project, Worktree
+  Account, AccountUsage, AgentInfo, GitBranch, GitCommit, GitStatus, InboxItem, InboxState, Project, StatsState, Worktree
 } from '../contract'
 
 export const MINUTE = 60_000
@@ -135,5 +135,72 @@ export function fakeInbox(now: number): InboxState {
     ],
     refreshing: false,
     refreshedAt: now
+  }
+}
+
+/** Sixty days of believable spend, with a quiet weekend and one model without a price. */
+export function fakeStats(now: number): StatsState {
+  const day = (at: number) => {
+    const d = new Date(at)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  // Seeded, so screenshots stay the same between reloads.
+  let seed = 7
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const places = [
+    { projectId: 'p-shop', folder: '/home/dev/code/acme-shop' },
+    { projectId: 'p-shop', folder: '/home/dev/code/acme-shop-worktrees/checkout-flow' },
+    { projectId: 'p-api', folder: '/home/dev/code/payments-api' },
+    { projectId: null, folder: '/home/dev/scratch' }
+  ]
+  const models: { provider: 'claude' | 'codex'; model: string; accountId: string | null; perM: [number, number, number, number]; weight: number }[] = [
+    { provider: 'claude', model: 'claude-opus-5-5', accountId: 'a-claude-1', perM: [4, 20, 0.2, 5], weight: 1 },
+    { provider: 'claude', model: 'claude-opus-5-5', accountId: 'a-claude-2', perM: [4, 20, 0.2, 5], weight: 0.6 },
+    { provider: 'claude', model: 'claude-sonnet-5-5', accountId: 'a-claude-1', perM: [2, 10, 0.1, 2.5], weight: 0.4 },
+    { provider: 'claude', model: 'claude-haiku-5-5', accountId: null, perM: [0.5, 2.5, 0.05, 0.6], weight: 0.3 },
+    { provider: 'codex', model: 'gpt-6-sol', accountId: 'a-codex-1', perM: [2, 10, 0.2, 2.5], weight: 0.5 },
+    { provider: 'codex', model: 'gpt-6.3-nova', accountId: 'a-codex-1', perM: [0, 0, 0, 0], weight: 0.1 }
+  ]
+  const spend: StatsState['spend'] = []
+  const activity: StatsState['activity'] = []
+  const sessions: StatsState['sessions'] = []
+  for (let back = 59; back >= 0; back--) {
+    const at = now - back * DAY
+    const weekend = [0, 6].includes(new Date(at).getDay())
+    const busy = (weekend ? 0.25 : 1) * (0.6 + random())
+    for (const m of models)
+      for (const place of places) {
+        if (random() > m.weight * 0.9) continue
+        const scale = busy * m.weight * (place.projectId ? 1 : 0.3)
+        const input = Math.round(2_000 * scale * random())
+        const output = Math.round(180_000 * scale * random())
+        const cacheRead = Math.round(9_000_000 * scale * random())
+        const cacheWrite = Math.round(400_000 * scale * random())
+        const messages = Math.max(1, Math.round(260 * scale * random()))
+        const [i, o, r, w] = m.perM
+        const cost = (input * i + output * o + cacheRead * r + cacheWrite * w) / 1_000_000
+        spend.push({ day: day(at), provider: m.provider, model: m.model, accountId: m.accountId, ...place, input, output, cacheRead, cacheWrite, messages, cost })
+        if (back < 14 && random() > 0.4)
+          sessions.push({
+            id: `s-${back}-${sessions.length}`, provider: m.provider, model: m.model, accountId: m.accountId, ...place,
+            branch: place.folder.endsWith('checkout-flow') ? 'feature/checkout-flow' : 'main',
+            start: at - 3 * HOUR, end: at - 3 * HOUR + Math.round(random() * 2 * HOUR),
+            input, output, cacheRead, cacheWrite, messages, cost
+          })
+      }
+    for (const projectId of ['p-shop', 'p-api', null])
+      if (random() < busy * 0.8)
+        activity.push({ day: day(at), projectId, agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
+  }
+  return {
+    status: 'ready', progress: null, since: now - 59 * DAY, updatedAt: now - MINUTE, spend,
+    sessions: sessions.sort((a, b) => b.end - a.end),
+    activity,
+    pullRequests: [
+      { url: 'https://github.com/acme/acme-shop/pull/42', at: now - 2 * HOUR, projectId: 'p-shop', provider: 'claude' },
+      { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex' },
+      { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude' }
+    ],
+    unpriced: ['gpt-6.3-nova']
   }
 }
