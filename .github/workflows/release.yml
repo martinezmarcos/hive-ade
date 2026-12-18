@@ -71,6 +71,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: files
@@ -81,4 +82,16 @@ jobs:
         run: |
           ls -la files
           test -f files/latest.yml && test -f files/latest-linux.yml
-          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hive ${TAG#v}" --generate-notes
+          v=${TAG#v}
+          # The text after # is what the page shows. The names stay, because installed copies look for them.
+          files=(
+            "files/Hive-Setup-$v.exe#Windows installer"
+            "files/hive-ade-$v.pacman#Arch Linux package (pacman)"
+            "files/Hive-$v-x86_64.AppImage#Linux AppImage"
+            "files/Hive-Setup-$v.exe.blockmap#Automatic updates: Windows, changed parts"
+            "files/latest.yml#Automatic updates: Windows"
+            "files/latest-linux.yml#Automatic updates: Linux"
+          )
+          # A new kind of file needs a name here, or it would be left out without a word.
+          test "$(ls files | wc -l)" = "${#files[@]}"
+          gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hive $v" --notes "$(.github/release-notes.sh "$GITHUB_REPOSITORY" "$v")" --generate-notes
