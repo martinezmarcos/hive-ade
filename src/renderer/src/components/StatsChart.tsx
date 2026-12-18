@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { shortCost, shortNumber, tokenTotal, type SpendTotal, type TimeGrouping, type timeSpend } from '../state/stats'
 import { ScrollArea } from './ScrollArea'
 
-// The accent is blue, so the other blue comes last.
+// Keep the theme-adjusted accent and the other blue apart.
 const colors = ['--accent-ink', '--green', '--amber', '--syn-keyword', '--red', '--syn-property', '--syn-function']
 const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
 const fullDate = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'long', day: 'numeric' })

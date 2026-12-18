@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react'
 import { create } from 'zustand'
 import type { AgentId, StatsState, TokenCounts } from '@shared/contract'
 import { hive } from '../api'
@@ -6,12 +6,12 @@ import { useAccounts } from '../state/accounts'
 import { report, run, useData } from '../state/data'
 import { watchSnapshot, type LoadFailure } from '../state/snapshot'
 import {
-  groupSpend, localDay, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal,
+  agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, localDay, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal,
   type Breakdown, type CustomRange, type Period, type SpendTotal, type StatsFilters, type TimeGrouping
 } from '../state/stats'
 import { AgentMark } from './AgentMark'
 import { Choice } from './Choice'
-import { Icon, Tool } from './Icons'
+import { Icon, Tool, type SymbolName } from './Icons'
 import { LoadNote } from './LoadNote'
 import { ScrollArea } from './ScrollArea'
 import { formatBucket, StatsChart } from './StatsChart'
@@ -52,6 +52,17 @@ const connectStats = () => watchSnapshot(
 
 export function Stats() {
   const { snapshot, failure, period, custom } = useStats()
+  const [filters, setFilters] = useState<StatsFilters>({})
+  const accounts = useAccounts(s => s.accounts)
+  const agents = useData(s => s.agents)
+  const projects = useData(s => s.projects)
+  const scope = [
+    period === 'custom' && custom ? custom.from + ' – ' + custom.to : periods.find(option => option.value === period)?.label,
+    filters.provider && (agents.find(agent => agent.id === filters.provider)?.name ?? filters.provider),
+    filters.accountId === null ? 'Outside Hive' : filters.accountId && (accounts.find(account => account.id === filters.accountId)?.label ?? filters.accountId),
+    filters.projectId === null ? 'Other folders' : filters.projectId && (projects.find(project => project.id === filters.projectId)?.name ?? filters.projectId),
+    filters.model
+  ].filter(Boolean).join(' · ')
   const [refreshing, setRefreshing] = useState(false)
   const opened = useRef(false)
   async function refresh() {
@@ -75,14 +86,16 @@ export function Stats() {
   }, [])
   const scanning = snapshot?.status === 'scanning'
   return (
-    <main className="view stats" aria-label="Stats">
+    <main className="view stats" aria-label="Stats & usage">
       <header className="view-head">
-        <h1>Stats</h1>
-        <Choice label="Period" value={period} options={periods} onChange={value => {
-          const today = localDay(Date.now())
-          useStats.setState({ period: value as Period, custom: value === 'custom' && !custom ? { from: today, to: today } : custom })
-        }} />
-        <span className="spacer" />
+        <div className="stats-heading">
+          <h1>Stats &amp; usage</h1>
+          <div className="stats-scope">
+            <span>{scope}{Object.values(filters).every(value => value === undefined) && ' · All usage'}</span>
+            {(period !== 'week' || Object.values(filters).some(value => value !== undefined)) &&
+              <button onClick={() => { setFilters({}); useStats.setState({ period: 'week' }) }}>Clear</button>}
+          </div>
+        </div>
         <div className="stats-scanning" role="status">
           {snapshot?.updatedAt != null && (
             <time dateTime={new Date(snapshot.updatedAt).toISOString()}>Read {when(snapshot.updatedAt)}</time>
@@ -96,15 +109,7 @@ export function Stats() {
       <ScrollArea className="view-scroll">
         <div className="view-column">
           {failure && <LoadNote failure={failure} />}
-          {period === 'custom' && custom && <div className="stats-filters stats-range">
-            <label>From <input type="date" value={custom.from} onChange={event => useStats.setState({
-              custom: { ...custom, from: event.currentTarget.value }
-            })} /></label>
-            <label>To <input type="date" value={custom.to} onChange={event => useStats.setState({
-              custom: { ...custom, to: event.currentTarget.value }
-            })} /></label>
-          </div>}
-          {snapshot ? <Report snapshot={snapshot} period={period} custom={custom ?? undefined} /> : !failure && <LoadNote loading="Loading stats…" />}
+          {snapshot ? <Report snapshot={snapshot} period={period} custom={custom ?? undefined} filters={filters} setFilters={setFilters} /> : !failure && <LoadNote loading="Loading stats…" />}
         </div>
       </ScrollArea>
     </main>
@@ -122,11 +127,13 @@ function filterOptions(ids: Iterable<string | null>, labelFor: (id: string | nul
   ]
 }
 
-function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Period; custom?: CustomRange }) {
+function Report({ snapshot, period, custom, filters, setFilters }: {
+  snapshot: StatsState; period: Period; custom?: CustomRange
+  filters: StatsFilters; setFilters: Dispatch<SetStateAction<StatsFilters>>
+}) {
   const accounts = useAccounts(s => s.accounts)
   const agents = useData(s => s.agents)
   const projects = useData(s => s.projects)
-  const [filters, setFilters] = useState<StatsFilters>({})
   const [grouping, setGrouping] = useState<TimeGrouping>('day')
   const [split, setSplit] = useState<Breakdown>('model')
   const [table, setTable] = useState<Breakdown | 'sessions'>('model')
@@ -160,7 +167,7 @@ function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Pe
   }, [accounts, projects, snapshot])
 
   const { spend, total, activity, pullRequests, sessions, unpriced } = stats
-  const periods = useMemo(() => spend.length ? timeSpend(spend, stats.range, grouping, split, unpriced) : [],
+  const chartPeriods = useMemo(() => spend.length ? timeSpend(spend, stats.range, grouping, split, unpriced) : [],
     [spend, stats.range, grouping, split, unpriced])
   const groupingLabel = groupings.find(option => option.value === grouping)!.label
   const hasActivity = activity && (activity.agentsStarted > 0 || activity.workMs > 0)
@@ -168,9 +175,58 @@ function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Pe
   const selectedAgent = filters.provider
   const activityOnly = selectedAgent !== undefined && !snapshot.measured.includes(selectedAgent)
   const chartMetric = total.cost > 0 ? 'cost' : 'tokens'
+  const intensity = useMemo(() => dailyIntensity(stats, snapshot.since), [stats, snapshot.since])
+  const comparisons = useMemo(() => agentUsage(snapshot, agents.map(agent => agent.id), period, filters, now, custom),
+    [snapshot, agents, period, filters, now, custom])
   return (
     <>
-      <div className="stats-filters">
+      {stats.range && <>
+        <dl className="stats-metrics activity">
+          <Metric icon="shell" label="Agents started">{activity ? shortNumber(activity.agentsStarted) : '—'}</Metric>
+          <Metric icon="clock" label="Time agents worked">{activity ? duration(activity.workMs) : '—'}</Metric>
+          <Metric icon="branch" label="Pull requests">{pullRequests ? shortNumber(pullRequests.length) : '—'}</Metric>
+        </dl>
+        {snapshot.since !== null && <p className="stats-caption">Tracking since {formatBucket(localDay(snapshot.since), 'day')}</p>}
+        <dl className="stats-metrics usage">
+          <Metric icon="stats" label="Total tokens">{activityOnly ? '—' : shortNumber(tokenTotal(total))}</Metric>
+          <Metric icon="activity" label="Estimated cost">{activityOnly ? '—' : <Price row={total} />}</Metric>
+          <Metric icon="clock" label="Active days">{activityOnly ? '—' : intensity.activeDays}</Metric>
+          <Metric icon="files" label="Cache share">{activityOnly ? '—' : formatShare(cacheShare(total))}</Metric>
+        </dl>
+        <p className="stats-caption">USD at API prices. Actual bills may differ.</p>
+        {filters.model !== undefined && <p className="stats-caption">Activity and pull requests are unavailable by model.</p>}
+        <div className="stats-wide">
+          <Intensity intensity={intensity} />
+          <TokenMix total={total} />
+        </div>
+        <div className="stats-wide">
+          {comparisons.map(agent => {
+            const measured = snapshot.measured.includes(agent.id)
+            return <button key={agent.id} className="connections stats-agent" aria-pressed={selectedAgent === agent.id}
+              onClick={() => setFilters(current => ({ ...current, provider: current.provider === agent.id ? undefined : agent.id }))}>
+              <span className="stats-agent-name"><AgentMark agent={agent.id} size={18} /><strong>{agentName(agent.id)}</strong></span>
+              {measured ? <>
+                <span className="stats-caption">{agent.model ?? 'No model usage'}</span>
+                <span className="stats-agent-values"><strong>{shortNumber(tokenTotal(agent.total))} tokens</strong><span>{agent.sessions.length} sessions</span><span><Price row={agent.total} /></span></span>
+                <span className="stats-share"><span style={{ width: agent.share * 100 + '%' }} /></span>
+                <small>{formatShare(agent.share)} of tokens</small>
+              </> : <>
+                <span className="stats-caption">Records no tokens</span>
+                <span className="stats-agent-values"><strong>{agent.activity ? agent.activity.agentsStarted : '—'} started</strong><span>{agent.activity ? duration(agent.activity.workMs) : '—'} worked</span><span>{agent.pullRequests?.length ?? '—'} PRs</span></span>
+              </>}
+            </button>
+          })}
+        </div>
+      </>}
+      <div className="stats-filters stats-main-filters">
+        <Choice label="Period" value={period} options={periods} onChange={value => {
+          const today = localDay(Date.now())
+          useStats.setState({ period: value as Period, custom: value === 'custom' && !custom ? { from: today, to: today } : custom ?? null })
+        }} />
+        {period === 'custom' && custom && <div className="stats-filters stats-range">
+          <label>From <input type="date" value={custom.from} onChange={event => useStats.setState({ custom: { ...custom, from: event.currentTarget.value } })} /></label>
+          <label>To <input type="date" value={custom.to} onChange={event => useStats.setState({ custom: { ...custom, to: event.currentTarget.value } })} /></label>
+        </div>}
         <Choice label="Agent" value={filters.provider ?? 'all'} options={[
           { value: 'all', label: 'All agents' },
           ...agents.map(({ id, name }) => ({ value: id, label: name, icon: <AgentMark agent={id} size={14} /> }))
@@ -184,18 +240,6 @@ function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Pe
           onChange={value => setFilters(current => ({ ...current, model: filterId(value) ?? undefined }))} />
       </div>
       {!stats.range ? <p className="view-note stats-empty">Enter a start and end date in order.</p> : <>
-        <dl className="stats-metrics">
-          <Metric label="Estimated cost">{activityOnly ? '—' : <Price row={total} />}</Metric>
-          <Metric label="Tokens">{activityOnly ? '—' : shortNumber(tokenTotal(total))}</Metric>
-          <Metric label="Agents started">{activity ? shortNumber(activity.agentsStarted) : '—'}</Metric>
-          <Metric label="Time working">{activity ? duration(activity.workMs) : '—'}</Metric>
-          <Metric label="Pull requests">{pullRequests ? shortNumber(pullRequests.length) : '—'}</Metric>
-        </dl>
-        {activityOnly
-          ? <p className="stats-caption">{agentName(selectedAgent ?? null)} records no tokens.</p>
-          : <p className="stats-caption">USD at API prices. Actual bills may differ.</p>}
-        {filters.model !== undefined && <p className="stats-caption">Activity and pull requests are unavailable by model.</p>}
-
         {empty ? <p className="view-note stats-empty">No activity for this period and filters.</p> : (
           <>
             {!activityOnly && <>
@@ -207,13 +251,13 @@ function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Pe
                     <Choice label="Chart split" value={split} options={breakdowns} onChange={value => setSplit(value as Breakdown)} />
                   </div>
                 </div>
-                {spend.length ? <StatsChart periods={periods} grouping={grouping} metric={chartMetric} label={id => nameFor(split, id)} />
+                {spend.length ? <StatsChart periods={chartPeriods} grouping={grouping} metric={chartMetric} label={id => nameFor(split, id)} />
                   : <p className="view-note">No token usage in this period.</p>}
               </section>
               <section aria-labelledby="stats-time">
                 <div className="stats-section-head"><h2 id="stats-time">Usage by {grouping}</h2></div>
                 <UsageTable key={grouping} label={grouping === 'week' ? 'Week of' : groupingLabel} total={total}
-                  rows={periods.map(({ day, total }) => ({ ...total, key: day, name: formatBucket(day, grouping) })).reverse()} />
+                  rows={chartPeriods.map(({ day, total }) => ({ ...total, key: day, name: formatBucket(day, grouping) })).reverse()} />
               </section>
               <section aria-labelledby="stats-usage">
                 <div className="stats-section-head">
@@ -258,8 +302,46 @@ function Report({ snapshot, period, custom }: { snapshot: StatsState; period: Pe
   )
 }
 
-function Metric({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt>{label}</dt><dd>{children}</dd></div>
+function Metric({ label, icon, children }: { label: string; icon: SymbolName; children: ReactNode }) {
+  return <div className="connections stats-card"><dt><Icon name={icon} size={17} /><span>{label}</span></dt><dd>{children}</dd></div>
+}
+
+function Intensity({ intensity }: { intensity: ReturnType<typeof dailyIntensity> }) {
+  const [active, setActive] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
+  const day = intensity.days.find(day => day.day === (active ?? focused)) ?? intensity.best
+  return <section className="connections stats-card">
+    <h2>Daily intensity</h2>
+    <p className="stats-caption">{intensity.best ? 'Best day · ' + formatBucket(intensity.best.day, 'day') : 'No token usage'}</p>
+    <div className="stats-intensity" onPointerLeave={() => setActive(null)}>
+      {intensity.days.map(day => <button key={day.day} data-level={day.level}
+        onPointerEnter={() => setActive(day.day)} onFocus={() => setFocused(day.day)} onBlur={() => setFocused(null)}
+        aria-label={intensityDayLabel(day)}
+        title={intensityDayLabel(day)} />)}
+    </div>
+    {day && <div className="stats-caption">{formatBucket(day.day, 'day')} · {shortNumber(tokenTotal(day.total))} tokens · <Price row={day.total} /></div>}
+  </section>
+}
+
+function intensityDayLabel(day: ReturnType<typeof dailyIntensity>['days'][number]) {
+  const cost = day.total.unpriced && !day.total.priced ? 'no price'
+    : shortCost(day.total.cost) + (day.total.unpriced ? ' partial' : '')
+  return formatBucket(day.day, 'day') + ' · ' + tokenTotal(day.total).toLocaleString('en-US') + ' tokens · ' + cost
+}
+
+const mixColors = ['--accent-ink', '--syn-keyword', '--green', '--amber']
+function TokenMix({ total }: { total: SpendTotal }) {
+  const tokens = tokenTotal(total)
+  const categories = tokenColumns.filter(column => column.key !== 'total').map((column, index) => ({
+    ...column, value: total[column.key as keyof TokenCounts], color: 'var(' + mixColors[index] + ')'
+  }))
+  return <section className="connections stats-card">
+    <h2>Token mix</h2>
+    <div className="stats-mix-bar" aria-hidden="true">{categories.map(({ key, value, color }) =>
+      <span key={key} style={{ width: (tokens ? value / tokens * 100 : 0) + '%', background: color }} />)}</div>
+    <div className="stats-mix-legend">{categories.map(({ key, label, value, color }) =>
+      <div key={key}><i style={{ background: color }} /><span>{label}</span><strong>{value.toLocaleString('en-US')}</strong></div>)}</div>
+  </section>
 }
 
 function duration(ms: number) {

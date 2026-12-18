@@ -8,6 +8,7 @@ export function UpdateButton({ update }: { update: () => void }) {
   return (
     <button
       className="update"
+      aria-busy={phase === 'downloading' || phase === 'installing'}
       disabled={phase === 'downloading' || phase === 'installing'}
       title={`Hive ${version}. It opens again by itself, and what you have open stays.`}
       onClick={update}

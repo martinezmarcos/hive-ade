@@ -142,3 +142,45 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 export const shortNumber = (value: number) => compact.format(value)
 export const shortCost = (value: number) => value > 0 && value < 0.01 ? '<$0.01' : dollars.format(value)
+
+export function cacheShare(row: TokenCounts) {
+  const input = row.input + row.cacheRead + row.cacheWrite
+  return input ? row.cacheRead / input : 0
+}
+
+export function formatShare(share: number) {
+  return (share === 1 ? 100 : Math.min(99.9, Math.round(share * 1000) / 10)) + '%'
+}
+
+export function dailyIntensity(stats: ReturnType<typeof summarizeStats>, since: number | null) {
+  const range = stats.range
+  const days = timeSpend(stats.spend, range && {
+    ...range, first: range.first ?? (since === null ? null : localDay(since))
+  }, 'day', 'provider', stats.unpriced)
+  let best = days.find(day => tokenTotal(day.total) > 0)
+  for (const day of days) {
+    if (best && tokenTotal(day.total) > tokenTotal(best.total)) best = day
+  }
+  const max = best ? tokenTotal(best.total) : 0
+  return {
+    best,
+    activeDays: days.filter(day => tokenTotal(day.total) > 0).length,
+    days: days.map(day => ({
+      ...day, level: max ? Math.ceil(tokenTotal(day.total) / max * 4) : 0
+    }))
+  }
+}
+
+export function agentUsage(state: StatsState, ids: AgentId[], period: Period, filters: StatsFilters, now: number, custom?: CustomRange) {
+  const all = summarizeStats(state, period, { ...filters, provider: undefined }, now, custom)
+  const tokens = tokenTotal(all.total)
+  return ids.map(id => {
+    const stats = summarizeStats(state, period, { ...filters, provider: id }, now, custom)
+    const models = [...groupSpend(stats.spend, 'model', stats.unpriced)]
+      .sort((a, b) => tokenTotal(b[1]) - tokenTotal(a[1]))
+    return {
+      id, ...stats, model: models[0]?.[0],
+      share: tokens ? tokenTotal(stats.total) / tokens : 0
+    }
+  })
+}
