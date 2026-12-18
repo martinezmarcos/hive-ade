@@ -177,7 +177,7 @@ export class OpenBot {
     const state = stateOf(turn, running)
     const read = this.watching ? await this.steps(bot, state) : { steps: [], next: [] }
     return {
-      id: bot.id, name: bot.name, role: bot.role, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
+      id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
       reachable: !!requests, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null

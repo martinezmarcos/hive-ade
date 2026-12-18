@@ -11,6 +11,10 @@ Copyright (c) 2026 Nick
   src/features/inbox/ui/InboxProviderMark.tsx. Service requests in src/main/services/inbox/providers.ts
   follow crates/monocode-core/src/inbox.
 
+bloub (https://github.com/NorbertBodziony/bloub)
+Copyright (c) 2026 Jérémy Perret
+  The faces of OpenBot agents: pictures in src/renderer/src/assets/openbot-*.webp, and how they are coloured.
+
 UI SDK (https://github.com/vercel-labs/ui), Apache License 2.0
 Copyright Vercel, Inc.
   Interface behaviours, as the npm packages @ui-sdk/react and @ui-sdk/core.

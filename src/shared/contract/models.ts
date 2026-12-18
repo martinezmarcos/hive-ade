@@ -257,6 +257,15 @@ export type AgentActivity = {
 // OpenBot: another app of the user that runs agents. What they do is read from its files. Answering and
 // sending go through its own API, only for agents the user turned "Local scripts" on for, in OpenBot.
 
+/** In the order of the rows and columns of the pictures. The names are those of bloub, the library that draws them. */
+export const OPENBOT_SHAPES = ['cercle', 'galet', 'squircle', 'capsule', 'triangle', 'hexagone', 'nuage', 'carre', 'losange', 'pentagone', 'fantome', 'meduse', 'poulpe'] as const
+export const OPENBOT_EXPRESSIONS = [
+  'neutre', 'attentif', 'surpris', 'excite', 'heureux', 'hilare', 'colere', 'triste', 'effraye', 'mefiant', 'confus', 'curieux', 'fier', 'timide', 'blase', 'somnolent'
+] as const
+export type OpenBotShape = (typeof OPENBOT_SHAPES)[number]
+/** `color` is #rrggbb. */
+export type OpenBotAvatar = { shape: OpenBotShape; expression: (typeof OPENBOT_EXPRESSIONS)[number]; color: string }
+
 export type OpenBotQuestion = {
   id: string
   /** A word or two. May be empty. */
@@ -288,6 +297,8 @@ export type OpenBotAgent = {
   name: string
   /** What it is for, such as "Reviewer". May be empty. */
   role: string
+  /** Its own face in OpenBot. */
+  avatar: OpenBotAvatar
   /** Which logo it gets. Null for a provider Hive does not know; `provider` still names it. */
   agent: AgentId | null
   provider: string

@@ -1,6 +1,11 @@
 import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotState } from '../contract'
 
 const MINUTE = 60_000
+const FACES: Record<string, OpenBotAgent['avatar']> = {
+  'b-ada': { shape: 'nuage', expression: 'surpris', color: '#e152b0' }, 'b-rex': { shape: 'hexagone', expression: 'mefiant', color: '#e8483f' },
+  'b-mia': { shape: 'poulpe', expression: 'heureux', color: '#3ecf8e' }, 'b-sol': { shape: 'triangle', expression: 'triste', color: '#f0b429' },
+  'b-ivy': { shape: 'squircle', expression: 'curieux', color: '#8b5cf6' }, 'b-tom': { shape: 'capsule', expression: 'somnolent', color: '#f08a24' }
+}
 
 /** One agent works while something watches. The others show each state a view has to draw. */
 export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T) => Promise<T>; emit: (state: OpenBotState) => void }): HiveApi['openbot'] {
@@ -15,7 +20,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, requests: [], ...rest
+    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, requests: [], ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE

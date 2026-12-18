@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '@shared/contract'
+import { avatarOf } from './avatar'
 import { scheduleText } from './database'
 import { OpenBot, type BotNotice } from './openbot'
 
@@ -252,6 +253,14 @@ describe('OpenBot', () => {
         expect((await start().api.watch()).agents[0]!.reachable).toBe(false)
       }
     })
+  })
+
+  it('gives an agent the face it has in OpenBot', () => {
+    // Worked out with the functions of OpenBot itself.
+    expect(avatarOf('first-bot:face:74', null, null)).toEqual({ shape: 'cercle', expression: 'curieux', color: '#e8483f' })
+    expect(avatarOf('first-bot:face:226', 185, undefined)).toEqual({ shape: 'pentagone', expression: 'neutre', color: '#2fbfa0' })
+    expect(avatarOf('first-bot:poulpe:face:74', 0, '#A8324E')).toMatchObject({ shape: 'poulpe', color: '#a8324e' })
+    expect(avatarOf('x', 7, 'red; }').color).toMatch(/^#[\da-f]{6}$/)
   })
 
   it('names every kind of schedule', () => {

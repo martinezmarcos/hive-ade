@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
-import type { OpenBotRoutine, OpenBotRun } from '@shared/contract'
+import type { OpenBotAvatar, OpenBotRoutine, OpenBotRun } from '@shared/contract'
 import { list, parse, record, s } from '../activity/steps'
+import { avatarOf } from './avatar'
 
 /** What older turns say is not on any screen. */
 const RECENT_MS = 7 * 86_400_000
@@ -23,7 +24,7 @@ export type BotTurn = {
   /** What OpenBot itself noted, for providers whose files Hive does not read. */
   notes: { id: string; title: string; text: string; startedAt: number; endedAt: number | null }[]
 }
-export type Bot = { id: string; name: string; role: string; provider: string; workspace: string; notifications: boolean; turn: BotTurn | null }
+export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; turn: BotTurn | null }
 export type BotData = { bots: Bot[]; routines: OpenBotRoutine[] }
 
 type Row = Record<string, unknown>
@@ -117,7 +118,7 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
       const agent = parse(s(row.agent_json))
       const last = latest.get(s(row.agent_id))
       return {
-        id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), provider: s(agent.provider), workspace: s(agent.workspacePath),
+        id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), avatar: avatarOf(s(agent.avatarSeed) || s(row.agent_id), agent.avatarHue, agent.avatarColor), provider: s(agent.provider), workspace: s(agent.workspacePath),
         notifications: agent.notifications !== false, turn: last ? readTurn(last) : null
       }
     })
