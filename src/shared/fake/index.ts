@@ -1,11 +1,12 @@
 import {
   applySettingsPatch, DEFAULT_SETTINGS, HiveError, nextRunAt,
-  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project,
+  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
   type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
   fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
 } from './data'
+import { fakeActivity } from './activity'
 
 type FakeTerminal = { info: TerminalInfo; buffer: string; seq: number; line: string; attached: boolean }
 
@@ -56,6 +57,16 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   const setAutomations = (patch: Partial<AutomationsState>) => {
     automations = { ...automations, ...patch }
     emit('automations.changed', automations)
+  }
+  const pull = (projectId: string, number: number, title: string, branch: string, rest: Partial<PullRequest>): PullRequest =>
+    ({ projectId, number, title, branch, url: `https://github.com/acme/app/pull/${number}`, state: 'open', review: null, checks: null, updatedAt: now() - number * 60_000, ...rest })
+  const pulls: PullsState = {
+    error: null, updatedAt: now(),
+    pulls: [
+      pull(projects[0]!.id, 42, 'Show tax on its own line', 'feat/tax-line', { review: 'approved', checks: 'passing' }),
+      pull(projects[0]!.id, 41, 'Checkout summary', 'feature/checkout-flow', { review: 'required', checks: 'running' }),
+      ...(projects[1] ? [pull(projects[1].id, 17, 'Retry failed webhooks', 'fix/webhooks', { state: 'draft', checks: 'failing' })] : [])
+    ]
   }
   let update: UpdateState = { phase: 'none', version: null, percent: null, supported: true }
   const setUpdate = (patch: Partial<UpdateState>) => {
@@ -323,6 +334,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           return terminal.info
         })
     },
+    pulls: { list: () => reply(() => pulls), refresh: () => reply(() => pulls) },
+    activity: fakeActivity({
+      terminals: () => [...terminals.values()].map((t) => t.info), now, reply,
+      emit: (activities) => emit('activity.changed', activities),
+      answered: (id) => setAgentState(findTerminal(id), 'working'),
+      finished: (id) => setAgentState(findTerminal(id), 'done')
+    }),
     agents: {
       list: () => reply(() => agents),
       refresh: () =>

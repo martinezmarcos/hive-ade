@@ -1,3 +1,4 @@
+import { RepoSeal } from './RepoSeal'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useState } from 'react'
 import { AgentMark } from './AgentMark'
@@ -58,6 +59,9 @@ export function Projects({ active }: { active?: string }) {
           <Icon name="user" />
           <span>Accounts</span>
         </button>
+        <button aria-current={view === 'flow'} onClick={() => showView('flow')}>
+          <Icon name="activity" /><span>Flow</span>
+        </button>
         <button aria-current={view === 'stats'} title={hint('stats.open')} onClick={() => showView('stats')}>
           <Icon name="stats" />
           <span>Stats &amp; usage</span>
@@ -96,8 +100,8 @@ export function Projects({ active }: { active?: string }) {
                 <span className={'chevron ' + (p.collapsed ? '' : 'open')}>
                   <Icon name="chevron" size={13} />
                 </span>
-                <span style={{ color: p.color ?? 'var(--muted)' }}>
-                  <Icon name={p.collapsed ? 'folder' : 'folderOpen'} />
+                <span className="project-seal" style={{ color: p.color ?? 'var(--muted)' }}>
+                  <RepoSeal name={p.name} />
                 </span>
                 <strong>{p.name}</strong>
                 <small>{p.worktrees.length}</small>

@@ -1,3 +1,5 @@
+import { Activity } from './services/activity/activity'
+import { ghList, Pulls } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
@@ -156,6 +158,14 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   inbox.start()
   automations.start()
 
+  const activity = new Activity({
+    home: app.getPath('home'), emit,
+    terminals: () => terminals.running(),
+    write: (id, data) => terminals.api.write(id, data)
+  })
+
+  const pulls = new Pulls({ projects: () => projects.list(), list: ghList(env), emit })
+
   const stats = new Stats({
     store: new JsonFile(join(dataDir, 'stats.json'), parseStats),
     scan: new JsonFile(join(dataDir, 'stats-scan.json'), parseScan),
@@ -250,6 +260,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       }
     },
     terminals: terminals.api,
+    pulls: pulls.api,
+    activity: activity.api,
     agents: agents.api,
     accounts: accounts.accounts,
     usage: accounts.usage,
@@ -278,6 +290,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       files.dispose()
       inbox.dispose()
       automations.dispose()
+      activity.dispose()
       stats.dispose()
       accounts.dispose()
       updates.dispose()

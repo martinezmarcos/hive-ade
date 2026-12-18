@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 const TIMING = { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
 const MANY = 600
 const still = () =>
+  document.hidden ||
   document.querySelector<HTMLElement>('.app')?.dataset.reduced === 'true' ||
   matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -11,7 +12,7 @@ const still = () =>
  * Inside `container`, an item with `data-glide="key"` slides to its new place when the list changes,
  * and fades in there when it is new. A new `scope` is another list, which just shows.
  */
-export function useGlide(container: RefObject<HTMLElement | null>, scope: string) {
+export function useGlide(container: RefObject<HTMLElement | null>, scope: string, enabled = true) {
   const last = useRef({ scope: '', places: new Map<string, [number, number]>() })
   useLayoutEffect(() => {
     const root = container.current
@@ -37,7 +38,7 @@ export function useGlide(container: RefObject<HTMLElement | null>, scope: string
       }
     }
     last.current = { scope, places }
-    if (before.scope !== scope || still()) return
+    if (before.scope !== scope || !enabled || still()) return
     for (const el of items) {
       const to = places.get(el.dataset.glide!)
       const from = before.places.get(el.dataset.glide!)

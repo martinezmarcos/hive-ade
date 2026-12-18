@@ -30,3 +30,4 @@ export function createBridgeApi(bridge: HiveBridge): HiveApi {
 
 /** The whole UI talks to this and never to the bridge. In a plain browser it is the fake. */
 export const hive: HiveApi = window.hiveBridge ? createBridgeApi(window.hiveBridge) : createFakeApi()
+

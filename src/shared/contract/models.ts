@@ -183,6 +183,71 @@ export type TerminalInfo = {
   agent: { id: AgentId; state: AgentState; accountId: string | null; since: number } | null
 }
 
+// Pull requests of the projects, read from GitHub through the `gh` CLI.
+
+export type PullRequest = {
+  projectId: string
+  number: number
+  title: string
+  url: string
+  /** The branch it comes from. It may not exist on this computer. */
+  branch: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  /** Null when nobody reviewed it and no review is required. */
+  review: 'approved' | 'changes-requested' | 'required' | null
+  /** Null when it has none. */
+  checks: 'passing' | 'failing' | 'running' | null
+  /** Unix ms. */
+  updatedAt: number
+}
+/** Open ones, and those merged or closed in the last week. `error` is why the last reading failed; older ones stay. */
+export type PullsState = { pulls: PullRequest[]; error: string | null; updatedAt: number | null }
+
+// Activity: what each agent is doing, read from the conversation it writes to disk.
+
+/** `stopped` was interrupted by the user. */
+export type StepStatus = 'working' | 'done' | 'failed' | 'stopped'
+/** Plain text an agent or a program wrote. Never markup. */
+export type StepLine = { kind: 'text' | 'add' | 'remove'; text: string }
+export type AgentStep = {
+  id: string
+  title: string
+  status: StepStatus
+  /** Unix ms. */
+  startedAt: number
+  endedAt: number | null
+  /** The last few lines. While it runs, what it printed so far where the agent keeps that on disk, and else what it ran. */
+  lines: StepLine[]
+  /** `activity.log` has the lines left out. */
+  more: boolean
+}
+export type AgentQuestion = {
+  id: string
+  text: string
+  options: { label: string; description: string }[]
+  /** False when it takes more than one choice. Then it has to be answered in the terminal. */
+  answerable: boolean
+}
+export type AgentActivity = {
+  /** The terminal's id, or the subagent's own. */
+  id: string
+  terminalId: string
+  worktreeId: string
+  /** The agent that started this one. Null for the one in the terminal. */
+  parentId: string | null
+  agent: AgentId
+  title: string
+  state: AgentState
+  since: number
+  /** Of the current turn, oldest first. Empty for an agent whose conversation Hive cannot read. */
+  steps: AgentStep[]
+  /** What the agent listed as still to do. Empty when it made no list. */
+  next: string[]
+  question: AgentQuestion | null
+  /** Why it failed. */
+  failure: string | null
+}
+
 /** Enough to repaint a terminal. Then apply only `terminal.data` events with `seq` above this one. */
 export type TerminalSnapshot = { info: TerminalInfo; data: string; seq: number }
 

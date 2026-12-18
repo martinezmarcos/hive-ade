@@ -1,6 +1,6 @@
 import type {
-  Account, AccountUsage, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, SearchMatch, SignInState, StatsState, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, Project, ProviderId, PullsState, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -70,6 +70,20 @@ export interface HiveApi {
     close(terminalId: string, options?: { keep?: boolean }): Promise<void>
     /** Brings back a terminal closed with `keep`, under the same id. Rejects with `not-found` when there is nothing left of it. */
     reopen(terminalId: string): Promise<TerminalInfo>
+  }
+  pulls: {
+    /** Answers at once with what is known, and asks GitHub when that is old. `pulls.changed` brings the news. */
+    list(): Promise<PullsState>
+    refresh(): Promise<PullsState>
+  }
+  activity: {
+    /** Also agents the user typed into a plain shell. `activity.changed` comes only while watching, so pair it with `unwatch`. */
+    watch(): Promise<AgentActivity[]>
+    unwatch(): Promise<void>
+    /** All the output of one step. */
+    log(activityId: string, stepId: string): Promise<StepLine[]>
+    /** Picks an option by position. Rejects with `invalid` when the question is no longer open. */
+    answer(activityId: string, questionId: string, option: number): Promise<void>
   }
   agents: {
     list(): Promise<AgentInfo[]>
@@ -212,6 +226,8 @@ export type HiveEvents = {
   'terminal.closed': { terminalId: string }
   /** The user clicked a notification about it. */
   'terminal.reveal': { terminalId: string; worktreeId: string }
+  'pulls.changed': PullsState
+  'activity.changed': AgentActivity[]
   'agents.changed': AgentInfo[]
   'accounts.changed': Account[]
   'accounts.signIn': { signInId: string; provider: ProviderId; state: SignInState }
