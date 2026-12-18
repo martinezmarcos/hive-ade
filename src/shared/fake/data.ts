@@ -151,7 +151,8 @@ export function fakeStats(now: number): StatsState {
     { projectId: 'p-shop', folder: '/home/dev/code/acme-shop' },
     { projectId: 'p-shop', folder: '/home/dev/code/acme-shop-worktrees/checkout-flow' },
     { projectId: 'p-api', folder: '/home/dev/code/payments-api' },
-    { projectId: null, folder: '/home/dev/scratch' }
+    { projectId: null, folder: '/home/dev/scratch' },
+    { projectId: null, folder: '/home/dev/OpenBot/Agents/ada' }
   ]
   const models: { provider: 'claude' | 'codex' | 'opencode'; model: string; accountId: string | null; perM: [number, number, number, number]; weight: number }[] = [
     { provider: 'claude', model: 'claude-opus-5-5', accountId: 'a-claude-1', perM: [4, 20, 0.2, 5], weight: 1 },
@@ -180,28 +181,28 @@ export function fakeStats(now: number): StatsState {
         const messages = Math.max(1, Math.round(260 * scale * random()))
         const [i, o, r, w] = m.perM
         const cost = (input * i + output * o + cacheRead * r + cacheWrite * w) / 1_000_000
-        spend.push({ day: day(at), provider: m.provider, model: m.model, accountId: m.accountId, ...place, input, output, cacheRead, cacheWrite, messages, cost })
+        spend.push({ day: day(at), provider: m.provider, model: m.model, accountId: m.accountId, ...place, input, output, cacheRead, cacheWrite, messages, cost, openbot: place.folder.includes('/OpenBot/') })
         if (back < 14 && random() > 0.4)
           sessions.push({
             id: `s-${back}-${sessions.length}`, provider: m.provider, model: m.model, accountId: m.accountId, ...place,
             branch: place.folder.endsWith('checkout-flow') ? 'feature/checkout-flow' : 'main',
             start: at - 3 * HOUR, end: at - 3 * HOUR + Math.round(random() * 2 * HOUR),
-            input, output, cacheRead, cacheWrite, messages, cost
+            input, output, cacheRead, cacheWrite, messages, cost, openbot: place.folder.includes('/OpenBot/')
           })
       }
     for (const projectId of ['p-shop', 'p-api', null])
       for (const [agentId, accountId] of [['claude', 'a-claude-1'], ['claude', 'a-claude-2'], ['codex', 'a-codex-1'], ['opencode', null], ['antigravity', 'a-agy-1']] as const)
         if (random() < busy * 0.5)
-          activity.push({ day: day(at), projectId, agentId, accountId, agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
+          activity.push({ day: day(at), projectId, agentId, accountId, openbot: projectId === null && agentId === 'codex', agentsStarted: Math.round(1 + random() * 12 * busy), workMs: Math.round(random() * 4 * HOUR * busy) })
   }
   return {
     status: 'ready', progress: null, since: now - 59 * DAY, updatedAt: now - MINUTE, spend,
     sessions: sessions.sort((a, b) => b.end - a.end),
     activity,
     pullRequests: [
-      { url: 'https://github.com/acme/acme-shop/pull/42', at: now - 2 * HOUR, projectId: 'p-shop', provider: 'claude', accountId: 'a-claude-1' },
-      { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex', accountId: 'a-codex-1' },
-      { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude', accountId: null }
+      { url: 'https://github.com/acme/acme-shop/pull/42', at: now - 2 * HOUR, projectId: 'p-shop', provider: 'claude', accountId: 'a-claude-1', openbot: false },
+      { url: 'https://github.com/acme/acme-shop/pull/41', at: now - DAY, projectId: 'p-shop', provider: 'codex', accountId: 'a-codex-1', openbot: false },
+      { url: 'https://github.com/acme/payments-api/pull/17', at: now - 3 * DAY, projectId: 'p-api', provider: 'claude', accountId: null, openbot: false }
     ],
     unpriced: ['gpt-6.3-nova'],
     measured: ['claude', 'codex', 'opencode']

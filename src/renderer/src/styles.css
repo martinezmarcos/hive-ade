@@ -173,15 +173,26 @@ p {
   padding: 0 10px;
   line-height: 1;
   border-radius: 6px;
-  background: var(--accent);
-  color: var(--on-accent);
+  --update-veil: var(--wash);
+  --update-base: rgb(from var(--shell) r g b / var(--update-base-alpha, 0));
+  background: linear-gradient(var(--update-veil), var(--update-veil)), var(--update-base);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
   font-weight: 500;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   -webkit-app-region: no-drag;
 }
-.update:enabled:hover { background: color-mix(in srgb, var(--accent) 86%, var(--on-accent)) }
-.update:focus-visible { outline-color: var(--on-accent) }
+.app.light .update { --update-base: transparent }
+.update:enabled:hover { --update-veil: var(--hover) }
+.app:not(.light):not([data-reduced=true]) .update { --update-veil: color-mix(in srgb, var(--ink) 12%, transparent); }
+.app:not(.light):not([data-reduced=true]) .update:enabled:hover {
+  --update-veil: color-mix(in srgb, var(--ink) 14%, transparent);
+  --update-base: rgb(from var(--shell) r g b / var(--update-hover-base-alpha, 0));
+}
+.app[data-reduced=true] .update { --update-base: var(--shell) }
+.update:focus-visible { outline-color: var(--ink) }
 .update:disabled { opacity: 1; cursor: progress }
 .window-buttons {
   display: flex;
@@ -3211,3 +3222,70 @@ button.link {
 @media (prefers-reduced-motion: reduce) {
   .flow *, .flow *::before { animation: none !important; transition: none !important }
 }
+
+/* OpenBot is read-only, using the existing Flow rail and automation surfaces. */
+.flow-openbot h3 small { font-size: .8em; font-weight: 400; margin-left: auto }
+.flow-openbot-note { margin-top: 12px !important }
+.flow-bot-task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; user-select: text; }
+.flow-openbot .flow-worktree-row > .openbot-face { margin-left: auto }
+.flow-dashboard:not(:has(.flow-middle)):not(.has-side) { grid-template-columns: minmax(0, 1fr) }
+.openbot-routines > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 26px; margin-bottom: 10px }
+.openbot-routines > header h2 { margin: 0 }
+.openbot-routines > header button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--wash); border-radius: 8px }
+.openbot-routines > .view-note { margin-bottom: 10px }
+.openbot-routine { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.openbot-routine small { color: var(--muted) }
+.openbot-routine .openbot-run-error { color: var(--red); white-space: pre-wrap; user-select: text }
+.flow-openbot.empty-bot h3::after { display: none }
+
+
+@container (width >= 1080px) {
+  .flow-dashboard.has-side:not(:has(.flow-middle)) { grid-template-columns: minmax(0, 372fr) minmax(0, 992fr) }
+  .flow-dashboard.has-side:not(:has(.flow-worktrees)) { grid-template-columns: minmax(0, 1fr) }
+}
+
+/* OpenBot requests and messages */
+.openbot-request {
+  padding: 12px;
+  border: 1px solid var(--flow-border);
+  border-radius: 8px;
+}
+.openbot-request fieldset {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  border: 1px solid var(--flow-border); border-radius: 8px; padding: 10px;
+}
+.openbot-request legend { max-width: 100%; padding: 0 4px; overflow-wrap: anywhere; user-select: text }
+.openbot-request .flow-button { max-width: 100%; padding-block: 8px; text-align: left }
+.openbot-request .flow-button[aria-pressed=true] { border-color: var(--flow-text); background: var(--flow-soft) }
+.openbot-request .flow-button[aria-pressed]::before { content: '✓'; flex: none; visibility: hidden }
+.openbot-request .flow-button[aria-pressed=true]::before { visibility: visible }
+.openbot-request .flow-button small { display: block; color: var(--flow-secondary); font-weight: 400; overflow-wrap: anywhere }
+.openbot-request button:disabled, .openbot-message button:disabled { border-style: dashed; cursor: default }
+.openbot-request textarea, .openbot-message textarea, .openbot-send-dialog :is(textarea, select) {
+  min-width: 0; width: 100%; max-width: 100%; padding: 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--wash);
+  color: var(--ink); font: inherit;
+}
+.openbot-request textarea, .openbot-message textarea, .openbot-send-dialog textarea { resize: vertical; user-select: text }
+.openbot-message { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.openbot-message button, .flow .openbot-send-button { align-self: flex-start; max-width: 100% }
+.openbot-command {
+  max-height: 16lh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  padding: 12px; border-radius: 8px; background: var(--flow-log); font: .867em/1.54 var(--mono, monospace);
+}
+.openbot-approval-details { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0 }
+.openbot-approval-details dt { color: var(--flow-secondary); font-size: .867em }
+.openbot-approval-details dd { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.openbot-send-dialog { max-height: 90vh; overflow: auto }
+.openbot-send-dialog button { min-height: 44px }
+.openbot-send-dialog footer { flex-wrap: wrap }
+
+.openbot-face { display: inline-flex; flex: none; align-items: center; justify-content: center; vertical-align: middle }
+.openbot-face img { display: block; width: 100%; height: 100%; object-fit: contain }
+.openbot-name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere }
+.openbot-name > :not(.openbot-face) { min-width: 0 }
+.openbot-provider { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.app .openbot-provider .agent-mark { color: inherit }
+.openbot-agent-picker { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; min-width: 0 }
+.openbot-agent-picker .choice { width: 100%; max-width: 100%; min-height: 44px; justify-content: flex-start }
+.openbot-agent-picker .choice > svg:last-child { margin-left: auto }

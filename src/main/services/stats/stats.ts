@@ -430,6 +430,9 @@ export class Stats {
       if (!projectOfFolder.has(folder)) projectOfFolder.set(folder, projectAt(projects, folder))
       return projectOfFolder.get(folder)!
     }
+    // OpenBot gives each of its agents a folder here, and one for all of them.
+    const bots = ['Agents', 'Shared'].map((name) => `${(this.deps.home ?? homedir()).replaceAll('\\', '/')}/OpenBot/${name}/`)
+    const isBot = (folder: string) => bots.some((root) => `${folder.replaceAll('\\', '/')}/`.startsWith(root))
     const table = this.deps.prices.table
     const unpriced = new Set<string>()
     const spend = new Map<string, SpendRow>()
@@ -449,12 +452,12 @@ export class Stats {
       const spendKey = `${day}|${provider}|${model}|${accountId ?? ''}|${folder}`
       const old = spend.get(spendKey)
       spend.set(spendKey, {
-        day, provider, model, accountId, projectId, folder,
+        day, provider, model, accountId, projectId, folder, openbot: isBot(folder),
         input: (old?.input ?? 0) + row.input, output: (old?.output ?? 0) + row.output, cacheRead: (old?.cacheRead ?? 0) + row.cacheRead,
         cacheWrite: (old?.cacheWrite ?? 0) + row.cacheWrite, messages: (old?.messages ?? 0) + row.messages, cost: (old?.cost ?? 0) + cost
       })
       const s = perSession.get(id) ?? {
-        id: session, provider, model, accountId, projectId, folder, branch: meta?.branch ?? null, start: meta?.start ?? 0, end: meta?.end ?? 0,
+        id: session, provider, model, accountId, projectId, folder, openbot: isBot(folder), branch: meta?.branch ?? null, start: meta?.start ?? 0, end: meta?.end ?? 0,
         input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, cost: 0, byModel: new Map<string, number>()
       }
       s.input += row.input
@@ -476,8 +479,9 @@ export class Stats {
       const agentId = id.slice(0, id.indexOf(':')) as AgentId
       const projectId = projectFor(session.folder)
       const accountId = owners[id] ?? null
-      const key = `${day}|${projectId ?? ''}|${agentId}|${accountId ?? ''}`
-      const row = active.get(key) ?? { day, projectId, agentId, accountId, agentsStarted: 0, workMs: 0 }
+      const openbot = isBot(session.folder)
+      const key = `${day}|${projectId ?? ''}|${agentId}|${accountId ?? ''}|${openbot}`
+      const row = active.get(key) ?? { day, projectId, agentId, accountId, openbot, agentsStarted: 0, workMs: 0 }
       active.set(key, { ...row, agentsStarted: row.agentsStarted + agentsStarted, workMs: row.workMs + workMs })
     }
     for (const [id, session] of Object.entries(sessions)) if (!session.helper) act(dayOf(session.start), id, 1, 0)
@@ -486,7 +490,7 @@ export class Stats {
     for (const [key, a] of Object.entries(activity)) {
       const [day, projectId, agentId, accountId] = key.split('|') as [string, string, AgentId, string]
       // 0.1.6 and 0.1.7 also watched agents whose logs are now counted.
-      if (agentId && !MEASURED.includes(agentId)) activityRows.push({ day, projectId: projectId || null, agentId, accountId: accountId || null, ...a })
+      if (agentId && !MEASURED.includes(agentId)) activityRows.push({ day, projectId: projectId || null, agentId, accountId: accountId || null, openbot: false, ...a })
     }
     const starts = [...Object.values(sessions).map((s) => s.start), ...Object.values(pullRequests).map((p) => p.at)].filter((at) => at > 0)
     const firstActive = activityRows.map((a) => a.day).sort()[0]
@@ -500,7 +504,7 @@ export class Stats {
       sessions: shown,
       activity: activityRows.sort((a, b) => a.day.localeCompare(b.day)),
       pullRequests: Object.entries(pullRequests)
-        .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder), accountId: owners[`${p.provider}:${p.session}`] ?? null }))
+        .map(([url, p]) => ({ url, at: p.at, provider: p.provider, projectId: projectFor(p.folder), openbot: isBot(p.folder), accountId: owners[`${p.provider}:${p.session}`] ?? null }))
         .sort((a, b) => b.at - a.at),
       unpriced: [...unpriced].sort(),
       measured: MEASURED

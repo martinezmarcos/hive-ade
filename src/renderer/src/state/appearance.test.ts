@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { accentStrength, surfaceAlpha, textOnAccent } from './appearance'
+import { accentStrength, surfaceAlpha, textOnAccent, updateBaseAlpha } from './appearance'
 import { LIGHT_CONTRAST_BACKGROUND, terminalTheme } from '../terminal/theme'
 
 it('chooses the higher contrast text from accent luminance', () => {
@@ -128,4 +128,52 @@ it.each(['#ffffff', '#000000', '#2563eb', '#ffff00', '#16a34a'])('uses a legible
     expect(strength).toBeGreaterThan(10)
     if (strength < 68) expect(contrast(composite(rgb(accent), ink, (strength + 1) / 100), hover)).toBeLessThan(4.5)
   }
+})
+
+it.each(['#000000', '#ffffff'])('keeps the update button legible at all tested opacities over %s', desktop => {
+  const darkButton = '.app:not(.light):not([data-reduced=true]) .update'
+  const darkVeils = [percent(token(darkButton, '--update-veil')), percent(token(darkButton + ':enabled:hover', '--update-veil'))]
+  expect(darkVeils).toEqual([.12, .14])
+  expect(token('.update', '--update-base')).toContain('var(--update-base-alpha, 0)')
+  expect(token(darkButton + ':enabled:hover', '--update-base')).toContain('var(--update-hover-base-alpha, 0)')
+  expect(token('.update', '--update-veil')).toBe('var(--wash)')
+  expect(block('.update:enabled:hover')).toContain('--update-veil: var(--hover)')
+  expect(block('.app[data-reduced=true] .update')).toContain('--update-base: var(--shell)')
+  for (const light of [false, true]) {
+    const selector = light ? '.app.light' : '.app'
+    const ink = rgb(token(selector, '--ink'))
+    const shellLevel = percent(token(selector, '--shell-l')) * 255
+    for (const accent of ['#000000', '#ffffff']) {
+      const shell = composite(rgb(accent), Array(3).fill(shellLevel), percent(token('.app', '--shell')))
+      for (const veil of light ? ['--wash', '--hover'].map(name => percent(token('.app', name))) : darkVeils) {
+        let lastBacking = 1
+        for (const opacity of [.15, .4, .72, 1]) {
+          const alpha = surfaceAlpha(opacity, light, false)
+          const backing = light ? 0 : updateBaseAlpha(alpha, accent, 240, 0, veil)
+          expect(backing).toBeLessThanOrEqual(lastBacking)
+          lastBacking = backing
+          const surface = composite(shell, rgb(desktop), alpha)
+          const base = composite(shell, surface, backing)
+          expect(contrast(ink, composite(ink, base, veil))).toBeGreaterThanOrEqual(4.5)
+          if (!light && backing > 0) {
+            const whiteSurface = composite(shell, rgb('#ffffff'), alpha)
+            const weaker = composite(ink, composite(shell, whiteSurface, backing - .01), veil)
+            expect(contrast(ink, weaker.map(Math.ceil))).toBeLessThan(4.5)
+          }
+          if (opacity === 1) expect(backing).toBe(0)
+        }
+      }
+      for (const veil of ['--wash', '--hover']) {
+        expect(contrast(ink, composite(ink, shell, percent(token('.app', veil))))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  }
+})
+
+it('removes the dark backing when the ink veil alone has enough contrast', () => {
+  expect(updateBaseAlpha(.72, '#000000', 240, 0)).toBe(0)
+  expect(updateBaseAlpha(.8, '#4c9df8', 240, 0)).toBe(0)
+  expect(updateBaseAlpha(.8, '#4c9df8', 240, 0, .14)).toBe(0)
+  expect(updateBaseAlpha(.72, '#ffffff', 240, 0)).toBeGreaterThan(0)
+  expect(updateBaseAlpha(.85, '#ffffff', 240, 0, .14)).toBe(0)
 })

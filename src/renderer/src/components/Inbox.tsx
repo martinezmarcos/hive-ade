@@ -6,6 +6,8 @@ import { hive } from '../api'
 import { run, useData } from '../state/data'
 import { projectFor, promptFor, startWork, useInbox } from '../state/inbox'
 import { AgentMark } from './AgentMark'
+import { SendToOpenBot } from './OpenBotActions'
+import { inboxDraft } from '../state/openbotActions'
 import { Choice } from './Choice'
 import { Icon, Tool } from './Icons'
 import { Prose } from './Prose'
@@ -156,6 +158,7 @@ function Detail({ item }: { item: InboxItem }) {
           <button className="primary" aria-expanded={starting} onClick={() => setStarting(!starting)}>
             Start work
           </button>
+          <SendToOpenBot draft={inboxDraft(item)}/>
           <button onClick={() => run(hive.system.openExternal(item.url))}>
             <Icon name="link" size={14} />
             Open in {serviceName(item.provider)}

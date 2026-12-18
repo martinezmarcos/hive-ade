@@ -10,6 +10,7 @@ export type StatsFilters = {
   projectId?: string | null
   provider?: AgentId
   model?: string
+  source?: 'hive' | 'openbot'
 }
 
 export const tokenTotal = (row: TokenCounts) => row.input + row.output + row.cacheRead + row.cacheWrite
@@ -72,11 +73,16 @@ function matches<T>(value: T, filter: T | undefined) {
   return filter === undefined || value === filter
 }
 
+export function hasOpenBotStats(state: StatsState) {
+  return [state.spend, state.sessions, state.activity, state.pullRequests].some(rows => rows.some(row => row.openbot))
+}
+
 export function summarizeStats(state: StatsState, period: Period, filters: StatsFilters, now: number, custom?: CustomRange) {
   const range = periodRange(period, now, custom)
   const inRange = (day: string) => range !== null && day <= range.last && (range.first === null || day >= range.first)
-  const inScope = (row: Pick<SpendRow, 'accountId' | 'projectId'>, provider: AgentId) =>
-    matches(row.projectId, filters.projectId) && matches(provider, filters.provider) && matches(row.accountId, filters.accountId)
+  const inScope = (row: Pick<SpendRow, 'accountId' | 'projectId' | 'openbot'>, provider: AgentId) =>
+    matches(row.projectId, filters.projectId) && matches(provider, filters.provider) && matches(row.accountId, filters.accountId) &&
+    (filters.source === undefined || row.openbot === (filters.source === 'openbot'))
 
   const spend = state.spend.filter(row => inRange(row.day) && inScope(row, row.provider) && matches(row.model, filters.model))
   const unpriced = new Set(state.unpriced)

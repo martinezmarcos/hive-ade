@@ -1,4 +1,5 @@
 import { Activity } from './services/activity/activity'
+import { OpenBot } from './services/openbot/openbot'
 import { ghList, Pulls } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,15 @@ import { parseScan, parseStats, Stats } from './services/stats/stats'
 const ACTIVE_REFRESH_MS = 3_000
 
 export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; shuttingDown: () => void; dispose: () => void }
+
+/** Windows gives no path for a user whose folder is missing, and Electron throws. Hive has to open anyway. */
+function appData(): string {
+  try {
+    return app.getPath('appData')
+  } catch {
+    return join(app.getPath('home'), 'AppData', 'Roaming')
+  }
+}
 
 export async function createBackend(window: () => BrowserWindow | null): Promise<Backend> {
   const dataDir = app.getPath('userData')
@@ -164,6 +174,18 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     write: (id, data) => terminals.api.write(id, data)
   })
 
+  const openbot = new OpenBot({
+    folder: join(appData(), 'OpenBot'), home: app.getPath('home'), emit, settings: current,
+    focused: () => window()?.isFocused() ?? false,
+    show: ({ agentId, routineId, title, body, silent }) => {
+      if (Notification.isSupported()) notify({ title, body, silent }, () => emit('openbot.reveal', { agentId, routineId }))
+    },
+    launch: () => shell.openExternal('openbot://').catch(() => {
+      throw new HiveError('not-installed', 'This system does not know how to open OpenBot.')
+    })
+  })
+  openbot.start()
+
   const pulls = new Pulls({ projects: () => projects.list(), list: ghList(env), emit })
 
   const stats = new Stats({
@@ -262,6 +284,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     terminals: terminals.api,
     pulls: pulls.api,
     activity: activity.api,
+    openbot: openbot.api,
     agents: agents.api,
     accounts: accounts.accounts,
     usage: accounts.usage,
@@ -291,6 +314,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       inbox.dispose()
       automations.dispose()
       activity.dispose()
+      openbot.dispose()
       stats.dispose()
       accounts.dispose()
       updates.dispose()

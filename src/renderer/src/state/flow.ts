@@ -1,8 +1,9 @@
-import type { AgentActivity, Project, PullRequest, Worktree } from '@shared/contract'
+import type { AgentActivity, OpenBotAgent, Project, PullRequest, Worktree } from '@shared/contract'
+import { openBotRowId, visibleOpenBotAgent } from './openbotRules'
 
-export const working = (a?: AgentActivity) => !!a && !a.failure && (a.state === 'working' || a.state === 'starting')
-export const needsInput = (a?: AgentActivity) => !!a && !a.failure && a.state === 'needs-input'
-export function activityState(a: AgentActivity) {
+export const working = (a?: AgentActivity | OpenBotAgent) => !!a && !a.failure && (a.state === 'working' || a.state === 'starting')
+export const needsInput = (a?: AgentActivity | OpenBotAgent) => !!a && !a.failure && a.state === 'needs-input'
+export function activityState(a: AgentActivity | OpenBotAgent) {
   return a.failure ? 'failed' : working(a) ? 'working' : needsInput(a) ? 'needs-input' : a.state
 }
 export function subtitle(a: AgentActivity) {
@@ -76,13 +77,14 @@ export function quietProjectForChoice(groups: FlowGroup[], selectedId: string | 
   return groups.find(group => group.quiet.some(row => row.id === userRowId))?.project.id
 }
 
-export function stateLabel(a: AgentActivity) {
+export function stateLabel(a: AgentActivity | OpenBotAgent) {
   switch (activityState(a)) {
     case 'working': return 'Working'
     case 'needs-input': return 'Needs your answer'
     case 'failed': return 'Failed'
     case 'done': return 'Done'
     case 'exited': return 'Exited'
+    case 'stopped': return 'Stopped'
     default: return 'Idle'
   }
 }
@@ -92,7 +94,7 @@ export function stepDuration(ms: number) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
-export function activityTimeLabel(a: AgentActivity, now: number) {
+export function activityTimeLabel(a: AgentActivity | OpenBotAgent, now: number) {
   const ms = Math.max(0, now - a.since)
   const minutes = Math.floor(ms / 60_000)
   const hours = Math.floor(minutes / 60)
@@ -108,22 +110,26 @@ export function activityTimeLabel(a: AgentActivity, now: number) {
   return a.state === 'idle' && !a.failure ? label + ' for ' + elapsed : label + ' ' + elapsed + ' ago'
 }
 
-function rank(a: AgentActivity) {
+function rank(a: AgentActivity | OpenBotAgent) {
   return needsInput(a) ? a.question ? 0 : 1 : working(a) ? 2 : 3
 }
 
-function latestActivity(a: AgentActivity) {
+function latestActivity(a: AgentActivity | OpenBotAgent) {
   return Math.max(a.since, ...a.steps.map(step => step.endedAt ?? step.startedAt))
 }
 
-export function importantAgent(agents: AgentActivity[]) {
+export function importantAgent<T extends AgentActivity | OpenBotAgent>(agents: T[]) {
   return [...agents].sort((a, b) => rank(a) - rank(b) || (needsInput(a) ? a.since - b.since : latestActivity(b) - latestActivity(a)))[0]
 }
 
-export function chooseFlow(rows: FlowRow[], previous: FlowChoice | null): FlowChoice | null {
+export function chooseFlow(rows: FlowRow[], previous: FlowChoice | null, bots: OpenBotAgent[] = [], now = Date.now()): FlowChoice | null {
+  const keptBot = bots.find(a => openBotRowId(a.id) === previous?.rowId)
+  if (keptBot) return { rowId: openBotRowId(keptBot.id), agentId: keptBot.id }
   const kept = rows.find(row => row.id === previous?.rowId)
   if (kept) return { rowId: kept.id, agentId: kept.agents.find(a => a.id === previous?.agentId)?.id ?? importantAgent(kept.agents)?.id ?? null }
   const best = importantAgent(rows.flatMap(row => row.agents))
+  const bot = importantAgent(bots.filter(a => visibleOpenBotAgent(a, now))) ?? (!best && !rows.length ? importantAgent(bots) : undefined)
+  if (bot && (!best || !working(best) && !needsInput(best))) return { rowId: openBotRowId(bot.id), agentId: bot.id }
   const row = (best && rows.find(row => row.agents.some(a => a.id === best.id))) ?? rows[0]
   return row ? { rowId: row.id, agentId: best?.id ?? null } : null
 }
@@ -143,14 +149,25 @@ export function rootAgents(row: FlowRow) {
   return roots.length ? roots : row.agents
 }
 
-export function flowTiles(row: FlowRow | undefined, agent: AgentActivity | undefined, rows: FlowRow[], pulls: PullRequest[]) {
+export function flowTiles(row: FlowRow | undefined, agent: AgentActivity | undefined, rows: FlowRow[], pulls: PullRequest[], bot?: OpenBotAgent, bots: OpenBotAgent[] = [], showOpenBot = false) {
   return {
-    worktrees: rows.length > 0,
-    main: !!row,
-    next: !!agent?.next.length,
+    worktrees: rows.length > 0 || showOpenBot,
+    main: !!row || !!bot,
+    next: !!(agent ?? bot)?.next.length,
     subagents: !!row && subagents(row, agent).length > 0,
     changes: !!row?.tree?.changes && (row.tree.changes.files > 0 || row.tree.changes.additions > 0 || row.tree.changes.deletions > 0),
-    needs: questionsFor(rows, row?.id).length > 0,
+    needs: questionsFor(rows, row?.id).length > 0 || bots.some(a => a.id !== bot?.id && a.state === 'needs-input'),
     pulls: pulls.length > 0
   }
+}
+
+export function flowCounts(rows: FlowRow[], bots: OpenBotAgent[]) {
+  const agents = [...rows.flatMap(r => { const a = importantAgent(r.agents); return a ? [a] : [] }), ...bots]
+  return [
+    { state: 'needs-input', label: 'Needs input', count: agents.filter(a => activityState(a) === 'needs-input').length },
+    { state: 'working', label: 'Working', count: agents.filter(working).length },
+    { state: 'failed', label: 'Failed', count: agents.filter(a => activityState(a) === 'failed').length },
+    { state: 'stopped', label: 'Stopped', count: agents.filter(a => activityState(a) === 'stopped').length },
+    { state: 'idle', label: 'Idle or done', count: agents.filter(a => !['needs-input', 'working', 'failed', 'stopped'].includes(activityState(a))).length }
+  ]
 }

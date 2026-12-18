@@ -95,6 +95,8 @@ export const settingsSchema = section({
     enabled: bool(true),
     agentDone: bool(true),
     agentNeedsInput: bool(true),
+    /** Also about the agents and routines of OpenBot. It has notifications of its own. */
+    openbot: bool(true),
     onlyWhenUnfocused: bool(true),
     sound: bool(false)
   }),

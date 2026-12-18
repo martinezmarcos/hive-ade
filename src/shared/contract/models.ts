@@ -85,6 +85,8 @@ export type SpendRow = TokenCounts & {
   projectId: string | null
   /** Where the agent ran. */
   folder: string
+  /** Ran by an agent of OpenBot. */
+  openbot: boolean
   /** Model replies. */
   messages: number
   /** US dollars at API prices. 0 for a model without a known price: see `StatsState.unpriced`. */
@@ -101,6 +103,7 @@ export type SpendSession = TokenCounts & {
   accountId: string | null
   projectId: string | null
   folder: string
+  openbot: boolean
   branch: string | null
   /** Unix ms. */
   start: number
@@ -115,6 +118,7 @@ export type ActivityRow = {
   projectId: string | null
   agentId: AgentId
   accountId: string | null
+  openbot: boolean
   /** Conversations begun, without the helpers agents start themselves. */
   agentsStarted: number
   /** Time spent working. An estimate for agents read from logs. */
@@ -122,7 +126,7 @@ export type ActivityRow = {
 }
 
 /** Opened by an agent with `gh pr create`. */
-export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: AgentId; accountId: string | null }
+export type PullRequestStat = { url: string; at: number; projectId: string | null; provider: AgentId; accountId: string | null; openbot: boolean }
 
 export type StatsState = {
   /** `scanning` while logs are read for the first time; totals grow meanwhile. */
@@ -248,6 +252,100 @@ export type AgentActivity = {
   question: AgentQuestion | null
   /** Why it failed. */
   failure: string | null
+}
+
+// OpenBot: another app of the user that runs agents. What they do is read from its files. Answering and
+// sending go through its own API, only for agents the user turned "Local scripts" on for, in OpenBot.
+
+/** In the order of the rows and columns of the pictures. The names are those of bloub, the library that draws them. */
+export const OPENBOT_SHAPES = ['cercle', 'galet', 'squircle', 'capsule', 'triangle', 'hexagone', 'nuage', 'carre', 'losange', 'pentagone', 'fantome', 'meduse', 'poulpe'] as const
+export const OPENBOT_EXPRESSIONS = [
+  'neutre', 'attentif', 'surpris', 'excite', 'heureux', 'hilare', 'colere', 'triste', 'effraye', 'mefiant', 'confus', 'curieux', 'fier', 'timide', 'blase', 'somnolent'
+] as const
+export type OpenBotShape = (typeof OPENBOT_SHAPES)[number]
+/** `color` is #rrggbb. */
+export type OpenBotAvatar = { shape: OpenBotShape; expression: (typeof OPENBOT_EXPRESSIONS)[number]; color: string }
+
+export type OpenBotQuestion = {
+  id: string
+  /** A word or two. May be empty. */
+  title: string
+  text: string
+  detail: string | null
+  /** Null takes typed text. */
+  options: { label: string; description: string }[] | null
+  multiple: boolean
+}
+export type OpenBotRequest =
+  | { kind: 'question'; id: string; questions: OpenBotQuestion[] }
+  /** All of it has to be on screen before the user can accept. */
+  | {
+      kind: 'approval'; id: string; about: 'command' | 'file-change' | 'permissions'
+      command: string | null; cwd: string | null; reason: string | null
+      /** Where a file change writes. Null when OpenBot does not know. */
+      folder: string | null
+      /** Paths it wants to read and write, and whether it wants the network. */
+      read: string[]; write: string[]; network: boolean
+    }
+  /** Only OpenBot can take it, such as a password. */
+  | { kind: 'elsewhere'; id: string }
+
+/** `stopped` was interrupted, also by OpenBot closing. `idle` has not worked in the last week. */
+export type OpenBotAgentState = 'working' | 'needs-input' | 'done' | 'failed' | 'stopped' | 'idle'
+export type OpenBotAgent = {
+  id: string
+  name: string
+  /** What it is for, such as "Reviewer". May be empty. */
+  role: string
+  /** Its own face in OpenBot. */
+  avatar: OpenBotAvatar
+  /** Which logo it gets. Null for a provider Hive does not know; `provider` still names it. */
+  agent: AgentId | null
+  provider: string
+  state: OpenBotAgentState
+  /** When it entered that state. Unix ms. */
+  since: number
+  /** The first line of what it was last asked. Empty when idle. */
+  task: string
+  /** The routine that asked it. */
+  routineId: string | null
+  /** Of its last turn, oldest first. Empty when that was over a day ago. */
+  steps: AgentStep[]
+  next: string[]
+  /** In short, what it waits for. Null when that is not known or is secret. */
+  question: string | null
+  /** True when Hive can answer it and send it work: OpenBot is open and has Local scripts on for it. */
+  reachable: boolean
+  /** What it waits for, whole. Empty unless `reachable`. */
+  requests: OpenBotRequest[]
+  failure: string | null
+}
+export type OpenBotRun = {
+  status: 'queued' | 'running' | 'needs-attention' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled'
+  startedAt: number
+  /** Null until it ends. */
+  endedAt: number | null
+  error: string | null
+}
+export type OpenBotRoutine = {
+  id: string
+  name: string
+  agentId: string
+  agentName: string
+  active: boolean
+  /** Such as "Weekdays at 09:00". In `timezone`. */
+  schedule: string
+  timezone: string
+  /** Null when paused or without a schedule. It may be past when OpenBot was closed then. */
+  nextRunAt: number | null
+  lastRun: OpenBotRun | null
+}
+export type OpenBotState = {
+  /** `absent`: not on this computer. `closed`: what it last wrote is shown, and no routine runs. `unreadable`: a version Hive does not understand. */
+  status: 'absent' | 'closed' | 'running' | 'unreadable'
+  /** In the order of OpenBot. */
+  agents: OpenBotAgent[]
+  routines: OpenBotRoutine[]
 }
 
 /** Enough to repaint a terminal. Then apply only `terminal.data` events with `seq` above this one. */

@@ -6,11 +6,12 @@ import { Icon } from './Icons'
 export type Option = { value: string; label: string; icon?: ReactNode }
 
 /** One of a list, on UI SDK's select. */
-export function Choice({ label, value, options, onChange }: { label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
+export function Choice({ label, value, options, onChange, disabled, container }: { label: string; value: string; options: Option[]; onChange: (value: string) => void; disabled?: boolean; container?: Element | null }) {
   return (
     <Select
       items={options.map(({ value, label }) => ({ value, label }))}
       value={value}
+      disabled={disabled}
       onValueChange={(next) => {
         if (typeof next === 'string') onChange(next)
       }}
@@ -20,7 +21,7 @@ export function Choice({ label, value, options, onChange }: { label: string; val
         <SelectValue />
         <Icon name="down" size={13} />
       </SelectTrigger>
-      <SelectContent className="choice-list" sideOffset={4}>
+      <SelectContent className="choice-list" sideOffset={4} container={container}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.icon}

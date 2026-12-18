@@ -6,7 +6,7 @@ import { useAccounts } from '../state/accounts'
 import { report, run, useData } from '../state/data'
 import { watchSnapshot, type LoadFailure } from '../state/snapshot'
 import {
-  agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, localDay, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal,
+  agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, hasOpenBotStats, localDay, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal,
   type Breakdown, type CustomRange, type Period, type SpendTotal, type StatsFilters, type TimeGrouping
 } from '../state/stats'
 import { AgentMark } from './AgentMark'
@@ -61,7 +61,8 @@ export function Stats() {
     filters.provider && (agents.find(agent => agent.id === filters.provider)?.name ?? filters.provider),
     filters.accountId === null ? 'Outside Hive' : filters.accountId && (accounts.find(account => account.id === filters.accountId)?.label ?? filters.accountId),
     filters.projectId === null ? 'Other folders' : filters.projectId && (projects.find(project => project.id === filters.projectId)?.name ?? filters.projectId),
-    filters.model
+    filters.model,
+    filters.source === 'openbot' ? 'OpenBot' : filters.source === 'hive' ? 'Hive and others' : undefined
   ].filter(Boolean).join(' · ')
   const [refreshing, setRefreshing] = useState(false)
   const opened = useRef(false)
@@ -84,6 +85,9 @@ export function Stats() {
     }
     return disconnect
   }, [])
+  useEffect(() => {
+    if (snapshot && !hasOpenBotStats(snapshot)) setFilters(current => current.source ? { ...current, source: undefined } : current)
+  }, [snapshot])
   const scanning = snapshot?.status === 'scanning'
   return (
     <main className="view stats" aria-label="Stats & usage">
@@ -227,6 +231,9 @@ function Report({ snapshot, period, custom, filters, setFilters }: {
           <label>From <input type="date" value={custom.from} onChange={event => useStats.setState({ custom: { ...custom, from: event.currentTarget.value } })} /></label>
           <label>To <input type="date" value={custom.to} onChange={event => useStats.setState({ custom: { ...custom, to: event.currentTarget.value } })} /></label>
         </div>}
+        {hasOpenBotStats(snapshot) && <Choice label="Source" value={filters.source ?? 'all'} options={[
+          { value: 'all', label: 'All' }, { value: 'hive', label: 'Hive and others' }, { value: 'openbot', label: 'OpenBot' }
+        ]} onChange={value => setFilters(current => ({ ...current, source: value === 'openbot' || value === 'hive' ? value : undefined }))} />}
         <Choice label="Agent" value={filters.provider ?? 'all'} options={[
           { value: 'all', label: 'All agents' },
           ...agents.map(({ id, name }) => ({ value: id, label: name, icon: <AgentMark agent={id} size={14} /> }))

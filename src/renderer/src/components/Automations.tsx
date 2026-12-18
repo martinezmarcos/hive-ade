@@ -1,6 +1,6 @@
 import { LoadNote } from './LoadNote'
-import { useState } from 'react'
-import { INBOX_PROVIDERS, nextRunAt, type Automation, type AutomationInput, type AutomationRun, type AutomationTrigger, type InboxProvider } from '@shared/contract'
+import { useEffect, useState } from 'react'
+import { INBOX_PROVIDERS, nextRunAt, type Automation, type AutomationInput, type AutomationRun, type AutomationTrigger, type InboxProvider, type OpenBotState } from '@shared/contract'
 import { hive } from '../api'
 import { clock, DAYS, DEFAULT_TRIGGER, describeTrigger, newDraft, TEMPLATES, useAutomations } from '../state/automations'
 import { report, run, useData } from '../state/data'
@@ -12,6 +12,9 @@ import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
 import { ago } from '../state/time'
+import { clearOpenBotReveal, useOpenBot, useOpenBotReveal } from '../state/openbot'
+import { OpenBotFace } from './OpenBotFace'
+import { nextRoutineRun, routineTimezone } from '../state/openbotRules'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
 
@@ -24,7 +27,10 @@ type Editing = { id: string | null; draft: AutomationInput } | null
 export function Automations() {
   const { automations, runs, loaded, failure } = useAutomations()
   const { projects } = useData()
+  const reveal = useOpenBotReveal(s => s.target)
   const [editing, setEditing] = useState<Editing>(null)
+  const openbot = useOpenBot(!editing)
+  useEffect(() => { if (reveal?.routineId != null) setEditing(null) }, [reveal])
   const toggle = (a: Automation, enabled: boolean) => {
     const { id, nextRunAt: _next, ...input } = a
     run(hive.automations.save(id, { ...input, enabled }))
@@ -86,22 +92,70 @@ export function Automations() {
                   })}
                 </ul>
               )}
-              <h2 className="view-section">Start from an example</h2>
-              <div className="templates">
-                {TEMPLATES.map((t) => (
-                  <button key={t.name} onClick={() => setEditing({ id: null, draft: newDraft(t) })}>
-                    <strong>{t.name}</strong>
-                    <span>{t.about}</span>
-                    <small>{describeTrigger(t.trigger)}</small>
-                  </button>
-                ))}
-              </div>
             </>
           )}
+          {!editing && openbot.failure && <LoadNote failure={openbot.failure}/>}
+          {!editing && <OpenBotRoutines state={openbot.state} loaded={openbot.loaded}/>}
+          {!editing && loaded && !!projects.length && <>
+            <h2 className="view-section">Start from an example</h2>
+            <div className="templates">
+              {TEMPLATES.map((t) => (
+                <button key={t.name} onClick={() => setEditing({ id: null, draft: newDraft(t) })}>
+                  <strong>{t.name}</strong>
+                  <span>{t.about}</span>
+                  <small>{describeTrigger(t.trigger)}</small>
+                </button>
+              ))}
+            </div>
+          </>}
         </div>
       </ScrollArea>
     </main>
   )
+}
+
+function OpenBotRoutines({ state, loaded }: { state: OpenBotState | null; loaded: boolean }) {
+  const [now, setNow] = useState(Date.now)
+  const reveal = useOpenBotReveal(s => s.target)
+  const routines = state?.status === 'running' || state?.status === 'closed' ? state.routines : []
+  useEffect(() => {
+    if (!routines.length) return
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 30_000)
+    return () => clearInterval(timer)
+  }, [routines.length])
+  useEffect(() => {
+    if (!loaded || reveal?.routineId == null) return
+    const row = document.getElementById('openbot-routine-' + reveal.routineId)
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' })
+      row.focus({ preventScroll: true })
+      clearOpenBotReveal(reveal)
+    } else if (state?.status === 'absent' || state?.status === 'unreadable') clearOpenBotReveal(reveal)
+  }, [loaded, reveal, state])
+  if (!routines.length) return null
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return <section className="openbot-routines">
+    <header><h2 className="view-section">OpenBot routines</h2><button onClick={() => run(hive.openbot.open())}>Open OpenBot</button></header>
+    {state?.status === 'closed' && <p className="view-note">OpenBot is closed. Its routines run only while it is open.</p>}
+    <ul className="connections">
+      {routines.map(routine => {
+        const agent = state?.agents.find(a => a.id === routine.agentId)
+        const next = nextRoutineRun(routine, now)
+        const last = routine.lastRun
+        const status = last && ({ queued: 'Queued', running: 'Running', 'needs-attention': 'Needs attention', succeeded: 'Succeeded', failed: 'Failed', interrupted: 'Interrupted', cancelled: 'Cancelled' })[last.status]
+        const at = last && (last.endedAt ?? last.startedAt)
+        const elapsed = at === null ? null : Math.max(0, Math.floor((now - at) / 60_000))
+        const time = elapsed === null ? '' : elapsed < 1 ? 'just now' : elapsed < 60 ? elapsed + ' min ago' : elapsed < 1440 ? Math.floor(elapsed / 60) + ' h ago' : Math.floor(elapsed / 1440) + ' d ago'
+        return <li key={routine.id} id={'openbot-routine-' + routine.id} tabIndex={-1} className="openbot-routine">
+          <strong className="openbot-name"><OpenBotFace avatar={agent?.avatar}/><span>{routine.name}</span></strong>
+          <small>{agent?.name ?? routine.agentName} · {routine.schedule}{routineTimezone(routine.timezone, localZone) ? ' · ' + routine.timezone : ''}</small>
+          <small>{next.label}{next.at !== null ? ' · ' + when(next.at) : ''}</small>
+          {last && <small className={last.status === 'failed' ? 'openbot-run-error' : ''}>{status} · {time}</small>}
+          {last?.error && <p className="openbot-run-error">{last.error}</p>}
+        </li>
+      })}
+    </ul>
+  </section>
 }
 
 const lastRun = (r: AutomationRun) =>

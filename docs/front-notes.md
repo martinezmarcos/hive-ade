@@ -112,3 +112,23 @@ WebGL transparency uses separate color and alpha blend factors to avoid squaring
 ## Agents launched inside a shell
 
 Tabs, pane headings, the project sidebar and palette use the terminal's managed agent or its detected shell agent for the provider mark. Shell-agent detection arrives through the existing terminal snapshot and changed event, so exiting the agent restores the shell icon. This presentation does not create managed-agent status, timing or restart behavior, and closed shell tabs still reopen as shells. The backend detects typed agents on Linux.
+
+
+## OpenBot
+
+Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate log API. Routines are read-only.
+
+Automations shows read-only schedules, missed runs, last-run results and full errors. Notification reveals select the corresponding OpenBot agent or focus its routine. Typecheck and renderer unit tests cover the selection, grouping, counts, missed runs and shared watcher lifecycle. Visual checks and live notification navigation remain to be run in the app.
+
+
+### OpenBot actions
+
+Flow renders all parts of reachable OpenBot questions and approval requests in the selected agent and Needs you. Typed answers are held by request identity across snapshots. Approvals display every requested detail in full and reset their 600 ms Allow guard whenever the request changes. Empty fields are omitted, with an explicit unknown-folder message for file changes. Conflicts keep the controls waiting for a fresh snapshot. Requests that only OpenBot can handle and agents without Local scripts retain the OpenBot link.
+
+Reachable agents can receive a message from Flow, or an editable draft from an Inbox item or Hive worktree. Drafts include only the item title and link, or the worktree folder and branch. The send dialog confirms success and can reveal the recipient in Flow. Stats exposes Source only when OpenBot appears in the snapshot and applies it across spend, sessions, activity and PRs.
+
+The update button uses the glass ink wash, a hairline and a top highlight in every phase. Dark glass uses a 12% ink veil (14% on hover), with just enough shell-colored backing to maintain 4.5:1 text contrast over a white desktop. The backing is calculated from the surface opacity, accent and tint for each state and vanishes as soon as the veil alone meets contrast. A white accent over a white desktop needs some backing at 72% opacity, while the default accent needs none at 80%. Reduced effects uses the solid shell color. The renderer tests cover contrast at 15%, 40%, 72% and 100%, answer completeness, approval timing, draft content and source filtering. Real OpenBot requests and desktop rendering remain to be verified.
+
+### OpenBot faces
+
+Flow, routine rows and the send picker display OpenBot's own avatar from the snapshot. The two bundled WebP sheets are loaded once, and a canvas composites the tinted body and original eyes at 80 × 80 pixels, cached by shape, expression and color. The face reserves its display size while loading and is decorative beside the name. The provider mark is retained in the OpenBot main tile beside its provider name. The ramp, cell mapping and alpha adjustment have unit tests. Visual checks in both themes at 390 px remain outstanding because the sandbox blocked the local development server.
