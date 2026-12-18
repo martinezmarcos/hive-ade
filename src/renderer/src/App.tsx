@@ -25,6 +25,7 @@ import { connectUpdates } from './state/updates'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
+import { connectOpenBotReveal } from './state/openbot'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
 
@@ -111,6 +112,7 @@ export function App() {
   useEffect(connectAutomations, [])
   useEffect(connectUpdates, [])
   useEffect(connectAccounts, [])
+  useEffect(connectOpenBotReveal, [])
   useEffect(watchDocs, [])
   useEffect(() => {
     window.addEventListener('beforeunload', guardUnsaved)

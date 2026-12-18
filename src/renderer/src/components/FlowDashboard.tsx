@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentActivity, PullRequest } from '@shared/contract'
+import type { AgentActivity, OpenBotAgent, OpenBotState, PullRequest } from '@shared/contract'
 import { hive } from '../api'
 import { run } from '../state/data'
-import { activityState, activityTimeLabel, chooseFlow, ended, flowRows, flowTiles, importantAgent, pullSubtitle, questionsFor, quietProjectForChoice, rootAgents, stateLabel, subagents, subtitle, visiblePulls, working, type FlowChoice, type FlowGroup, type FlowRow } from '../state/flow'
+import { activityState, activityTimeLabel, chooseFlow, ended, flowCounts, flowRows, flowTiles, importantAgent, pullSubtitle, questionsFor, quietProjectForChoice, rootAgents, stateLabel, subagents, subtitle, visiblePulls, working, type FlowChoice, type FlowGroup, type FlowRow } from '../state/flow'
 import { showSession } from '../state/projects'
 import { FlowQuestion, FlowStep, StateIcon } from './FlowActivity'
 import { Icon } from './Icons'
+import { AgentMark } from './AgentMark'
+import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
+import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
 
 function rowDetail(row: FlowRow) {
   const a = importantAgent(row.agents)
@@ -14,20 +17,28 @@ function rowDetail(row: FlowRow) {
   if (p) return { state: ended(p) ? 'idle' : 'pull', text: 'PR ' + p.number + ' · ' + pullSubtitle(p) }
   return { state: 'idle', text: 'Nothing running' }
 }
-function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[]; selected?: FlowRow; userRowId: string | null; choose: (row: FlowRow) => void }) {
+function Worktrees({ groups, selected, userRowId, choose, openbot, bots, selectedBot, chooseBot, now }: { groups: FlowGroup[]; selected?: FlowRow; userRowId: string | null; choose: (row: FlowRow) => void; openbot: OpenBotState | null; bots: OpenBotAgent[]; selectedBot?: OpenBotAgent; chooseBot: (a: OpenBotAgent) => void; now: number }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const rows = flowRows(groups)
   const quietProject = quietProjectForChoice(groups, selected?.id, userRowId)
   useEffect(() => {
     if (quietProject) setExpanded(old => new Set([...old, quietProject]))
   }, [quietProject, selected?.id])
-  const agents = rows.flatMap(r => { const a = importantAgent(r.agents); return a ? [a] : [] })
-  const counts = [
-    { state: 'needs-input', label: 'Needs input', count: agents.filter(a => activityState(a) === 'needs-input').length },
-    { state: 'working', label: 'Working', count: agents.filter(working).length },
-    { state: 'failed', label: 'Failed', count: agents.filter(a => activityState(a) === 'failed').length },
-    { state: 'idle', label: 'Idle or done', count: agents.filter(a => !['needs-input', 'working', 'failed'].includes(activityState(a))).length }
-  ]
+  const [botExpanded, setBotExpanded] = useState(false)
+  const botGroups = groupOpenBotAgents(bots, now)
+  const selectedQuiet = !!selectedBot && userRowId === openBotRowId(selectedBot.id) && botGroups.quiet.some(a => a.id === selectedBot.id)
+  useEffect(() => { if (selectedQuiet) setBotExpanded(true) }, [selectedQuiet, selectedBot?.id])
+  const counts = flowCounts(rows, bots)
+  const renderBot = (bot: OpenBotAgent) => {
+    const detail = [stateLabel(bot), bot.task].filter(Boolean).join(' · ')
+    return <li key={bot.id} className="flow-rail-item">
+      <button className="flow-worktree-row" aria-current={selectedBot?.id === bot.id ? 'true' : undefined} onClick={() => chooseBot(bot)}>
+        <StateIcon state={activityState(bot)}/>
+        <span className="flow-row-label"><strong title={bot.name}>{bot.name}</strong><small className={'flow-tone ' + activityState(bot)} title={detail}>{detail}</small></span>
+        {bot.agent && <AgentMark agent={bot.agent} size={14}/>}
+      </button>
+    </li>
+  }
   const renderRow = (row: FlowRow) => {
     const detail = rowDetail(row)
     return <li key={row.id} className="flow-rail-item">
@@ -56,6 +67,16 @@ function Worktrees({ groups, selected, userRowId, choose }: { groups: FlowGroup[
           {expanded.has(group.project.id) && group.quiet.map(renderRow)}
         </ul>
       </section>)}
+      {showsOpenBot(openbot) && (openbot?.status === 'unreadable'
+        ? <p className="flow-muted flow-openbot-note">Hive can't read this version of OpenBot</p>
+        : <section className={'flow-project flow-openbot' + (bots.length ? '' : ' empty-bot')}>
+          <h3><i aria-hidden="true"/>OpenBot {openbot?.status === 'closed' && <small className="flow-muted">Not running</small>}</h3>
+          {(botGroups.active.length > 0 || botGroups.quiet.length > 0) && <ul className="flow-rail">
+            {botGroups.active.map(renderBot)}
+            {!!botGroups.quiet.length && <li className="flow-rail-item"><button className="flow-quiet-button" aria-expanded={botExpanded} onClick={() => setBotExpanded(old => !old)}><Icon name={botExpanded ? 'up' : 'down'} size={15}/>{botGroups.quiet.length} quiet</button></li>}
+            {botExpanded && botGroups.quiet.map(renderBot)}
+          </ul>}
+        </section>)}
     </div>
   </section>
 }
@@ -102,7 +123,7 @@ function MainTile({ row, agent, choose, now }: { row: FlowRow; agent?: AgentActi
     {!agent && !!row.pulls.length && <div className="flow-associated-pulls">{row.pulls.map(p => <PullRow key={p.number} pull={p}/>)}</div>}
   </section>
 }
-function Next({ agent }: { agent: AgentActivity }) {
+function Next({ agent }: { agent: AgentActivity | OpenBotAgent }) {
   return <section className="flow-tile flow-next"><h2>Next</h2><ol>{agent.next.map((text, i) => <li key={i}><StateIcon state="idle"/>{text}</li>)}</ol></section>
 }
 function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity; choose: (row: FlowRow, a: AgentActivity) => void }) {
@@ -112,57 +133,112 @@ function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity;
     </button>)}
   </section>
 }
-function Needs({ rows, selected, choose }: { rows: FlowRow[]; selected?: FlowRow; choose: (row: FlowRow, agent?: AgentActivity) => void }) {
+function BotQuestion({ agent }: { agent: OpenBotAgent }) {
+  return <div className="flow-question"><p>{agent.question || 'It needs you in OpenBot'}</p>
+    <div className="flow-options"><button className="flow-button flow-primary" onClick={() => run(hive.openbot.open())}>Answer in OpenBot</button></div>
+  </div>
+}
+function BotMain({ bot, now }: { bot: OpenBotAgent; now: number }) {
+  return <section className="flow-tile flow-main" key={openBotRowId(bot.id)}>
+    <header className="flow-tile-head"><span className="flow-breadcrumb" title={['OpenBot', bot.role].filter(Boolean).join(' / ')}>
+      {bot.agent && <AgentMark agent={bot.agent}/>}<span>{['OpenBot', bot.role].filter(Boolean).join(' / ')}</span>
+    </span><small className="flow-muted">{bot.provider}</small></header>
+    <div className="flow-main-title">
+      <span className={'flow-tone flow-state-label ' + activityState(bot)}><StateIcon state={activityState(bot)}/>{activityTimeLabel(bot, now)}</span>
+      <h2 className="flow-focus-target" tabIndex={-1} title={bot.name}>{bot.name}</h2>
+      {bot.task && <p className="flow-bot-task" title={bot.task}>{bot.task}</p>}
+      {bot.failure && <p className="flow-tone failed">{bot.failure}</p>}
+    </div>
+    {bot.state === 'needs-input' && <BotQuestion agent={bot}/>}
+    {!!bot.steps.length && <ol className="flow-steps">{bot.steps.map(step => <FlowStep key={step.id} activity={bot} step={step} now={now} openbot/>)}</ol>}
+    {bot.state !== 'needs-input' && <div className="flow-main-actions"><button className="flow-button flow-primary" onClick={() => run(hive.openbot.open())}>Open OpenBot</button></div>}
+  </section>
+}
+function Needs({ rows, selected, choose, bots, selectedBot, chooseBot }: { rows: FlowRow[]; selected?: FlowRow; choose: (row: FlowRow, agent?: AgentActivity) => void; bots: OpenBotAgent[]; selectedBot?: OpenBotAgent; chooseBot: (a: OpenBotAgent) => void }) {
+  const items = [
+    ...questionsFor(rows, selected?.id).map(item => ({ kind: 'hive' as const, ...item })),
+    ...bots.filter(a => a.state === 'needs-input' && a.id !== selectedBot?.id).map(agent => ({ kind: 'openbot' as const, agent }))
+  ].sort((a, b) => a.agent.since - b.agent.since)
   return <section className="flow-tile flow-needs">
     <h2 className="flow-focus-target flow-tone needs-input" tabIndex={-1}><StateIcon state="needs-input"/>Needs you</h2>
-    {questionsFor(rows, selected?.id).map(({ row, agent }) => <div key={agent.id} className="flow-need-item">
-      <h3>{agent.title}</h3>
-      {agent.question ? <FlowQuestion key={agent.question.id} activity={agent}/> : <><p>Needs your input</p><button className="flow-button flow-primary" onClick={() => run(showSession(agent.worktreeId, agent.terminalId))}>Open terminal</button></>}
-      <button className="flow-branch-link" onClick={() => choose(row, agent)} title={row.project.name + ' / ' + row.name}>{row.name}</button>
+    {items.map(item => item.kind === 'openbot' ? <div key={openBotRowId(item.agent.id)} className="flow-need-item">
+      <h3>{item.agent.name}</h3><BotQuestion agent={item.agent}/>
+      <button className="flow-branch-link" onClick={() => chooseBot(item.agent)}>OpenBot / {item.agent.name}</button>
+    </div> : <div key={'hive:' + item.agent.id} className="flow-need-item">
+      <h3>{item.agent.title}</h3>
+      {item.agent.question ? <FlowQuestion key={item.agent.question.id} activity={item.agent}/> : <><p>Needs your input</p><button className="flow-button flow-primary" onClick={() => run(showSession(item.agent.worktreeId, item.agent.terminalId))}>Open terminal</button></>}
+      <button className="flow-branch-link" onClick={() => choose(item.row, item.agent)} title={item.row.project.name + ' / ' + item.row.name}>{item.row.name}</button>
     </div>)}
   </section>
 }
-export function FlowDashboard({ groups, pulls, activityReady }: { groups: FlowGroup[]; pulls: PullRequest[]; activityReady: boolean }) {
+export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotReady }: { groups: FlowGroup[]; pulls: PullRequest[]; activityReady: boolean; openbot: OpenBotState | null; openbotReady: boolean }) {
   const rows = useMemo(() => flowRows(groups), [groups])
+  const bots = openBotAgents(openbot)
   const [choice, setChoice] = useState<FlowChoice | null>(null)
   const [userRowId, setUserRowId] = useState<string | null>(null)
-  const resolved = chooseFlow(rows, choice)
+  const [now, setNow] = useState(Date.now)
+  const reveal = useOpenBotReveal(s => s.target)
+  const resolved = chooseFlow(rows, choice, bots, now)
   useEffect(() => {
-    if (activityReady && (choice || resolved?.agentId) && (resolved?.rowId !== choice?.rowId || resolved?.agentId !== choice?.agentId)) setChoice(resolved)
+    if (activityReady && openbotReady && (choice || resolved?.agentId) && (resolved?.rowId !== choice?.rowId || resolved?.agentId !== choice?.agentId)) setChoice(resolved)
     if (userRowId && resolved?.rowId !== userRowId) setUserRowId(null)
-  }, [activityReady, resolved, choice, userRowId])
+  }, [activityReady, openbotReady, resolved, choice, userRowId])
+  useEffect(() => {
+    if (!reveal || reveal.routineId !== null || !openbotReady) return
+    const bot = bots.find(a => a.id === reveal.agentId)
+    if (bot) {
+      const id = openBotRowId(bot.id)
+      if (resolved?.rowId !== id || userRowId !== id) {
+        setChoice({ rowId: id, agentId: bot.id })
+        setUserRowId(id)
+        return
+      }
+      const heading = document.querySelector<HTMLElement>('.flow-main .flow-focus-target')
+      heading?.scrollIntoView({ block: 'nearest' })
+      heading?.focus({ preventScroll: true })
+      clearOpenBotReveal(reveal)
+    } else if (openbot?.status === 'absent' || openbot?.status === 'unreadable') clearOpenBotReveal(reveal)
+  }, [reveal, bots, openbotReady, openbot?.status, resolved?.rowId, userRowId])
   const row = rows.find(r => r.id === resolved?.rowId)
   const agent = row?.agents.find(a => a.id === resolved?.agentId)
-  const tiles = flowTiles(row, agent, rows, pulls)
-  const [now, setNow] = useState(Date.now)
+  const bot = bots.find(a => openBotRowId(a.id) === resolved?.rowId)
+  const tiles = flowTiles(row, agent, rows, pulls, bot, bots, showsOpenBot(openbot))
   useEffect(() => {
     function tick() { if (!document.hidden) setNow(Date.now()) }
     tick()
-    if (!agent) return
+    if (!agent && !bots.length) return
     const timer = setInterval(tick, 1000)
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
-  }, [agent?.id, agent?.state])
+  }, [agent?.id, agent?.state, bots.length])
   const choose = (row: FlowRow, a = importantAgent(row.agents)) => {
+    if (reveal && reveal.routineId === null) clearOpenBotReveal(reveal)
     setUserRowId(row.id)
     setChoice({ rowId: row.id, agentId: a?.id ?? null })
   }
+  const chooseBot = (a: OpenBotAgent) => {
+    if (reveal && reveal.routineId === null) clearOpenBotReveal(reveal)
+    setUserRowId(openBotRowId(a.id))
+    setChoice({ rowId: openBotRowId(a.id), agentId: a.id })
+  }
   const side = tiles.needs || tiles.changes || tiles.pulls
-  const calm = !!row && !agent?.question && !agent?.steps.length && !tiles.next && !tiles.subagents
+  const selectedAgent = agent ?? bot
+  const calm = !!(row || bot) && !selectedAgent?.question && !selectedAgent?.steps.length && !tiles.next && !tiles.subagents
   return <div className="flow-scroll"><div className={'flow-dashboard' + (side ? ' has-side' : '') + (calm ? ' is-calm' : '')}>
-    {tiles.worktrees && <Worktrees groups={groups} selected={row} userRowId={userRowId} choose={choose}/>}
-    {row && <div className="flow-middle">
-      <MainTile row={row} agent={agent} choose={choose} now={now}/>
-      {(tiles.next || tiles.subagents) && <div className="flow-extras" key={agent?.id}>
-        {tiles.next && agent && <Next agent={agent}/>}
-        {tiles.subagents && agent && <Subagents row={row} agent={agent} choose={choose}/>}
+    {tiles.worktrees && <Worktrees groups={groups} selected={row} userRowId={userRowId} choose={choose} openbot={openbot} bots={bots} selectedBot={bot} chooseBot={chooseBot} now={now}/>}
+    {tiles.main && <div className="flow-middle">
+      {row && <MainTile row={row} agent={agent} choose={choose} now={now}/>}
+      {bot && <BotMain bot={bot} now={now}/>}
+      {(tiles.next || tiles.subagents) && <div className="flow-extras" key={resolved?.rowId + '/' + selectedAgent?.id}>
+        {tiles.next && selectedAgent && <Next agent={selectedAgent}/>}
+        {tiles.subagents && row && agent && <Subagents row={row} agent={agent} choose={choose}/>}
       </div>}
     </div>}
     {side && <div className="flow-side">
-      {tiles.needs && <Needs rows={rows} selected={row} choose={choose}/>}
+      {tiles.needs && <Needs rows={rows} selected={row} choose={choose} bots={bots} selectedBot={bot} chooseBot={chooseBot}/>}
       {tiles.changes && row && <Changes row={row} key={row.id}/>}
       {tiles.pulls && <section className="flow-tile flow-pulls"><h2>Pull requests</h2><div className="flow-pull-list">{visiblePulls(pulls).map(p => <PullRow key={p.projectId + ':' + p.number} pull={p} project={groups.find(g => g.project.id === p.projectId)?.project.name}/>)}</div></section>}
     </div>}
-    {!row && !side && <p className="flow-muted">No worktrees yet.</p>}
+    {!tiles.worktrees && !side && <p className="flow-muted">No worktrees yet.</p>}
   </div></div>
 }

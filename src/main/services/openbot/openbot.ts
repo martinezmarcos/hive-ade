@@ -173,7 +173,9 @@ export class OpenBot {
       next: [],
       steps: notes.map((note, i) => {
         const last = going && i === notes.length - 1
-        const lines = note.text.trim() === note.title ? [] : textLines(note.text)
+        // The title is its first line already, unless that was too long to show whole.
+        const text = note.text.trim()
+        const lines = text === note.title ? [] : textLines(text.startsWith(`${note.title}\n`) ? text.slice(note.title.length + 1) : text)
         return {
           id: note.id, title: note.title, status: last && !note.endedAt ? 'working' : 'done', startedAt: note.startedAt,
           endedAt: note.endedAt ?? (last ? null : (notes[i + 1]?.startedAt ?? turn.endedAt)), lines: lines.slice(-VISIBLE_LINES), more: lines.length > VISIBLE_LINES

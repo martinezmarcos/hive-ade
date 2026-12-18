@@ -112,3 +112,10 @@ WebGL transparency uses separate color and alpha blend factors to avoid squaring
 ## Agents launched inside a shell
 
 Tabs, pane headings, the project sidebar and palette use the terminal's managed agent or its detected shell agent for the provider mark. Shell-agent detection arrives through the existing terminal snapshot and changed event, so exiting the agent restores the shell icon. This presentation does not create managed-agent status, timing or restart behavior, and closed shell tabs still reopen as shells. The backend detects typed agents on Linux.
+
+
+## OpenBot
+
+Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate read-only API, and questions and routines can only be opened in OpenBot.
+
+Automations shows read-only schedules, missed runs, last-run results and full errors. Notification reveals select the corresponding OpenBot agent or focus its routine. Typecheck and renderer unit tests cover the selection, grouping, counts, missed runs and shared watcher lifecycle. Visual checks and live notification navigation remain to be run in the app.

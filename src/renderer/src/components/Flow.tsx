@@ -5,6 +5,7 @@ import { useData, run } from '../state/data'
 import { activityState, buildFlow } from '../state/flow'
 import { watchSnapshot, type LoadFailure } from '../state/snapshot'
 import { FlowDashboard } from './FlowDashboard'
+import { useOpenBot } from '../state/openbot'
 
 // A watch may still be reading the activity files when the view closes.
 let activityLifecycle: Promise<unknown> = Promise.resolve()
@@ -16,6 +17,7 @@ function activityRequest<T>(request: () => Promise<T>): Promise<T> {
 
 export function Flow() {
   const projects = useData(s => s.projects)
+  const openbot = useOpenBot()
   const [activities, setActivities] = useState<AgentActivity[]>([])
   const [pulls, setPulls] = useState<PullsState | null>(null)
   const [failure, setFailure] = useState<LoadFailure | null>(null)
@@ -83,7 +85,8 @@ export function Flow() {
     <h1 className="flow-sr">Flow</h1>
     {failure && <p className="flow-load-error">{failure.message} <button onClick={failure.retry}>Retry</button></p>}
     {pullsFailure && <p className="flow-load-error">{pullsFailure.message} <button onClick={pullsFailure.retry}>Retry</button></p>}
-    <FlowDashboard groups={roots} pulls={pulls?.pulls ?? []} activityReady={activityReady} />
+    {openbot.failure && <p className="flow-load-error">{openbot.failure.message} <button onClick={openbot.failure.retry}>Retry</button></p>}
+    <FlowDashboard groups={roots} pulls={pulls?.pulls ?? []} activityReady={activityReady || !!failure} openbot={openbot.state} openbotReady={openbot.loaded} />
     <div className="flow-sr" role="status">{announcement}</div>
   </main>
 }

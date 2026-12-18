@@ -3211,3 +3211,24 @@ button.link {
 @media (prefers-reduced-motion: reduce) {
   .flow *, .flow *::before { animation: none !important; transition: none !important }
 }
+
+/* OpenBot is read-only, using the existing Flow rail and automation surfaces. */
+.flow-openbot h3 small { font-size: .8em; font-weight: 400; margin-left: auto }
+.flow-openbot-note { margin-top: 12px !important }
+.flow-bot-task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; user-select: text; }
+.flow-openbot .flow-worktree-row > .agent-mark { margin-left: auto; flex: none }
+.flow-dashboard:not(:has(.flow-middle)):not(.has-side) { grid-template-columns: minmax(0, 1fr) }
+.openbot-routines > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 26px; margin-bottom: 10px }
+.openbot-routines > header h2 { margin: 0 }
+.openbot-routines > header button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--wash); border-radius: 8px }
+.openbot-routines > .view-note { margin-bottom: 10px }
+.openbot-routine { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.openbot-routine small { color: var(--muted) }
+.openbot-routine .openbot-run-error { color: var(--red); white-space: pre-wrap; user-select: text }
+.flow-openbot.empty-bot h3::after { display: none }
+
+
+@container (width >= 1080px) {
+  .flow-dashboard.has-side:not(:has(.flow-middle)) { grid-template-columns: minmax(0, 372fr) minmax(0, 992fr) }
+  .flow-dashboard.has-side:not(:has(.flow-worktrees)) { grid-template-columns: minmax(0, 1fr) }
+}

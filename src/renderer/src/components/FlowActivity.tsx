@@ -12,7 +12,7 @@ export function StateIcon({ state }: { state: string }) {
   if (state === 'failed') return <span className="flow-symbol failed" aria-hidden="true"><Icon name="close" size={14}/></span>
   return <span className={'flow-symbol ' + state} aria-hidden="true"><i/></span>
 }
-export function FlowStep({ activity, step, now }: { activity: AgentActivity; step: AgentStep; now: number }) {
+export function FlowStep({ activity, step, now, openbot = false }: { activity: Pick<AgentActivity, 'id'>; step: AgentStep; now: number; openbot?: boolean }) {
   const [pin, setPin] = useState(step.status === 'working')
   const [full, setFull] = useState(false)
   const [log, setLog] = useState<StepLine[] | null>(null)
@@ -29,7 +29,7 @@ export function FlowStep({ activity, step, now }: { activity: AgentActivity; ste
       if (!live || reading || document.hidden) return
       reading = true
       try {
-        const lines = await hive.activity.log(activity.id, step.id)
+        const lines = await (openbot ? hive.openbot.log(activity.id, step.id) : hive.activity.log(activity.id, step.id))
         if (live) { setLog(lines); setError('') }
       } catch (e) {
         if (live) setError(e instanceof Error ? e.message : String(e))
@@ -49,7 +49,7 @@ export function FlowStep({ activity, step, now }: { activity: AgentActivity; ste
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [activity.id, step.id, running, open, full, retry])
+  }, [activity.id, step.id, running, open, full, retry, openbot])
   const lines = full && log ? log : step.lines.slice(-6)
   return <li>
     <button className="flow-step" aria-expanded={open} aria-label={step.title + ', ' + step.status} onClick={() => setPin(!open)}>

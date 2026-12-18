@@ -76,10 +76,10 @@ describe('OpenBot', () => {
     agent('ada')
     agent('leo')
     turn('t1', 'ada')
-    message('t1', 'ada', 'assistant', 'commentary', { text: 'Looking at the files' })
+    message('t1', 'ada', 'assistant', 'commentary', { text: 'Looking at the files\n- two of them' })
     const bot = start()
     const first = await bot.api.watch()
-    expect(first).toMatchObject({ status: 'running', agents: [{ id: 'ada', state: 'working', agent: 'opencode', task: 'Do t1', steps: [{ title: 'Looking at the files', status: 'working' }] }, { id: 'leo', state: 'idle' }] })
+    expect(first).toMatchObject({ status: 'running', agents: [{ id: 'ada', state: 'working', agent: 'opencode', task: 'Do t1', steps: [{ title: 'Looking at the files', status: 'working', lines: [{ text: '- two of them' }] }] }, { id: 'leo', state: 'idle' }] })
     expect(notices).toEqual([])
 
     activity('t1', 'ada', 'prompt.requested', 'q1')
