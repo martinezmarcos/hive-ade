@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SpendRow, StatsState } from '@shared/contract'
-import { groupSpend, localDay, periodRange, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal } from './stats'
+import { agentUsage, cacheShare, dailyIntensity, formatShare, groupSpend, localDay, periodRange, shortCost, shortNumber, summarizeStats, timeSpend, tokenTotal } from './stats'
 
 const now = new Date(2026, 2, 10, 12).getTime()
 const row = (overrides: Partial<SpendRow> = {}): SpendRow => ({
@@ -169,4 +169,39 @@ it('groups by local calendar month across a year boundary and keeps empty months
 it('formats compact token counts and dollar amounts', () => {
   expect([0, 999, 1250, 1_234_000, 2_340_000_000].map(shortNumber)).toEqual(['0', '999', '1.3K', '1.2M', '2.3B'])
   expect([0, 0.004, 3.4, 1234.56].map(shortCost)).toEqual(['$0.00', '<$0.01', '$3.40', '$1,234.56'])
+})
+
+it('counts only days with tokens and assigns relative daily intensity levels', () => {
+  const snapshot = { ...state, spend: [
+    row({ day: '2026-03-04', input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
+    row({ day: '2026-03-05', input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }),
+    row({ day: '2026-03-06', input: 5, output: 0, cacheRead: 0, cacheWrite: 0 }),
+    row({ day: '2026-03-07', input: 7, output: 0, cacheRead: 0, cacheWrite: 0 }),
+    row({ day: '2026-03-10' })
+  ] }
+  const intensity = dailyIntensity(summarizeStats(snapshot, 'week', {}, now), null)
+  expect(intensity.activeDays).toBe(4)
+  expect(intensity.best?.day).toBe('2026-03-10')
+  expect(intensity.days.map(day => day.level)).toEqual([0, 1, 2, 3, 0, 0, 4])
+  const empty = dailyIntensity(summarizeStats(snapshot, 'week', { model: 'missing' }, now), null)
+  expect(empty.activeDays).toBe(0)
+  expect(empty.best).toBeUndefined()
+  expect(empty.days.every(day => day.level === 0)).toBe(true)
+})
+
+it('computes cache share from input categories and reserves 100% for exact shares', () => {
+  expect(cacheShare(row())).toBe(3 / 8)
+  expect(cacheShare(row({ input: 0, cacheRead: 0, cacheWrite: 0 }))).toBe(0)
+  expect(formatShare(cacheShare(row({ input: 1, cacheRead: 9999, cacheWrite: 0 })))).toBe('99.9%')
+  expect(formatShare(cacheShare(row({ input: 0, cacheRead: 9999, cacheWrite: 0 })))).toBe('100%')
+})
+
+it('compares every agent while respecting the other filters', () => {
+  const ids = ['claude', 'codex', 'antigravity'] as const
+  const compared = agentUsage(state, [...ids], 'week', { provider: 'claude' }, now)
+  expect(compared.map(agent => [agent.id, agent.share, agent.model, agent.sessions.length])).toEqual([
+    ['claude', 0.5, 'opus', 1], ['codex', 0.5, 'nova', 1], ['antigravity', 0, undefined, 0]
+  ])
+  expect(agentUsage(state, [...ids], 'week', { provider: 'codex', accountId: 'a' }, now).map(agent => agent.share)).toEqual([1, 0, 0])
+  expect(agentUsage(state, [...ids], 'week', { model: 'missing' }, now).map(agent => agent.share)).toEqual([0, 0, 0])
 })

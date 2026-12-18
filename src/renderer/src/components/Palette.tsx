@@ -137,10 +137,10 @@ function Everything({ filesOnly }: { filesOnly: boolean }) {
   if (w && (filesOnly || query)) items.push(...files.map((path) => fileItem(w.id, path, close)))
   if (!filesOnly) {
     for (const id of COMMANDS)
-      if (includes(KEYBINDINGS[id].title, query))
+      if (includes(id === 'stats.open' ? 'Stats & usage' : KEYBINDINGS[id].title, query))
         items.push({
           id,
-          label: KEYBINDINGS[id].title,
+          label: id === 'stats.open' ? 'Stats & usage' : KEYBINDINGS[id].title,
           group: 'Commands',
           note: keyNote(id),
           icon: <Icon name="chevron" size={14} />,

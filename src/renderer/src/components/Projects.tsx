@@ -60,7 +60,7 @@ export function Projects({ active }: { active?: string }) {
         </button>
         <button aria-current={view === 'stats'} title={hint('stats.open')} onClick={() => showView('stats')}>
           <Icon name="stats" />
-          <span>Stats</span>
+          <span>Stats &amp; usage</span>
         </button>
       </nav>
       <header className="side-heading">
