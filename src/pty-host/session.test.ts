@@ -1,0 +1,45 @@
+import { afterEach, expect, it } from 'vitest'
+import type { HostEvent } from './protocol'
+import { Session } from './session'
+
+let session: Session | null = null
+afterEach(() => session?.write('\x03'))
+
+/** Asks where the cursor is when told to, and prints what it hears. */
+const ASKS = `stty -echo -icanon; echo ready; read go; printf 'ab\\033[6n'; IFS= read -r -d R -t 3 heard; printf '<%s>' "\${heard#?}"; sleep 5`
+
+function start() {
+  const events: HostEvent[] = []
+  session = new Session({ id: 't', file: 'bash', args: ['--norc', '-c', ASKS], cwd: '/', cols: 80, rows: 24, scrollback: 100, env: { PATH: process.env['PATH'] ?? '' } }, (event) => events.push(event))
+  return { session, sent: () => events.flatMap((e) => (e.event === 'data' ? [e.data] : [])).join('') }
+}
+const until = async (test: () => unknown) => {
+  const end = Date.now() + 4000
+  while (!test()) {
+    if (Date.now() > end) throw new Error('Too late.')
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+}
+const screen = async (of: Session) => (await of.snapshot()).replace(/\r?\n/g, ' ')
+
+it.skipIf(process.platform === 'win32')('answers what a program asked just before a window attached', async () => {
+  const { session, sent } = start()
+  for (let i = 0; i < 400 && !(await screen(session)).includes('ready'); i++) await new Promise((resolve) => setTimeout(resolve, 10))
+  session.write('\r')
+  // The question is here and waits to be merged with more. From now on the window gets it only as part of the snapshot.
+  await until(() => (session as unknown as { batch: string }).batch.includes('[6n'))
+  await session.attach()
+  await until(() => sent().includes('>'))
+  expect(sent()).toContain('<[2;3>')
+})
+it.skipIf(process.platform === 'win32')('leaves to the window what a program asks while it is attached', async () => {
+  const { session, sent } = start()
+  await session.attach()
+  await until(() => sent().includes('ready'))
+  session.write('\r')
+  await until(() => sent().includes('[6n'))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  session.write('\x1b[9;9R')
+  await until(() => sent().includes('>'))
+  expect(sent()).toContain('<[9;9>')
+})
