@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
@@ -10,7 +10,7 @@ import type { JsonFile } from '../json-file'
 import type { Env } from '../shell-env'
 import { claude } from './claude'
 import { codex } from './codex'
-import type { Driver, SignIn, Tool } from './driver'
+import type { Driver, Identity, SignIn, Tool } from './driver'
 import { mark, pointer, shellEnv } from './shell'
 
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000
@@ -63,6 +63,7 @@ export class Accounts {
   constructor(private readonly deps: Deps) {}
 
   start(): void {
+    void this.connect()
     void this.point().catch((error: unknown) => console.error('[hive] could not tell shells which account to use', error))
     const tick = () => {
       if (Date.now() - this.refreshedAt < this.deps.settings().accounts.usageRefreshMinutes * 60_000) return
@@ -112,6 +113,11 @@ export class Accounts {
   private inUse = (provider: Managed, base: Env): string | null => {
     const { folderVariable } = DRIVERS[provider]
     return this.envOf(provider, this.activeId(provider))[folderVariable] ?? base[folderVariable] ?? null
+  }
+
+  private async connect(): Promise<void> {
+    const base = await this.deps.env
+    for (const { id, provider } of this.deps.store.value.managed) if (existsSync(this.folder(id))) (DRIVERS[provider] as Driver).connect?.(this.folder(id), base)
   }
 
   /** Tells the shells that are already open. */
@@ -227,11 +233,26 @@ export class Accounts {
     )
   }
 
+  /** The browser signs in again with the account it has open, without asking which one. */
+  private async refuseRepeated(provider: Managed, { email, plan, workspace }: Identity): Promise<void> {
+    if (!email) return
+    const ids = [systemId(provider), ...this.deps.store.value.managed.filter((r) => r.provider === provider).map((r) => r.id)]
+    for (const id of ids) {
+      const other: Identity | null = await this.tool(provider, id).then((tool) => DRIVERS[provider].identity(tool))
+        // The CLI may not answer now. What it said last still counts.
+        .catch(() => this.known?.find((a) => a.id === id && a.status === 'signed-in') ?? null)
+      if (other?.email?.toLowerCase() !== email.toLowerCase()) continue
+      if (workspace && other.workspace ? workspace !== other.workspace : plan !== other.plan) continue
+      throw new Error(`Your browser signed in as ${email}, which is already here. Sign out there, or switch to the other account, and try again.`)
+    }
+  }
+
   private async signedIn(provider: Managed, id: string): Promise<void> {
     const identity = await DRIVERS[provider].identity(await this.tool(provider, id))
     if (!identity) throw new Error('The sign-in did not finish.')
+    await this.refuseRepeated(provider, identity)
     const { store } = this.deps
-    const record: Record_ = { id, provider, ...identity }
+    const record: Record_ = { id, provider, email: identity.email, plan: identity.plan }
     store.set({ ...store.value, managed: [...store.value.managed, record] })
     store.flush()
     // A read that began before this would not have the new account.

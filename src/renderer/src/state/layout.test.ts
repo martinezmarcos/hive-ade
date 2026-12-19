@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { HiveError, type WorktreeLayout } from '@shared/contract'
+import { HiveError, type PaneNode, type WorktreeLayout } from '@shared/contract'
 import { leaf, leaves, makeTab, split } from './tree'
 
 globalThis.window ??= { addEventListener: () => {} } as never
 const { hive } = await import('../api')
 const { useData } = await import('./data')
-const { canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
+const { addTerminal, adoptBeside, canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
 
 const worktree = 'worktree'
 const terminal = (id: string) => ({
@@ -34,6 +34,28 @@ it('ends a split pane and keeps the last pane when it closes the tab', async () 
   await closePanes(worktree, last, last.activePaneId)
   expect(hive.terminals.close).toHaveBeenCalledWith('b', { keep: true })
   expect(canReopen(worktree)).toBe(true)
+})
+
+it('shares the space equally each time a pane is added, whatever the sizes were', async () => {
+  const tab = setup('a', 'b')
+  setLayout(worktree, { tabs: [{ ...tab, root: { ...tab.root, ratio: 0.8 } as never }], activeTabId: tab.id })
+  const create = vi.spyOn(hive.terminals, 'create').mockResolvedValue(terminal('c'))
+  await addTerminal(worktree, 'claude', { direction: 'row', accountId: 'work' })
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'claude', accountId: 'work' }))
+  const widths = (node: PaneNode, width = 1): number[] =>
+    node.type === 'leaf' ? [width] : [...widths(node.children[0], width * node.ratio), ...widths(node.children[1], width * (1 - node.ratio))]
+  for (const width of widths(layoutFor(worktree)!.tabs[0]!.root)) expect(width).toBeCloseTo(1 / 3)
+})
+
+it('puts an agent that another one opened beside it, and leaves the focus where it was', () => {
+  const tab = setup('a', 'b')
+  const event = { terminalId: 'c', worktreeId: worktree, besideId: 'a', direction: 'row' as const }
+  useData.setState({ terminals: ['a', 'b', 'c'].map(terminal) })
+  adoptBeside(event)
+  adoptBeside(event)
+  const [shown] = layoutFor(worktree)!.tabs
+  expect(leaves(shown!.root).map((p) => p.content.kind === 'terminal' && p.content.terminalId)).toEqual(['a', 'c', 'b'])
+  expect(shown!.activePaneId).toBe(tab.activePaneId)
 })
 
 it('ends the old terminal when restarting an agent', async () => {

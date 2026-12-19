@@ -40,6 +40,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'terminal.data': true,
   'terminal.changed': true,
   'terminal.closed': true,
+  'terminal.opened': true,
   'terminal.reveal': true,
   'pulls.changed': true,
   'activity.changed': true,

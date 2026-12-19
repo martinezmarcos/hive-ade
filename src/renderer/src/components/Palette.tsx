@@ -5,6 +5,8 @@ import { create } from 'zustand'
 import { bindingsFor, formatChord, HiveError, KEYBINDINGS, type ActionId, type GitBranch } from '@shared/contract'
 import { hive } from '../api'
 import { action } from '../state/actions'
+import { accountChoices } from '../state/accountRules'
+import { useAccounts } from '../state/accounts'
 import { data, run, useData } from '../state/data'
 import { addTerminal, openContent } from '../state/layout'
 import { terminalIdentity } from '../state/terminalIdentity'
@@ -70,21 +72,26 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
   const order = agents
     .filter((a) => a.binaryPath && settings.agents[a.id].enabled)
     .sort((a, b) => Number(b.id === settings.agents.default) - Number(a.id === settings.agents.default))
-  const start = (agent: (typeof agents)[number] | null) => () => {
+  const { accounts } = useAccounts.getState()
+  const start = (agent: (typeof agents)[number] | null, accountId?: string) => () => {
     after?.()
     showView('work')
-    run(addTerminal(worktreeId, agent?.id ?? null))
+    run(addTerminal(worktreeId, agent?.id ?? null, accountId ? { accountId } : {}))
   }
   return [
     { id: 'terminal', label: 'Terminal', group: 'Open', icon: <AgentMark />, note: keyNote('tab.newTerminal'), run: start(null) },
-    ...order.map((a) => ({
-      id: 'agent:' + a.id,
-      label: a.name,
-      group: 'Open',
-      icon: <AgentMark agent={a.id} />,
-      note: a.id === settings.agents.default ? keyNote('tab.newAgent') : undefined,
-      run: start(a)
-    })),
+    ...order.flatMap((a): Item[] => {
+      const choices = accountChoices(accounts, a.id)
+      return (choices.length ? choices : [undefined]).map((account) => ({
+        id: 'agent:' + a.id + (account ? ':' + account.id : ''),
+        label: a.name,
+        detail: account?.label,
+        group: 'Open',
+        icon: <AgentMark agent={a.id} />,
+        note: a.id === settings.agents.default && (!account || account.active) ? keyNote('tab.newAgent') : undefined,
+        run: start(a, account?.id)
+      }))
+    }),
     ...settings.general.quickCommands.map((entry, index) => ({
       id: `quick:${index}:${entry.id}`,
       label: entry.name,
@@ -106,7 +113,7 @@ function Everything({ filesOnly }: { filesOnly: boolean }) {
   const files = useFiles(filesOnly || query ? w?.id : undefined, query, filesOnly ? 80 : 12)
   const items: Item[] = []
   if (!filesOnly) {
-    if (w) items.push(...sessionItems(w.id, close).filter((i) => includes('new ' + i.label, query)))
+    if (w) items.push(...sessionItems(w.id, close).filter((i) => includes('new ' + i.label + ' ' + (i.detail ?? ''), query)))
     if (w) data().settings.general.openIn.forEach((entry, index) => {
       const label = 'Open in ' + entry.name
       if (includes(label, query)) items.push({ id: 'open-in:' + index, label, group: 'Worktree', icon: <Icon name="link" />,

@@ -4,7 +4,7 @@ import type { Account, AccountUsage, ProviderId, SignInState, UsageWindow } from
 import { ask } from '../components/Dialogs'
 import { hive } from '../api'
 import { data, report } from './data'
-import { restartAgent } from './layout'
+import { adoptBeside, restartAgent } from './layout'
 import { showSession } from './projects'
 import { accountSwitchTerminals } from './accountRules'
 
@@ -35,6 +35,7 @@ export function connectAccounts() {
       const over = state.phase === 'done' || state.phase === 'cancelled'
       useAccounts.setState((s) => ({ signIns: { ...s.signIns, [provider]: over ? undefined : { id: signInId, state } } }))
     }),
+    hive.on('terminal.opened', adoptBeside),
     hive.on('terminal.reveal', ({ worktreeId, terminalId }) => void showSession(worktreeId, terminalId).catch(report))
   ]
   hive.usage.list().then((usage) => {

@@ -3,8 +3,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { UsageWindow } from '@shared/contract'
 import { runCommand, startCommand } from '../command'
+import type { Env } from '../shell-env'
 import { planName, type Driver, type Tool } from './driver'
-import { share } from './share'
+import { share, shareFolder } from './share'
 
 const SHARED = ['settings.json', 'CLAUDE.md', 'agents', 'commands', 'hooks', 'keybindings.json', 'output-styles', 'plugins', 'projects', 'rules', 'skills', 'themes']
 
@@ -117,16 +118,19 @@ function askUsage({ file, env, cwd }: Tool): Promise<{ rate_limits_available?: b
   })
 }
 
+const usual = (env: Env): string => env['CLAUDE_CONFIG_DIR'] || join(env['HOME'] ?? homedir(), '.claude')
+
 export const claude: Driver = {
   folderVariable: 'CLAUDE_CONFIG_DIR',
   home: '.claude',
 
   prepare(folder, env) {
     const own = env['CLAUDE_CONFIG_DIR']
-    const from = own || join(env['HOME'] ?? homedir(), '.claude')
+    const from = usual(env)
     // Conversations are shared, which is what lets one go on under another account.
     mkdirSync(join(from, 'projects'), { recursive: true })
     share(from, folder, SHARED)
+    this.connect!(folder, env)
     let before: Record<string, unknown> | null = null
     try {
       before = json(readFileSync(own ? join(own, '.claude.json') : `${from}.json`, 'utf8'))
@@ -137,13 +141,17 @@ export const claude: Driver = {
     writeFileSync(join(folder, '.claude.json'), JSON.stringify(start), { mode: 0o600 })
   },
 
+  // Claude Code lists here the sessions that run, and looks here for the ones it can message.
+  connect: (folder, env) => shareFolder(usual(env), folder, 'sessions'),
+
   async identity(tool) {
     const { stdout } = await run(tool, ['auth', 'status'])
     const status = json(stdout)
     if (!status) throw new Error('Claude Code did not say who is signed in. Update it and try again.')
     if (!status['loggedIn']) return null
     const email = status['email']
-    return { email: typeof email === 'string' ? email : null, plan: planName(status['subscriptionType']) }
+    const workspace = status['orgId']
+    return { email: typeof email === 'string' ? email : null, plan: planName(status['subscriptionType']), workspace: typeof workspace === 'string' ? workspace : null }
   },
 
   async usage(tool) {

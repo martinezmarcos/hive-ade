@@ -23,7 +23,9 @@ const agentSettings = section({
   args: z.array(z.string()).catch([]),
   env: z.record(z.string(), z.string()).catch({}),
   /** `full-access` skips the agent's own permission prompts. Off unless the user opts in. */
-  permissions: pick(['ask', 'full-access'], 'ask')
+  permissions: pick(['ask', 'full-access'], 'ask'),
+  /** The whole command line when another agent opens this one, in place of the command, arguments and permissions above. Empty uses those. */
+  calledAs: z.array(z.string()).catch([])
 })
 
 export const settingsSchema = section({

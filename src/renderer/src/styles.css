@@ -597,6 +597,23 @@ p {
   font-weight: 550;
   color: var(--ink);
 }
+.pane-heading small,
+.menu button small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.pane-heading small {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+.menu button small {
+  margin-left: auto;
+  padding-left: 14px;
+  max-width: 24ch;
+}
 .pane-heading .tool {
   width: 22px;
   height: 23px;
