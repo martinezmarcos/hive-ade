@@ -17,7 +17,9 @@ Options:
   --name <name>      what it is called. Claude Code agents message each other by this name.
   --down             below this pane, not beside it
 
-It knows nothing of this conversation, so say everything it needs, and whom to tell when it is done.
+It knows nothing of this conversation, so say everything it needs. When both are Claude Code, Hive asks it
+to send you its result, and the answer of this command says so. Show that result to the user when it comes.
+If the answer does not say so, the result stays in its own pane.
 The command it starts with is the one the user chose in Hive's settings, under Agents.`
 
 export type AgentCall = { agentId: AgentId; account: string | null; name: string | null; down: boolean; prompt: string }
@@ -45,6 +47,15 @@ export function parseCall([agent = '', ...words]: string[]): AgentCall {
 }
 
 /**
+ * Told by address and not by name, because Claude Code renames a conversation as it goes. On Windows it
+ * is a pipe, which messages are not sent to by path.
+ */
+const reportTo = (socket: string): string | null =>
+  /^\/[\w./@+-]+\.sock$/.test(socket)
+    ? `(Added by Hive: another Claude Code session opened you for this. When you are done, or if you cannot go on, send it your full result with SendMessage, to "uds:${socket}". The user reads it there, not here. If the message cannot be sent, leave the result here.)`
+    : null
+
+/**
  * A shell script that leaves its arguments in a file and waits for the answer in another, so it needs no
  * program of Hive's and goes on working in terminals that are older than this window.
  */
@@ -54,7 +65,7 @@ dir='${dir.replaceAll('\\', '/').replaceAll("'", "'\\''")}'
 [ -n "$HIVE_TERMINAL_ID" ] || { echo 'hive-agent works in the terminals of Hive.' >&2; exit 2; }
 call=$(mktemp "$dir/XXXXXXXX") || exit 1
 trap 'rm -f "$call" "$call.ask" "$call.ok" "$call.no"' EXIT
-printf '%s\\0' "$HIVE_TERMINAL_ID" "$@" > "$call" && mv "$call" "$call.ask" || exit 1
+printf '%s\\0' "$HIVE_TERMINAL_ID" "$CLAUDE_CODE_MESSAGING_SOCKET" "$@" > "$call" && mv "$call" "$call.ask" || exit 1
 tries=0
 while [ $tries -lt 150 ]; do
   if [ -f "$call.ok" ]; then cat "$call.ok"; exit 0; fi
@@ -120,8 +131,8 @@ export class AgentCalls {
     this.watcher?.close()
   }
 
-  private async reply(call: string, [caller = '', ...args]: string[]): Promise<void> {
-    const [end, text] = await this.answer(caller, args).then(
+  private async reply(call: string, [caller = '', socket = '', ...args]: string[]): Promise<void> {
+    const [end, text] = await this.answer(caller, args, socket).then(
       (text) => ['ok', text] as const,
       (error: unknown) => ['no', error instanceof Error ? error.message : String(error)] as const
     )
@@ -133,7 +144,7 @@ export class AgentCalls {
     }
   }
 
-  async answer(caller: string, args: string[]): Promise<string> {
+  async answer(caller: string, args: string[], socket = ''): Promise<string> {
     if (!args.length || /^(-h|--help|help)$/.test(args[0]!)) return HELP
     if (args[0] === 'list') return this.list()
     const call = parseCall(args)
@@ -147,14 +158,17 @@ export class AgentCalls {
     let name = call.name
     for (let n = 1; !name; n++) if (!open.some((t) => t.title === `${call.agentId}-${n}`)) name = `${call.agentId}-${n}`
     const account = call.account === null ? null : await this.find(call.agentId, call.account)
-    const { id } = await this.deps.terminals.openCalled({ worktreeId: from.worktreeId, agentId: call.agentId, accountId: account?.id ?? null, name, prompt: call.prompt })
+    const report = call.agentId === 'claude' && call.prompt ? reportTo(socket) : null
+    const prompt = report ? `${call.prompt}\n\n${report}` : call.prompt
+    const { id } = await this.deps.terminals.openCalled({ worktreeId: from.worktreeId, agentId: call.agentId, accountId: account?.id ?? null, name, prompt })
     // After the last one it opened, so they stand in the order they came.
     const besideId = alive.filter(([, by]) => by === caller).at(-1)?.[0] ?? caller
     this.opened.set(id, caller)
     this.deps.emit('terminal.opened', { terminalId: id, worktreeId: from.worktreeId, besideId, direction: call.down ? 'column' : 'row' } satisfies HiveEvents['terminal.opened'])
     return [
       `Opened ${this.deps.nameOf(call.agentId)} as ${name}${account ? `, with the account ${account.label}` : ''}.`,
-      ...(call.agentId === 'claude' ? [`Claude Code agents can message it by that name with SendMessage, once it has started.`] : [])
+      ...(call.agentId === 'claude' ? [`Claude Code agents can message it by that name with SendMessage, once it has started.`] : []),
+      ...(report ? ['It was asked to send you its result when it is done. Show it to the user then.'] : [])
     ].join('\n')
   }
 
