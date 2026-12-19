@@ -15,6 +15,9 @@ if (process.platform === 'linux' && !/gnome|kde|xfce|unity|cinnamon|pantheon|dee
 // The default menu would take Ctrl+W, Ctrl+R and the zoom keys before the renderer sees them.
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
+/** After the page has loaded. Its first frame usually comes before that. */
+const STUCK_MS = 3_000
+
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
@@ -46,7 +49,27 @@ function createWindow({ api, transparentWindow: transparent, refresh, shuttingDo
   created.on('focus', refresh)
   // Windows tells the window, and not `powerMonitor`.
   created.on('session-end', shuttingDown)
-  created.once('ready-to-show', () => created.show())
+  let shown = false
+  const show = () => {
+    shown = true
+    created.show()
+  }
+  created.once('ready-to-show', show)
+  // On Windows the process that draws now and then starts stuck. The window would never appear, and
+  // showing it does not help. Chromium starts that process again when it ends, and then it draws.
+  const unstick = (tries: number) => setTimeout(() => {
+    if (shown || created.isDestroyed()) return
+    if (!tries) return show()
+    const gpu = app.getAppMetrics().find(({ type }) => type === 'GPU')
+    console.error('[hive] nothing was drawn, starting the GPU process again')
+    try {
+      if (gpu) process.kill(gpu.pid)
+    } catch {
+      // It just ended by itself.
+    }
+    unstick(tries - 1)
+  }, STUCK_MS)
+  if (process.platform === 'win32') created.webContents.once('did-finish-load', () => unstick(2))
   created.once('closed', () => {
     disconnect()
     if (window === created) window = null

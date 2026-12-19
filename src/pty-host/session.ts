@@ -13,6 +13,7 @@ const BATCH_MS = 5
 const HIGH_WATER = 1_000_000
 const LOW_WATER = 200_000
 const ASK_CURSOR = '\x1b[6n'
+const CUT_MS = 50
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
 
@@ -34,6 +35,9 @@ export class Session {
   private attached = false
   private seq = 0
   private batch = ''
+  /** The end of the output, when it could be the start of a question. */
+  private cut = ''
+  private cutTimer: NodeJS.Timeout | null = null
   private batchTimer: NodeJS.Timeout | null = null
   /** For each chunk the headless screen has not parsed yet, whether the window got it too. */
   private readonly parsing: boolean[] = []
@@ -89,33 +93,54 @@ export class Session {
     })
 
     let initialInput = spec.initialInput
-    // A console that goes on below old text first asks where that ends, and after a short wait starts
-    // at the top, over it. A window may still be loading, so this one is always answered here.
-    let asksCursor = windows && !!spec.screen
     this.pty.onData((output) => {
-      let data = output
-      if (asksCursor && data.includes(ASK_CURSOR)) {
-        asksCursor = false
-        data = data.replace(ASK_CURSOR, '')
-        this.screen.write('', () => {
-          const { cursorX, cursorY } = this.screen.buffer.active
-          this.write(`\x1b[${cursorY + 1};${cursorX + 1}R`)
-        })
-      }
+      // Windows knows the process only once the console is connected.
+      this.state.pid = this.pty.pid
       if (initialInput !== undefined) {
         const text = initialInput
         initialInput = undefined
         setTimeout(() => this.write(`${text}\r`), 150)
       }
-      this.batch += data
-      this.batchTimer ??= setTimeout(() => this.flush(), BATCH_MS)
+      if (windows) this.answerConsole(output)
+      else this.add(output)
     })
     this.pty.onExit(({ exitCode, signal }) => {
+      this.add(this.cut)
+      this.cut = ''
       this.flush()
       this.state.exitCode = signal ? 128 + signal : exitCode
       this.save()
       this.emit({ event: 'exit', id: spec.id, exitCode: this.state.exitCode, ...(signal ? { killed: true } : {}) })
     })
+  }
+
+  private add(data: string): void {
+    this.batch += data
+    this.batchTimer ??= setTimeout(() => this.flush(), BATCH_MS)
+  }
+
+  /**
+   * The Windows console asks where the cursor is when it starts below old text and again after a
+   * resize, and draws from there. Two screens could answer it, this one and the window's, which may be
+   * behind or still loading. So the question never leaves this process. What programs ask, the console
+   * answers by itself.
+   */
+  private answerConsole(output: string): void {
+    const parts = (this.cut + output).split(ASK_CURSOR)
+    const last = parts.pop()!
+    for (const part of parts) {
+      this.add(part)
+      this.flush()
+      this.screen.write('', () => {
+        const { cursorX, cursorY } = this.screen.buffer.active
+        this.write(`\x1b[${cursorY + 1};${Math.min(cursorX, this.state.cols - 1) + 1}R`)
+      })
+    }
+    // The question may arrive in two pieces.
+    this.cut = /\x1b(?:\[6?)?$/.exec(last)?.[0] ?? ''
+    if (last.length > this.cut.length) this.add(last.slice(0, last.length - this.cut.length))
+    if (this.cutTimer) clearTimeout(this.cutTimer)
+    this.cutTimer = this.cut ? setTimeout(() => { this.add(this.cut); this.cut = '' }, CUT_MS) : null
   }
 
   private flush(): void {
@@ -263,7 +288,9 @@ export class Session {
 
   /** Windows has no signals nor process groups. The tree has to go from the top, while it can still be followed. */
   private async killTree(gone: Promise<void>): Promise<void> {
-    await new Promise<void>((resolve) => execFile('taskkill', ['/PID', String(this.pty.pid), '/T', '/F'], { windowsHide: true }, () => resolve()))
+    const started = Date.now()
+    while (!this.pty.pid && this.state.exitCode === null && Date.now() - started < KILL_GRACE_MS) await new Promise((resolve) => setTimeout(resolve, 20))
+    if (this.pty.pid) await new Promise<void>((resolve) => execFile('taskkill', ['/PID', String(this.pty.pid), '/T', '/F'], { windowsHide: true }, () => resolve()))
     const late = new Promise<void>((resolve) => setTimeout(resolve, KILL_GRACE_MS))
     await Promise.race([gone, late])
     try {

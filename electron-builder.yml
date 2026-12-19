@@ -12,7 +12,7 @@ files:
 extraResources:
   - NOTICE
   - LICENSE
-# node-pty uses Node-API, so the binary npm built works in any Electron.
+# node-pty uses Node-API, so the binary it comes with works in any Electron.
 npmRebuild: false
 publish:
   provider: github
@@ -30,7 +30,7 @@ win:
   files:
     - out/**
     - '!**/*.map'
-    - '!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**'
+    - '!node_modules/node-pty/prebuilds/{darwin-*,linux-*,win32-arm64}/**'
     - '!**/*.pdb'
 nsis:
   # Installs for one user, so it asks for no administrator.
@@ -42,7 +42,7 @@ linux:
   target: [pacman, AppImage]
   executableName: hive-ade
   # A list of only exclusions would mean everything else in this folder.
-  files: ['out/**', '!**/*.map', '!node_modules/node-pty/prebuilds/**']
+  files: ['out/**', '!**/*.map', '!node_modules/node-pty/prebuilds/{darwin-*,win32-*,linux-arm64}/**']
   syncDesktopName: true
   category: Development
   icon: build/icons
