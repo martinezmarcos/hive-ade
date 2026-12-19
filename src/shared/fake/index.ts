@@ -1,7 +1,7 @@
 import {
   applySettingsPatch, DEFAULT_SETTINGS, HiveError, nextRunAt,
   type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
-  type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
+  type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
   fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
@@ -143,6 +143,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       const index = from.findIndex((c) => c.path === path)
       if (index >= 0) to.push(...from.splice(index, 1))
     }
+  }
+  const reviews = new Map<string, ReviewDraft>()
+  const reviewOf = (id: string): ReviewDraft => reviews.get(id) ?? { base: null, comments: [] }
+  const setReview = (id: string, patch: Partial<ReviewDraft>) => {
+    const draft = { ...reviewOf(id), ...patch }
+    reviews.set(id, draft)
+    emit('review.changed', { worktreeId: id, draft })
   }
   const version = (path: string) => String(versions.get(path) ?? 0)
 
@@ -560,6 +567,42 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       fetch: (id) => reply(() => emit('git.changed', { worktreeId: id })),
       pull: (id) => reply(() => ((status.behind = 0), changed(id))),
       push: (id) => reply(() => ((status.ahead = 0), changed(id)))
+    },
+    review: {
+      changes: (id) =>
+        reply(() => {
+          findWorktree(id)
+          const files = [...status.staged, ...status.unstaged].filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i)
+          return { base: reviewOf(id).base ?? 'origin/main', from: log.at(-1)!.hash, commits: 2, files: files.toSorted((a, b) => a.path.localeCompare(b.path)) }
+        }),
+      get: (id) => reply(() => reviewOf(id)),
+      setBase: (id, base) =>
+        reply(() => {
+          if (base !== null && !branches.some((b) => b.name === base)) missing('Branch')
+          setReview(id, { base })
+        }),
+      saveComment: (id, comment) =>
+        reply(() => {
+          if (!comment.text.trim()) throw new HiveError('invalid', 'Write the comment first.')
+          const { comments } = reviewOf(id)
+          const known = comments.some((c) => c.id === comment.id)
+          setReview(id, { comments: known ? comments.map((c) => (c.id === comment.id ? comment : c)) : [...comments, comment] })
+        }),
+      removeComments: (id, ids) => reply(() => setReview(id, { comments: reviewOf(id).comments.filter((c) => !ids.includes(c.id)) })),
+      // "draft" in the note stands for an agent that did not take the message.
+      send: (id, target, note) =>
+        reply(() => {
+          if (!reviewOf(id).comments.length) throw new HiveError('invalid', 'There are no comments to send.')
+          const terminal = 'terminalId' in target ? findTerminal(target.terminalId) : addTerminal(id, target.agentId, agents.find((a) => a.id === target.agentId)?.name ?? 'Agent')
+          const state = terminal.info.agent?.state
+          if (state === 'working' || state === 'needs-input') throw new HiveError('conflict', 'That agent is busy. Wait until it is done.')
+          const submitted = !note.includes('draft')
+          if (submitted) {
+            runAgent(terminal)
+            setReview(id, { comments: [] })
+          } else output(terminal, '[Pasted text +12 lines]')
+          return { terminalId: terminal.info.id, submitted }
+        })
     },
     inbox: {
       get: () => reply(() => inbox),

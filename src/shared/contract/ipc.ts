@@ -29,6 +29,7 @@ export const METHODS: MethodTable = {
     branches: true, checkout: true, createBranch: true, deleteBranch: true, log: true, commitFiles: true,
     fetch: true, pull: true, push: true
   },
+  review: { changes: true, get: true, setBase: true, saveComment: true, removeComments: true, send: true },
   inbox: { get: true, refresh: true, connect: true, disconnect: true, detail: true, comment: true, markRead: true },
   automations: { list: true, save: true, remove: true, run: true },
   updates: { get: true, check: true, download: true, install: true },
@@ -53,6 +54,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'stats.changed': true,
   'files.changed': true,
   'git.changed': true,
+  'review.changed': true,
   'inbox.changed': true,
   'automations.changed': true,
   'wallpaper.changed': true,

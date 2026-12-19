@@ -359,6 +359,8 @@ export type PaneContent =
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'file'; path: string }
   | { kind: 'diff'; path: string; source: DiffSource }
+  /** The review of its worktree. One at most. */
+  | { kind: 'review' }
 
 export type PaneNode =
   | { type: 'leaf'; id: string; content: PaneContent }
@@ -470,7 +472,8 @@ export type GitCommit = {
   refs: string[]
 }
 
-export type DiffSource = { type: 'unstaged' } | { type: 'staged' } | { type: 'commit'; hash: string }
+/** `since`: from that commit to the files as they are now, committed or not. */
+export type DiffSource = { type: 'unstaged' } | { type: 'staged' } | { type: 'commit'; hash: string } | { type: 'since'; hash: string }
 
 export type FileDiff = {
   path: string
@@ -478,6 +481,48 @@ export type FileDiff = {
   /** Full sides, so the editor can render inline or side by side. */
   before: string
   after: string
+}
+
+// Review: everything a worktree changed since it left its base, and what the user has to say about it.
+
+export type ReviewChanges = {
+  /** The branch it is compared with. Null when there is none, and then only what is not committed counts. */
+  base: string | null
+  /** Where the two parted, for a `since` diff. Null in a repository without commits. */
+  from: string | null
+  /** Commits made since. */
+  commits: number
+  /** New files included. Sorted by path. */
+  files: GitChange[]
+}
+
+export type ReviewComment = {
+  id: string
+  path: string
+  /** `before` is about lines that are gone. */
+  side: 'before' | 'after'
+  /** From 1, both included. As they were when it was written: the file may have moved on. */
+  startLine: number
+  endLine: number
+  /** Those lines. Looking for them tells where the comment belongs now, or that they are gone. */
+  quote: string
+  text: string
+}
+
+/** Kept until it is sent, also after a restart. */
+export type ReviewDraft = {
+  /** Chosen by the user. Null lets Hive find it. */
+  base: string | null
+  /** In the order they were written. */
+  comments: ReviewComment[]
+}
+
+/** An agent that is open, or a new one. */
+export type ReviewTarget = { terminalId: string } | { agentId: AgentId }
+export type ReviewSent = {
+  terminalId: string
+  /** False when Hive could not be sure the text was alone in the message box. It is there, and the user presses Enter. */
+  submitted: boolean
 }
 
 // Inbox: work assigned to the user in other services.
