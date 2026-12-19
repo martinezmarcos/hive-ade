@@ -9,6 +9,7 @@ files:
   - '!**/*.map'
   - '!node_modules/node-pty/{deps,third_party,src,scripts,node-addon-api}/**'
   - '!node_modules/node-addon-api/**'
+  - '!node_modules/node-pty/lib/**/*.test.js'
 extraResources:
   - NOTICE
   - LICENSE
@@ -18,6 +19,7 @@ publish:
   provider: github
   owner: martinezmarcos
   repo: hive-ade
+afterPack: ./build/after-pack.cjs
 # The older AppImage tools need libfuse2, which current distributions no longer install.
 toolsets:
   appimage: 1.0.3
@@ -32,6 +34,8 @@ win:
     - '!**/*.map'
     - '!node_modules/node-pty/prebuilds/{darwin-*,linux-*,win32-arm64}/**'
     - '!**/*.pdb'
+    # A second copy of the console. The one in prebuilds is the one that gets loaded.
+    - '!node_modules/node-pty/build/**'
 nsis:
   # Installs for one user, so it asks for no administrator.
   oneClick: false
