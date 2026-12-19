@@ -47,14 +47,14 @@ function repo(name = 'shop'): string {
 }
 
 /** A whole backend on temporary files. Calling it twice on the same folder is an app restart. */
-async function start({ keepMs, typedMs, accounts, commands = {} }: { keepMs?: number; typedMs?: number; accounts?: Pick<Accounts, 'forShell' | 'accountAt' | 'forAgent' | 'prefix'>; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
+async function start({ keepMs, typedMs, accounts, commands = {}, calledAs = [] }: { calledAs?: string[]; keepMs?: number; typedMs?: number; accounts?: Pick<Accounts, 'forShell' | 'accountAt' | 'forAgent' | 'prefix'>; commands?: Partial<Record<'codex' | 'opencode', string>> } = {}) {
   const dataDir = join(dir, 'data')
   const store = new JsonFile(join(dataDir, 'state.json'), parseState)
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const { emit, on } = createEvents()
   const env = Promise.resolve(cleanEnv(process.env))
   const agents = { ...DEFAULT_SETTINGS.agents }
-  for (const [id, command] of Object.entries(commands) as ['codex' | 'opencode', string][]) agents[id] = { ...agents[id], command, permissions: 'full-access' }
+  for (const [id, command] of Object.entries(commands) as ['codex' | 'opencode', string][]) agents[id] = { ...agents[id], command, permissions: 'full-access', calledAs }
   const all: Settings = { ...DEFAULT_SETTINGS, agents }
   const settings = () => all
   let terminals!: Terminals
@@ -64,7 +64,7 @@ async function start({ keepMs, typedMs, accounts, commands = {} }: { keepMs?: nu
   })
   const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
   terminals = new Terminals({
-    store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit }),
+    store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit, ...(accounts ? { account: accounts.forAgent } : {}) }),
     ...(accounts ? { accounts } : {}), ...(keepMs === undefined ? {} : { keepMs }), ...(typedMs === undefined ? {} : { typedMs })
   })
   await terminals.restore()
@@ -484,6 +484,42 @@ describe.skipIf(windows)('agents that report their state', () => {
     await vi.waitFor(() => expect(app.store.value.terminals[0]?.typed).toContain(`CLAUDE_CONFIG_DIR=${own} `), 4000)
     expect(app.terminals.usesAccount('claude-chosen')).toBe(false)
     await app.terminals.api.close(shell.id)
+  })
+  it('starts an agent that another one opened with the command for that, and remembers it', async () => {
+    const path = repo()
+    const bin = join(dir, 'other')
+    writeFileSync(bin, `#!/bin/sh\necho "$@" >> '${dir}/ran'\nread end\n`)
+    chmodSync(bin, 0o755)
+    await startHost()
+    const calledAs = [bin, '--yolo']
+    const first = await start({ commands: { codex: '/bin/false' }, calledAs })
+    const worktreeId = (await first.projects.projectsApi.add(path)).worktrees[0]!.id
+    const ran = () => readFileSync(join(dir, 'ran'), 'utf8').trim().split('\n')
+    const { id } = await first.terminals.openCalled({ worktreeId, agentId: 'codex', accountId: null, name: 'helper', prompt: 'look' })
+    await vi.waitFor(() => expect(ran()).toEqual(['--yolo look']), 4000)
+    expect(await first.terminals.api.list()).toMatchObject([{ id, title: 'helper' }])
+    expect(first.store.value.terminals[0]).toMatchObject({ called: true })
+  })
+  it('starts an agent with the account it was asked for, and never with another one', async () => {
+    const path = repo()
+    const bin = join(dir, 'agent')
+    writeFileSync(bin, `#!/bin/sh\necho "$CODEX_HOME" > '${dir}/home'\nread end\n`)
+    chmodSync(bin, 0o755)
+    await startHost()
+    const app = await start({
+      commands: { codex: bin },
+      accounts: {
+        forShell: () => ({}), accountAt: () => null, prefix: () => [],
+        forAgent: (_, id) => (id === 'work' ? { id, env: { CODEX_HOME: 'work-home' } } : { id: 'in-use', env: { CODEX_HOME: 'usual' } })
+      }
+    })
+    const worktreeId = (await app.projects.projectsApi.add(path)).worktrees[0]!.id
+    const input = { worktreeId, cols: 80, rows: 24, agentId: 'codex' } as const
+    expect((await app.terminals.api.create({ ...input, accountId: 'work' })).agent?.accountId).toBe('work')
+    await vi.waitFor(() => expect(readFileSync(join(dir, 'home'), 'utf8').trim()).toBe('work-home'), 4000)
+    await expect(app.terminals.api.create({ ...input, accountId: 'removed' })).rejects.toMatchObject({ code: 'not-found' })
+    expect(await app.terminals.api.list()).toHaveLength(1)
+    expect((await app.terminals.api.create(input)).agent?.accountId).toBe('in-use')
   })
   it.runIf(process.platform === 'linux')('continues the conversation of Codex, not the one of its subagent', async () => {
     await startHost()

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Account, TerminalInfo } from '@shared/contract'
-import { accountSwitchTerminals, usageAccounts } from './accountRules'
+import { accountChoices, accountSwitchTerminals, usageAccounts } from './accountRules'
 
 const account = (id: string, provider: Account['provider'], active: boolean): Account => ({
   id, provider, active, label: id, email: null, plan: null, kind: 'managed', status: 'signed-in'
@@ -72,4 +72,10 @@ it('has no restartable agents when only manually chosen logins or target account
   expect(accountSwitchTerminals([unknown, managed(otherClaude.id), typed(otherClaude.id), shell], otherClaude)).toEqual({
     managed: [], shells: [], unknownShells: [unknown]
   })
+})
+
+it('offers accounts for a new agent only when there is something to choose', () => {
+  expect(accountChoices([otherClaude, activeClaude, activeCodex], 'claude')).toEqual([activeClaude, otherClaude])
+  expect(accountChoices(accounts, 'codex')).toEqual([])
+  expect(accountChoices([activeClaude, { ...otherClaude, status: 'signed-out' }], 'claude')).toEqual([])
 })

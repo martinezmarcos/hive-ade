@@ -1,10 +1,10 @@
 import { create } from 'zustand'
-import type { AgentId, ClosedTab, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
+import type { AgentId, ClosedTab, HiveEvents, PaneContent, Tab, TerminalInfo, WorktreeLayout } from '@shared/contract'
 import { HiveError } from '@shared/contract'
 import { hive } from '../api'
 import { data, report, useData } from './data'
 import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
-import { arrangeTabs, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
+import { arrangeTabs, equalize, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
 
 type VisibleLayout = Omit<WorktreeLayout, 'closed'>
 export const useLayouts = create<{
@@ -103,6 +103,16 @@ export function adoptTerminal(id: string, terminalId: string) {
   if (layout.tabs.some((t) => leaves(t.root).some((p) => p.content.kind === 'terminal' && p.content.terminalId === terminalId))) return
   const added = makeTab(leaf(terminalId))
   setLayout(id, { tabs: [...layout.tabs, added], activeTabId: layout.activeTabId ?? added.id })
+}
+/** Puts an agent that another one opened beside it, without taking the focus from the user. */
+export function adoptBeside({ terminalId, worktreeId: id, besideId, direction }: HiveEvents['terminal.opened']) {
+  const layout = layoutFor(id)
+  if (!layout || !data().terminals.some((t) => t.id === terminalId)) return
+  const paneWith = (tab: Tab, terminal: string) => leaves(tab.root).find((p) => p.content.kind === 'terminal' && p.content.terminalId === terminal)
+  if (layout.tabs.some((t) => paneWith(t, terminalId))) return
+  const tab = layout.tabs.find((t) => paneWith(t, besideId))
+  if (!tab) return adoptTerminal(id, terminalId)
+  editTab(id, tab.id, (t) => ({ ...t, root: equalize(split(t.root, paneWith(t, besideId)!.id, leaf(terminalId), direction)) }))
 }
 export function editTab(id: string, tabId: string, edit: (tab: Tab) => Tab) {
   const layout = layoutFor(id)!
@@ -205,12 +215,12 @@ export function ensureTerminal(id: string) {
   starting.set(id, task)
   return task
 }
-export async function addTerminal(id: string, agentId: AgentId | null, options: { direction?: 'column' | 'row'; prompt?: string; command?: string } = {}) {
+export async function addTerminal(id: string, agentId: AgentId | null, options: { direction?: 'column' | 'row'; accountId?: string; prompt?: string; command?: string } = {}) {
   await loadLayout(id)
-  const { direction, prompt, command } = options
+  const { direction, accountId, prompt, command } = options
   const before = layoutFor(id)!
   const target = before.tabs.find((t) => t.id === before.activeTabId)
-  const terminal = await hive.terminals.create({ worktreeId: id, agentId, cols: 80, rows: 24, ...(prompt ? { prompt } : {}), ...(command ? { command } : {}) })
+  const terminal = await hive.terminals.create({ worktreeId: id, agentId, cols: 80, rows: 24, ...(accountId ? { accountId } : {}), ...(prompt ? { prompt } : {}), ...(command ? { command } : {}) })
   const next = leaf(terminal.id)
   const layout = layoutFor(id)!
   const tab = layout.tabs.find((t) => t.id === target?.id)
@@ -218,7 +228,7 @@ export async function addTerminal(id: string, agentId: AgentId | null, options: 
     editTab(id, tab.id, (t) => ({
       ...t,
       activePaneId: next.id,
-      root: split(t.root, target!.activePaneId, next, direction)
+      root: equalize(split(t.root, target!.activePaneId, next, direction))
     }))
   } else {
     const added = makeTab(next)

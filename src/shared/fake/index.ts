@@ -265,12 +265,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     },
     terminals: {
       list: () => reply(() => [...terminals.values()].map((t) => t.info)),
-      create: ({ worktreeId, cols, rows, agentId, command }) =>
+      create: ({ worktreeId, cols, rows, agentId, accountId, command }) =>
         reply(() => {
           const agent = agents.find((a) => a.id === agentId)
           if (agent && !agent.binaryPath) throw new HiveError('not-installed', `${agent.name} is not installed.`)
           const terminal = addTerminal(worktreeId, agentId, agent?.name ?? 'zsh')
           Object.assign(terminal.info, { cols, rows })
+          if (accountId && terminal.info.agent) terminal.info.agent = { ...terminal.info.agent, accountId }
           if (agentId) setTimeout(() => setAgentState(terminal, 'idle'), 300)
           else if (command) output(terminal, `${command}\r\n${PROMPT}`)
           emit('terminal.changed', terminal.info)

@@ -146,3 +146,10 @@ Below 1080px the page is the only vertical scroller: a Worktrees list scrolling 
 Interactive rows have padded, rounded hit areas. Flow pull and step rows extend ten pixels into tile padding, with the pull list reserving the same space inside its scrolling viewport. Worktree and quiet rows retain their rail alignment. Sidebar, file, Inbox, automation and Stats controls have padded edges and the selected row does not gain an additional hover fill.
 
 The interface and terminal font fields now use the installed UI SDK combobox with a freely editable query, an all-font dropdown, case-insensitive filtering and font previews. Choosing an option or committing typed text on Enter or blur saves the font. Escape dismisses the list, and typing alone never saves. The list uses Hive's popup styling and defers offscreen font rendering with content visibility. The renderer tests cover filtering, free text and choice rules, as well as the updated contrast budget. Native font datalists have been removed. Visual checks in the running app remain outstanding.
+
+
+## Agents of several accounts
+
+Adding a pane shares the space of its tab equally again. Sizes the user drags stay until the next pane is added. With two or more signed-in accounts of one provider, the new session menu, the home list and the palette offer the agent once per account, the one in use first, and the pane menu can split with an agent of a chosen account. Pane headings then name the account. `terminals.create` takes `accountId` for this. Claude Code agents of every account Hive knows share the list of running sessions, so they find and message each other with Claude Code's own cross-session messaging.
+
+An agent can open another one with `hive-agent`, a script Hive puts last in the PATH of its terminals. `terminal.opened` says which pane it belongs beside, and the layout adds it there without moving the focus. The agent that asks picks the provider, account, name and message. The command line comes only from `agents.<id>.calledAs` in settings, shown as "When another agent opens it". Empty uses the usual command, arguments and permissions.

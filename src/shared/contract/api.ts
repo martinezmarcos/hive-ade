@@ -233,6 +233,8 @@ export type CreateTerminal = {
   agentId: AgentId | null
   /** Typed into the shell once it is ready. Ignored for agents. */
   command?: string
+  /** The login the agent runs with. Without it, the one in use. Rejects with `not-found` when Hive no longer has it. */
+  accountId?: string
   /** First message for an agent. Ignored for shells. */
   prompt?: string
   /** Goes on with the conversation of this terminal, when its agent told Hive which one it is. */
@@ -247,6 +249,8 @@ export type HiveEvents = {
   /** Title, size, agent state or exit. */
   'terminal.changed': TerminalInfo
   'terminal.closed': { terminalId: string }
+  /** An agent opened another one. It belongs in the same tab, beside `besideId`. Comes after its `terminal.changed`. */
+  'terminal.opened': { terminalId: string; worktreeId: string; besideId: string; direction: 'row' | 'column' }
   /** The user clicked a notification about it. */
   'terminal.reveal': { terminalId: string; worktreeId: string }
   'pulls.changed': PullsState

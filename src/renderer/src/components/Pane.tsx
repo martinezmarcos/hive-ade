@@ -1,9 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
-import { useData } from '../state/data'
+import { accountChoices } from '../state/accountRules'
+import { useAccounts } from '../state/accounts'
+import { run, useData } from '../state/data'
+import { selected } from '../state/projects'
 import { useWallpaper } from '../state/wallpaper'
-import { activate, editTab } from '../state/layout'
+import { activate, addTerminal, editTab } from '../state/layout'
 import { transform, type Leaf } from '../state/tree'
 import { terminalIdentity } from '../state/terminalIdentity'
 import { mountTerminal, screens } from '../terminal/session'
@@ -30,6 +33,7 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
       <Command id="terminal.splitRight" label="Split right" />
       <Command id="terminal.splitDown" label="Split down" />
       <Command id="terminal.equalizePanes" label="Equalize panes" />
+      <AgentSplits />
       {terminal && (
         <>
           <hr />
@@ -44,6 +48,26 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
       <Command id="terminal.closePane" label="Close pane" />
     </>
   )
+}
+/** Puts an agent of a chosen account beside this one, so several can work in one tab. Only with accounts to choose from. */
+function AgentSplits() {
+  const { agents, settings } = useData()
+  const accounts = useAccounts(s => s.accounts)
+  const worktree = useData(s => selected(s)?.id)
+  const rows = agents.filter(a => a.binaryPath && settings.agents[a.id].enabled)
+    .flatMap(a => accountChoices(accounts, a.id).map(account => ({ a, account })))
+  if (!worktree || !rows.length) return null
+  return <>
+    <hr />
+    {rows.map(({ a, account }) => (
+      <button key={account.id} title={'Split right with ' + a.name + ' · ' + account.label}
+        onClick={() => run(addTerminal(worktree, a.id, { direction: 'row', accountId: account.id }))}>
+        <AgentMark agent={a.id} />
+        Split with {a.name}
+        <small>{account.label}</small>
+      </button>
+    ))}
+  </>
 }
 function Screen({ id, focused, light }: { id: string; focused: boolean; light: boolean }) {
   const frame = useRef<HTMLDivElement>(null)
@@ -84,8 +108,11 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   const focus = () => {
     if (!focused) activate(worktree, tab.id, node.id)
   }
-  if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
   const identity = terminalIdentity(term, agents)
+  const login = term?.agent?.accountId ?? term?.shellAccountId
+  // Only when it tells panes apart.
+  const account = useAccounts(s => (identity.agent && accountChoices(s.accounts, identity.agent).find(a => a.id === login)?.label) || null)
+  if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
   const title = identity.title ?? (content.kind === 'terminal' ? '' : content.path)
   const name = term ? identity.name : baseName(title)
   const state = term?.exitCode != null ? 'exited' : (term?.agent?.state ?? 'shell')
@@ -105,6 +132,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
           {term && <AgentMark agent={identity.agent} />}
           {term?.agent && <i className={'dot ' + state} title={state} />}
           <strong title={name}>{name}</strong>
+          {account && <small title={account}>{account}</small>}
           <span className="spacer" />
           <Tool
             icon="expand"
