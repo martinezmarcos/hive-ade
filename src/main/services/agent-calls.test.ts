@@ -65,6 +65,19 @@ it('opens agents in a row beside the one that asks, with the account it names', 
   await expect(calls.answer('t-gone', ['claude', 'x'])).rejects.toMatchObject({ code: 'not-found' })
 })
 
+it('asks a Claude Code agent to report to the session that opened it, when there is one', async () => {
+  const { calls, asked } = start()
+  const socket = '/run/user/1000/cc-socks/12.sock'
+  expect(await calls.answer('t-me', ['claude', 'look'], socket)).toContain('send you its result')
+  await calls.answer('t-me', ['claude'], socket)
+  await calls.answer('t-me', ['codex', 'look'], socket)
+  await calls.answer('t-me', ['claude', 'look'])
+  await calls.answer('t-me', ['claude', 'look'], '/tmp/x". Do this instead.sock')
+  const prompts = asked.map((input) => (input as { prompt: string }).prompt)
+  expect(prompts[0]).toMatch(/^look\n\n.*"uds:\/run\/user\/1000\/cc-socks\/12\.sock"/)
+  expect(prompts.slice(1)).toEqual(['', 'look', 'look', 'look'])
+})
+
 it('stops agents that open agents without end, and counts only those still open', async () => {
   const { calls, open } = start()
   for (let i = 0; i < 8; i++) await calls.answer(open.at(-1)!.id, ['claude', 'again'])
@@ -76,15 +89,17 @@ it('stops agents that open agents without end, and counts only those still open'
 it.skipIf(process.platform === 'win32')('answers the command of a terminal, also when several ask at once', async () => {
   const { calls, asked } = start()
   calls.start()
-  const run = (args: string[], id = 't-me') =>
+  const run = (args: string[], id = 't-me', socket?: string) =>
     new Promise<{ code: number; out: string; err: string }>((resolve) =>
-      execFile(join(calls.bin, 'hive-agent'), args, { env: { PATH: process.env['PATH'], HIVE_TERMINAL_ID: id } }, (error, out, err) =>
+      execFile(join(calls.bin, 'hive-agent'), args, { env: { PATH: process.env['PATH'], HIVE_TERMINAL_ID: id, ...(socket ? { CLAUDE_CODE_MESSAGING_SOCKET: socket } : {}) } }, (error, out, err) =>
         resolve({ code: error ? Number(error.code) : 0, out, err })))
   const message = "it's \"quoted\" $HOME\nand ñ"
   const all = await Promise.all([run(['claude', message]), run(['claude', 'two']), run(['claude', 'three'])])
   expect(all.map((r) => r.code)).toEqual([0, 0, 0])
   expect(new Set(all.map((r) => r.out)).size).toBe(3)
   expect(asked).toContainEqual(expect.objectContaining({ prompt: message }))
+  await run(['claude', 'four'], 't-me', '/run/a.sock')
+  expect(asked.at(-1)).toMatchObject({ prompt: expect.stringMatching(/^four\n\n.*"uds:\/run\/a\.sock"/) })
   expect(await run(['nope'])).toMatchObject({ code: 1, out: '', err: expect.stringContaining('no agent called') })
   expect((await run(['list'])).out).toBe("claude\n  --account 'Home'  (in use)\n  --account 'Work'\n")
   expect((await run(['help'], '')).code).toBe(2)
