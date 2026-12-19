@@ -17,6 +17,7 @@ if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
 /** After the page has loaded. Its first frame usually comes before that. */
 const STUCK_MS = 3_000
+const GPU_START_MS = 500
 
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
@@ -56,7 +57,8 @@ function createWindow({ api, transparentWindow: transparent, refresh, shuttingDo
   }
   created.once('ready-to-show', show)
   // On Windows the process that draws now and then starts stuck. The window would never appear, and
-  // showing it does not help. Chromium starts that process again when it ends, and then it draws.
+  // showing it does not help. Chromium starts that process again when it ends, and then it draws. The
+  // page still hears no key until it loads again.
   const unstick = (tries: number) => setTimeout(() => {
     if (shown || created.isDestroyed()) return
     if (!tries) return show()
@@ -67,6 +69,9 @@ function createWindow({ api, transparentWindow: transparent, refresh, shuttingDo
     } catch {
       // It just ended by itself.
     }
+    setTimeout(() => {
+      if (!created.isDestroyed()) created.webContents.reload()
+    }, GPU_START_MS)
     unstick(tries - 1)
   }, STUCK_MS)
   if (process.platform === 'win32') created.webContents.once('did-finish-load', () => unstick(2))
