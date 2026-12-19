@@ -1,4 +1,4 @@
-import type { Account, ProviderId, TerminalInfo } from '@shared/contract'
+import type { Account, AgentId, ProviderId, TerminalInfo } from '@shared/contract'
 
 export type UsageAccount = {
   provider: ProviderId
@@ -34,4 +34,10 @@ export function accountSwitchTerminals(terminals: TerminalInfo[], account: Pick<
     shells: shells.filter(terminal => terminal.shellAccountId !== null && terminal.shellAccountId !== account.id),
     unknownShells: shells.filter(terminal => terminal.shellAccountId === null)
   }
+}
+
+/** The logins a new agent can start with, the one in use first. Empty when there is nothing to choose. */
+export function accountChoices(accounts: Account[], agentId: AgentId): Account[] {
+  const own = accounts.filter(account => account.provider === agentId && account.status === 'signed-in')
+  return own.length < 2 ? [] : own.sort((a, b) => Number(b.active) - Number(a.active))
 }

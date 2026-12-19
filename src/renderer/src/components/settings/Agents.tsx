@@ -6,6 +6,14 @@ import { Environment } from './Environment'
 import { Field, Row, TextField, titleCase } from './Fields'
 import { formatArguments, splitArguments } from './arguments'
 
+const EXAMPLES: Record<AgentId, string> = {
+  claude: 'claude --dangerously-skip-permissions',
+  codex: 'codex --dangerously-bypass-approvals-and-sandbox',
+  antigravity: 'agy --dangerously-skip-permissions',
+  opencode: 'opencode --auto'
+}
+const bypasses = (line: string[]) => line.some((part) => /^--(dangerously-.*|auto|yolo)$|(^|=)bypassPermissions$/.test(part))
+
 function Agent({ id }: { id: AgentId }) {
   const agent = useData((s) => s.settings.agents[id])
   const info = useData((s) => s.agents.find((a) => a.id === id))
@@ -74,6 +82,23 @@ function Agent({ id }: { id: AgentId }) {
                 })()
               )
             }
+          />
+        </Row>
+        <Row
+          {...row('calledAs', 'When another agent opens it')}
+          warning={bypasses(agent.calledAs)}
+          help={
+            bypasses(agent.calledAs)
+              ? 'Skips permission prompts, even when the agent that opens it has them.'
+              : 'The full command, such as ' + EXAMPLES[id] + '. Leave it empty to start it as above.'
+          }
+        >
+          <TextField
+            label={name + ' command when another agent opens it'}
+            value={formatArguments(agent.calledAs)}
+            placeholder="Same as above"
+            limit={4096}
+            save={(s) => save({ calledAs: splitArguments(s) })}
           />
         </Row>
       </ul>

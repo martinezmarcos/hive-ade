@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { HiveError, type AgentId, type AgentState, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
+import { delimiter, join } from 'node:path'
+import { HiveError, type AgentId, type AgentState, type CreateTerminal, type HiveApi, type Settings, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { HostEvent, SavedScreen, SessionState, SpawnSpec } from '../../pty-host/protocol'
 import type { Status } from '../../pty-host/status'
 import type { RunningTerminal } from './activity/activity'
@@ -77,6 +77,8 @@ type Live = {
   screen: string | null
   /** Where a closed shell was. */
   folder: string | null
+  /** Another agent opened it, so it starts with the command for that. */
+  called: boolean
 }
 /** Closed by the user, and still here in case they want it back. */
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
@@ -87,6 +89,8 @@ type Deps = {
   closedStore?: JsonFile<ClosedTerminals>
   /** Where the host keeps the screens of open terminals. Without it they end with the host. */
   screens?: string
+  /** A folder with commands for what runs in a terminal. After the user's own in PATH. */
+  bin?: string
   env: Promise<Env>
   settings: () => Settings
   emit: Emit
@@ -124,10 +128,10 @@ export const shellTitle = (title: string): string => {
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
 
-const recordOf = ({ info, renamed, sessionId, typed }: Live): TerminalRecord => ({
+const recordOf = ({ info, renamed, sessionId, typed, called }: Live): TerminalRecord => ({
   id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
   title: info.title, renamed, cols: info.cols, rows: info.rows,
-  accountId: info.agent?.accountId ?? null, sessionId, typed
+  accountId: info.agent?.accountId ?? null, sessionId, typed, ...(called ? { called } : {})
 })
 
 async function readScreen(path: string): Promise<{ screen: string | null; cwd: string | null }> {
@@ -199,7 +203,7 @@ export class Terminals {
       },
       soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
-      pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null
+      pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null, called: record.called ?? false
     }
   }
 
@@ -398,19 +402,19 @@ export class Terminals {
     if (asked ? /^[\r1-9yapn]/i.test(data) : data.includes('\r') && agent.id !== 'claude') entry.prompted = true
   }
 
-  private start(entry: Live, command?: string, prompt?: string): Promise<void> {
-    entry.starting ??= this.spawn(entry, command, prompt).finally(() => (entry.starting = null))
+  private start(entry: Live, command?: string, prompt?: string, name?: string): Promise<void> {
+    entry.starting ??= this.spawn(entry, command, prompt, name).finally(() => (entry.starting = null))
     return entry.starting
   }
 
-  private async spawn(entry: Live, command?: string, prompt?: string): Promise<void> {
+  private async spawn(entry: Live, command?: string, prompt?: string, name?: string): Promise<void> {
     const { info } = entry
     const settings = this.deps.settings()
     const isFolder = (path: string) => stat(path).then((s) => s.isDirectory(), () => false)
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
     const program = resolveCommand(launch.file, launch.args, launch.env)
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
@@ -428,6 +432,7 @@ export class Terminals {
         ...launch.env, PWD: cwd, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Hive', HIVE_TERMINAL_ID: info.id,
         // Lets Claude Code keep a task list, also when typed into a shell. Flow shows what is left of it.
         CLAUDE_CODE_ENABLE_TODO_TOOLS: launch.env['CLAUDE_CODE_ENABLE_TODO_TOOLS'] ?? '1',
+        ...(this.deps.bin && { PATH: [launch.env['PATH'], this.deps.bin].filter(Boolean).join(delimiter) }),
         ...(info.agent && this.deps.signals?.env(info.id))
       },
       ...(input && !info.agent ? { initialInput: input } : {}),
@@ -587,34 +592,45 @@ export class Terminals {
     this.closed.clear()
   }
 
+  /** One that another agent asked for. */
+  openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
+    this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
+
+  /** With a name, another agent opened it. */
+  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom }: CreateTerminal, name?: string): Promise<TerminalInfo> {
+    const before = continueFrom ? this.find(continueFrom) : null
+    if (before) await this.learnConversation(before)
+    const worktree = this.deps.worktree(worktreeId)
+    const called = name !== undefined || (before?.called ?? false)
+    const launch = agentId ? await this.deps.agents.launch(agentId, { accountId: accountId ?? null, called }) : null
+    // Otherwise it would spend another account than the one the user picked.
+    if (launch && accountId && launch.accountId !== accountId) throw new HiveError('not-found', 'That account is no longer here.')
+    const title = launch?.name ?? this.shell(await this.deps.env).name
+    const entry = this.add(
+      {
+        id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
+        title: name ?? before?.info.title ?? title, renamed: before?.renamed ?? name !== undefined,
+        cols: size(cols, 80), rows: size(rows, 24), accountId: launch?.accountId ?? null,
+        sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null,
+        typed: null, called
+      },
+      null
+    )
+    entry.prompted = !!prompt
+    try {
+      await this.start(entry, command, prompt, name)
+    } catch (error) {
+      this.live.delete(entry.info.id)
+      throw error
+    }
+    this.changed(entry)
+    this.save()
+    return { ...entry.info }
+  }
+
   readonly api: HiveApi['terminals'] = {
     list: async () => [...this.live.values()].map((t) => ({ ...t.info })),
-    create: async ({ worktreeId, cols, rows, agentId, command, prompt, continueFrom }) => {
-      const before = continueFrom ? this.find(continueFrom) : null
-      if (before) await this.learnConversation(before)
-      const worktree = this.deps.worktree(worktreeId)
-      const title = agentId ? (await this.deps.agents.launch(agentId)).name : this.shell(await this.deps.env).name
-      const entry = this.add(
-        {
-          id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
-          title: before?.info.title ?? title, renamed: before?.renamed ?? false,
-          cols: size(cols, 80), rows: size(rows, 24), accountId: null,
-          sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null,
-          typed: null
-        },
-        null
-      )
-      entry.prompted = !!prompt
-      try {
-        await this.start(entry, command, prompt)
-      } catch (error) {
-        this.live.delete(entry.info.id)
-        throw error
-      }
-      this.changed(entry)
-      this.save()
-      return { ...entry.info }
-    },
+    create: (input) => this.create(input),
     attach: async (id) => {
       const entry = this.find(id)
       if (entry.dormant || entry.starting) await this.start(entry)

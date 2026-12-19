@@ -1,6 +1,8 @@
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
 import { action, confirmClose, hint } from '../state/actions'
+import { accountChoices } from '../state/accountRules'
+import { useAccounts } from '../state/accounts'
 import { run, useData } from '../state/data'
 import { docKey, useDocs } from '../state/docs'
 import { activate, addTerminal, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
@@ -15,6 +17,7 @@ import { Command, PaneCommands } from './Pane'
 
 export function Tabs({ worktree }: { worktree: string }) {
   const { terminals, agents, settings } = useData()
+  const accounts = useAccounts((s) => s.accounts)
   const layout = useLayouts((s) => s.byId[worktree])
   const preview = useLayouts((s) => s.preview[worktree])
   const canReopen = useLayouts((s) => !!s.closed[worktree]?.length)
@@ -113,22 +116,26 @@ export function Tabs({ worktree }: { worktree: string }) {
         <Tool icon="add" title={hint('tab.newTerminal')} onClick={() => action('tab.newTerminal')} />
         <Menu title="Choose session type" icon="down">
           {settings.general.quickCommands.map((q, i) => <button key={i} onClick={() => run(addTerminal(worktree, null, { command: q.command }))}><Icon name="shell" />{q.name}</button>)}
-          {agents.map((a) => (
+          {agents.flatMap((a) => {
+            const choices = accountChoices(accounts, a.id)
+            return (choices.length ? choices : [undefined]).map((account) => (
             <button
-              key={a.id}
+              key={a.id + (account?.id ?? '')}
               disabled={!settings.agents[a.id].enabled || !a.binaryPath}
               title={
-                a.binaryPath && a.id === settings.agents.default
+                a.binaryPath && a.id === settings.agents.default && (!account || account.active)
                   ? hint('tab.newAgent')
                   : (a.binaryPath ?? a.installHint)
               }
-              onClick={() => run(addTerminal(worktree, a.id))}
+              onClick={() => run(addTerminal(worktree, a.id, account ? { accountId: account.id } : {}))}
             >
               <AgentMark agent={a.id} />
               {a.name}
               {!a.binaryPath ? ' (unavailable)' : ''}
+              {account && <small>{account.label}</small>}
             </button>
-          ))}
+            ))
+          })}
         </Menu>
       </div>
       <span data-glide="menu">

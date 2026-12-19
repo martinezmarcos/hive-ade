@@ -20,7 +20,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const FAKE_CLAUDE = `#!/bin/sh
 where="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 case "$1 $2" in
-  'auth status') if [ -f "$where/login" ]; then printf '{"loggedIn":true,"email":"%s","subscriptionType":"max"}' "$(cat "$where/login")"; else echo '{"loggedIn":false}'; exit 1; fi ;;
+  'auth status') if [ -f "$where/login" ]; then printf '{"loggedIn":true,"email":"%s","subscriptionType":"max","orgId":"%s"}' "$(cat "$where/login")" "$(cat "$where/org" 2>/dev/null || echo own)"; else echo '{"loggedIn":false}'; exit 1; fi ;;
   'auth login') echo 'Visit: https://claude.ai/oauth?x=1 now'; [ -f "$HOME/refuse" ] && exit 1; [ -f "$HOME/wait" ] && exec sleep 30; echo new@example.com > "$where/login" ;;
   'auth logout') rm -f "$where/login" ;;
   '-p --input-format') [ -f "$HOME/meters" ] && read -r request && cat "$HOME/meters" ;;
@@ -97,6 +97,27 @@ describe.skipIf(process.platform === 'win32')('accounts', () => {
     store.flush()
     expect(await start().api.list()).toMatchObject([{ active: false }, { id: signInId, email: 'new@example.com', active: true }])
   })
+  it('lets agents of every login find each other, also in logins made before that', async () => {
+    const { api, service, phases, home } = start()
+    await api.list()
+    const { signInId } = await api.startSignIn('claude')
+    await ended(phases)
+    const own = join(home, '.claude', 'sessions')
+    const theirs = join(dir, 'accounts', signInId, 'sessions')
+    expect(realpathSync(theirs)).toBe(own)
+    // An older Hive left a folder apart, with an agent that still runs.
+    rmSync(theirs)
+    mkdirSync(theirs)
+    writeFileSync(join(theirs, '7.json'), 'theirs')
+    writeFileSync(join(own, '8.json'), 'own')
+    service.start()
+    await vi.waitFor(() => expect(realpathSync(theirs)).toBe(own))
+    expect(readFileSync(join(own, '7.json'), 'utf8')).toBe('theirs')
+    expect(readFileSync(join(theirs, '8.json'), 'utf8')).toBe('own')
+    await api.remove(signInId)
+    expect(existsSync(join(own, '7.json'))).toBe(true)
+    service.dispose()
+  })
   it('changes the login of a shell that is already open, but not one the user names', async () => {
     const { api, service, phases, home } = start()
     const base = { HOME: home, PATH: `${dir}:${process.env['PATH']}` }
@@ -130,6 +151,20 @@ describe.skipIf(process.platform === 'win32')('accounts', () => {
     expect(existsSync(join(home, '.claude', 'skills'))).toBe(true)
     expect(await api.list()).toMatchObject([{ id: 'system-claude', active: true }])
     await expect(api.remove('system-claude')).rejects.toMatchObject({ code: 'invalid' })
+  })
+  it('does not add an account that is already there, but does add another plan of the same email', async () => {
+    const { api, phases, home } = start()
+    await api.list()
+    writeFileSync(join(home, '.claude', 'login'), 'New@example.com')
+    const again = await api.startSignIn('claude')
+    await ended(phases)
+    expect(phases.at(-1)).toMatchObject({ phase: 'failed', message: expect.stringContaining('already here') })
+    expect(existsSync(join(dir, 'accounts', again.signInId))).toBe(false)
+    expect(await api.list()).toHaveLength(1)
+    writeFileSync(join(home, '.claude', 'org'), 'team')
+    await vi.waitFor(() => api.startSignIn('claude'))
+    await vi.waitFor(() => expect(phases.at(-1)?.phase).toBe('done'), 5000)
+    expect(await api.list()).toHaveLength(2)
   })
   it('leaves nothing behind when a sign-in fails or is cancelled', async () => {
     const { api, phases, home } = start()

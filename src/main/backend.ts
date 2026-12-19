@@ -10,6 +10,7 @@ import { Accounts, parseAccounts } from './services/accounts/accounts'
 import { AgentSignals } from './services/agent-signals'
 import { Attention } from './services/attention'
 import { Automations, parseAutomations } from './services/automations'
+import { AgentCalls } from './services/agent-calls'
 import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
@@ -68,7 +69,13 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const signals = new AgentSignals(join(dataDir, 'signals'))
   const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), terminals.closeFor(ids)) })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
-  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), env, settings: current, emit, agents, accounts, host, signals, worktree: (id) => projects.worktree(id) })
+  const calls = new AgentCalls(dataDir, {
+    emit, nameOf: agents.nameOf,
+    agents: async () => (await agents.api.list()).filter((a) => a.binaryPath && current().agents[a.id].enabled).map((a) => a.id),
+    accounts: () => accounts.accounts.list(),
+    terminals: { list: () => terminals.api.list(), openCalled: (input) => terminals.openCalled(input) }
+  })
+  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, worktree: (id) => projects.worktree(id) })
 
   const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
 
@@ -106,6 +113,11 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   await terminals.restore().catch((error: unknown) => console.error('[hive] could not restore terminals', error))
   void projects.refresh()
   accounts.start()
+  try {
+    calls.start()
+  } catch (error) {
+    console.error('[hive] agents cannot open others', error)
+  }
   updates.start()
 
   // A terminal only takes text, so a pasted image becomes a file and its path. Agents open it from there.
@@ -323,6 +335,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       wallpaper.dispose()
       stats.dispose()
       accounts.dispose()
+      calls.dispose()
       updates.dispose()
       signals.dispose()
       terminals.dispose()
