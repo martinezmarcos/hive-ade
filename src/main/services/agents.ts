@@ -1,4 +1,5 @@
 import { HiveError, type AgentId, type AgentInfo, type HiveApi, type Settings } from '@shared/contract'
+import { Aliases } from './aliases'
 import { runCommand, which } from './command'
 import type { Emit } from './events'
 import type { Env } from './shell-env'
@@ -38,6 +39,9 @@ const hintFor = (id: AgentId): string => {
   return id === 'antigravity' ? 'irm https://antigravity.google/cli/install.ps1 | iex' : AGENTS[id].installHint.replace(/^npm /, 'npm.cmd ')
 }
 
+/** An alias may name a login folder, but which login an agent runs with is chosen in Hive. */
+const LOGIN_FOLDERS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']
+
 /** Linux refuses arguments over 128 KB, and Windows a command line over 32 KB. */
 const MAX_PROMPT = process.platform === 'win32' ? 20_000 : 30_000
 
@@ -51,6 +55,7 @@ const readVersion = (file: string, env: Env): Promise<string | null> =>
 
 export class Agents {
   private known: Promise<AgentInfo[]> | null = null
+  private aliases = new Aliases()
 
   constructor(
     private readonly deps: {
@@ -60,13 +65,24 @@ export class Agents {
     }
   ) {}
 
+  /** A program, or what an alias of the user's shell stands for. Null when it is neither. */
+  private async find(command: string, env: Env): Promise<{ file: string; args: string[]; env: Env } | null> {
+    const path = env['PATH'] ?? ''
+    const file = await which(command, path)
+    if (file) return { file, args: [], env: {} }
+    const alias = await this.aliases.expand(command, env)
+    const target = alias && (await which(alias.command, path))
+    if (!target) return null
+    return { file: target, args: alias.args, env: Object.fromEntries(Object.entries(alias.env).filter(([name]) => !LOGIN_FOLDERS.includes(name))) }
+  }
+
   private async detect(): Promise<AgentInfo[]> {
     const env = await this.deps.env
     const settings = this.deps.settings()
     return Promise.all(
       (Object.keys(AGENTS) as AgentId[]).map(async (id) => {
         const { name, binary } = AGENTS[id]
-        const binaryPath = await which(settings.agents[id].command.trim() || binary, env['PATH'] ?? '')
+        const binaryPath = await this.find(settings.agents[id].command.trim() || binary, env).then((found) => found?.file ?? null, () => null)
         return { id, name, installHint: hintFor(id), binaryPath, version: binaryPath && (await readVersion(binaryPath, env)) }
       })
     )
@@ -79,26 +95,26 @@ export class Agents {
     const own = this.deps.settings().agents[id]
     if (!own.enabled) throw new HiveError('invalid', `${agent.name} is turned off in settings.`)
     const account = this.deps.account?.(id, accountId) ?? null
-    const env = { ...(await this.deps.env), ...own.env, ...account?.env }
+    const base = { ...(await this.deps.env), ...own.env, ...account?.env }
     const line = called && own.calledAs.length ? own.calledAs : null
-    const file = await which(line?.[0] ?? (own.command.trim() || agent.binary), env['PATH'] ?? '')
-    if (!file) throw new HiveError('not-installed', line ? `${line[0]} was not found. It is the command for ${agent.name} in Hive's settings.` : `${agent.name} is not installed. Install it with: ${hintFor(id)}`)
+    const found = await this.find(line?.[0] ?? (own.command.trim() || agent.binary), base)
+    if (!found) throw new HiveError('not-installed', line ? `${line[0]} was not found. It is the command for ${agent.name} in Hive's settings.` : `${agent.name} is not installed. Install it with: ${hintFor(id)}`)
     // A leading dash would be read as a flag.
     const first = prompt?.replace(/^[\s-]+/, '').replaceAll('\0', '').slice(0, MAX_PROMPT)
     const full = !line && own.permissions === 'full-access' && (id !== 'opencode' || (await this.isOpenCode2()))
     const args = [
-      ...(full ? agent.fullAccess : []), ...extra, ...(line ? line.slice(1) : own.args), ...(name ? (agent.named?.(name) ?? []) : []), ...(resume ? (agent.resume?.(resume) ?? []) : []), ...(first ? agent.prompt(first) : [])
+      ...found.args, ...(full ? agent.fullAccess : []), ...extra, ...(line ? line.slice(1) : own.args), ...(name ? (agent.named?.(name) ?? []) : []), ...(resume ? (agent.resume?.(resume) ?? []) : []), ...(first ? agent.prompt(first) : [])
     ]
-    return { name: agent.name, file, args, env, accountId: account?.id ?? null }
+    return { name: agent.name, file: found.file, args, env: { ...base, ...found.env }, accountId: account?.id ?? null }
   }
 
   /** The CLI with no account chosen, for asking it about its logins. Works for an agent turned off in settings too. */
   locate = async (id: AgentId): Promise<{ file: string; env: Env }> => {
     const own = this.deps.settings().agents[id]
     const env = { ...(await this.deps.env), ...own.env }
-    const file = await which(own.command.trim() || AGENTS[id].binary, env['PATH'] ?? '')
-    if (!file) throw new HiveError('not-installed', `${AGENTS[id].name} is not installed. Install it with: ${hintFor(id)}`)
-    return { file, env }
+    const found = await this.find(own.command.trim() || AGENTS[id].binary, env)
+    if (!found) throw new HiveError('not-installed', `${AGENTS[id].name} is not installed. Install it with: ${hintFor(id)}`)
+    return { file: found.file, env: { ...env, ...found.env } }
   }
 
   /** From version 2 it takes a session id of our choice, and reports its state. */
