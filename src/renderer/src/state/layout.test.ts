@@ -5,7 +5,7 @@ import { leaf, leaves, makeTab, split } from './tree'
 globalThis.window ??= { addEventListener: () => {} } as never
 const { hive } = await import('../api')
 const { useData } = await import('./data')
-const { addTerminal, adoptBeside, canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
+const { addTerminal, adoptBeside, canReopen, clean, closePanes, flushLayouts, layoutFor, loadLayout, openContent, reopen, restartAgent, setLayout, useLayouts } = await import('./layout')
 
 const worktree = 'worktree'
 const terminal = (id: string) => ({
@@ -147,4 +147,19 @@ it('retains the most recent twenty closed tabs in closing order', async () => {
     await closePanes(worktree, tab)
   }
   expect(useLayouts.getState().closed[worktree]?.map(entry => entry.tab)).toEqual(tabs.slice(-20))
+})
+
+it('opens only one review per worktree, including reopening a closed review', async () => {
+  setup('a')
+  await openContent(worktree, { kind: 'review' }, { keep: true })
+  const first = layoutFor(worktree)!.tabs.at(-1)!
+  await openContent(worktree, { kind: 'review' }, { keep: true })
+  expect(layoutFor(worktree)!.tabs).toHaveLength(2)
+  expect(layoutFor(worktree)!.activeTabId).toBe(first.id)
+  await closePanes(worktree, first)
+  await openContent(worktree, { kind: 'review' }, { keep: true })
+  const current = layoutFor(worktree)!.activeTabId
+  await reopen(worktree)
+  expect(layoutFor(worktree)!.tabs).toHaveLength(2)
+  expect(layoutFor(worktree)!.activeTabId).toBe(current)
 })

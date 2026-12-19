@@ -106,7 +106,7 @@ export function Explorer({ w }: { w: Worktree }) {
     const layout = s.byId[id]
     const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
     const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
-    return content && content.kind !== 'terminal' ? content.path : null
+    return content && 'path' in content ? content.path : null
   })
   useEffect(() => {
     const off = hive.on('files.changed', ({ worktreeId, paths }) => {

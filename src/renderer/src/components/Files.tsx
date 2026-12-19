@@ -139,7 +139,7 @@ function DiffView({ diff, pane, sideBySide }: { diff: FileDiff; pane: string; si
   }, [diff, sideBySide, whitespace, pane])
   return <div ref={host} className={'code diff ' + (sideBySide ? 'side-by-side' : '')} />
 }
-const SOURCE = { unstaged: 'Changes', staged: 'Staged', commit: 'Commit' }
+const SOURCE = { unstaged: 'Changes', staged: 'Staged', commit: 'Commit', since: 'Since' }
 export function DiffPane({
   worktree,
   path,
@@ -155,7 +155,7 @@ export function DiffPane({
   const [diff, setDiff] = useState<FileDiff | null>(null)
   const [error, setError] = useState('')
   const sideBySide = useData((s) => s.settings.git.diffView === 'side-by-side')
-  const hash = source.type === 'commit' ? source.hash : ''
+  const hash = 'hash' in source ? source.hash : ''
   useEffect(() => {
     let live = true
     const load = () =>
@@ -168,7 +168,7 @@ export function DiffPane({
         },
         (e) => live && setError(e.message)
       )
-    const off = hash ? [] : [
+    const off = source.type === 'commit' ? [] : [
       hive.on('git.changed', (e) => void (e.worktreeId === worktree && load())),
       hive.on('files.changed', (e) => void (e.worktreeId === worktree && e.paths.includes(path) && load()))
     ]
@@ -186,7 +186,7 @@ export function DiffPane({
   return (
     <>
       <PathLine path={path}>
-        <small>{hash ? 'Commit ' + hash.slice(0, 7) : SOURCE[source.type]}</small>
+        <small>{hash ? SOURCE[source.type] + ' ' + hash.slice(0, 7) : SOURCE[source.type]}</small>
         <Tool icon="up" title="Previous change" onClick={step(goToPreviousChunk)} />
         <Tool icon="down" title="Next change" onClick={step(goToNextChunk)} />
         <Tool

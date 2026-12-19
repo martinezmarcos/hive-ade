@@ -7,8 +7,8 @@ export const leaf = (terminalId: string): Leaf => paneOf({ kind: 'terminal', ter
 export const sameContent = (a: PaneContent, b: PaneContent) =>
   a.kind === 'diff' && b.kind === 'diff'
     ? a.path === b.path && a.source.type === b.source.type && hashOf(a) === hashOf(b)
-    : a.kind === 'file' && b.kind === 'file' && a.path === b.path
-const hashOf = (c: Extract<PaneContent, { kind: 'diff' }>) => (c.source.type === 'commit' ? c.source.hash : '')
+    : a.kind === 'review' && b.kind === 'review' || a.kind === 'file' && b.kind === 'file' && a.path === b.path
+const hashOf = (c: Extract<PaneContent, { kind: 'diff' }>) => ('hash' in c.source ? c.source.hash : '')
 export const makeTab = (root: Leaf): Tab => ({
   id: crypto.randomUUID(),
   customTitle: null,

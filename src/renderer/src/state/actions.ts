@@ -15,6 +15,7 @@ import {
   closePanes,
   editTab,
   layoutFor,
+  openContent,
   previousRecent,
   reopen,
   useLayouts
@@ -180,6 +181,11 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       return true
   }
   if (!w) return false
+  if (key === 'review.open') {
+    showView('work')
+    run(openContent(w.id, { kind: 'review' }, { keep: true }))
+    return true
+  }
   // Tabs are out of sight in the other views, so only opening something new acts on them.
   if (view() !== 'work') {
     if (key !== 'tab.newTerminal' && key !== 'tab.newAgent') return false
