@@ -219,6 +219,28 @@ export type PullRequest = {
   updatedAt: number
 }
 /** Open ones, and those merged or closed in the last week. `error` is why the last reading failed; older ones stay. */
+export type PullInput = {
+  title: string
+  body: string
+  /** A branch of the remote, without `origin/`. Null is the default one of the repository. */
+  base: string | null
+  draft: boolean
+}
+export type PullCheck = { name: string; state: 'passing' | 'failing' | 'running' | 'skipped'; url: string | null }
+export type MergeMethod = 'merge' | 'squash' | 'rebase'
+export type PullDetail = {
+  pull: PullRequest
+  base: string
+  additions: number
+  deletions: number
+  checks: PullCheck[]
+  /** `blocked`: a rule of the repository is not met, such as a review or a check. `unknown`: GitHub is still working it out, ask again soon. */
+  merge: 'ready' | 'conflicts' | 'blocked' | 'behind' | 'unknown'
+  /** Those the repository allows. */
+  methods: MergeMethod[]
+  /** The commit this is about. */
+  head: string
+}
 export type PullsState = { pulls: PullRequest[]; error: string | null; updatedAt: number | null }
 
 // Activity: what each agent is doing, read from the conversation it writes to disk.

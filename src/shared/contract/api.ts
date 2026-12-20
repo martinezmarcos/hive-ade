@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, OpenBotState, Project, ProviderId, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -84,6 +84,13 @@ export interface HiveApi {
     /** Answers at once with what is known, and asks GitHub when that is old. `pulls.changed` brings the news. */
     list(): Promise<PullsState>
     refresh(): Promise<PullsState>
+    /** What to fill the form with, from the commits. */
+    suggest(worktreeId: string): Promise<PullInput>
+    /** Publishes the branch, with its commits, and opens the pull request. What is not committed stays out: say so first. `conflict` when it has one. */
+    create(worktreeId: string, input: PullInput): Promise<PullRequest>
+    detail(projectId: string, number: number): Promise<PullDetail>
+    /** Merges on GitHub. `head` is the commit the user saw: `conflict` when there are new ones. Local branches stay as they are. */
+    merge(projectId: string, number: number, input: { method: MergeMethod; head: string }): Promise<void>
   }
   activity: {
     /** Also agents the user typed into a plain shell. `activity.changed` comes only while watching, so pair it with `unwatch`. */
