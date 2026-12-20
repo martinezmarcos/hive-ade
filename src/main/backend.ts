@@ -21,6 +21,7 @@ import { Wallpaper } from './services/wallpaper'
 import { Updates } from './services/updates'
 import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
+import { parseReviews, Review } from './services/review'
 import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
 import { SourceControl } from './services/source-control'
@@ -67,7 +68,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     inUse: (id) => terminals.usesAccount(id)
   })
   const signals = new AgentSignals(join(dataDir, 'signals'))
-  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), terminals.closeFor(ids)) })
+  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), review.forget(ids), terminals.closeFor(ids)) })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const calls = new AgentCalls(dataDir, {
     emit, nameOf: agents.nameOf,
@@ -98,6 +99,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     },
     refresh: (id) => projects.refreshWorktree(id)
   })
+
+  const reviewStore = new JsonFile(join(dataDir, 'review.json'), parseReviews)
+  const review = new Review({ store: reviewStore, emit, git: sourceControl, locate, terminals: { create: terminals.api.create, message: (...args) => terminals.message(...args) } })
 
   // `basic_text` is Chromium's fixed password. That is no protection, so it counts as no keyring.
   const keyring =
@@ -308,6 +312,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     stats: stats.api,
     files: files.api,
     git: sourceControl.api,
+    review: review.api,
     inbox: inbox.api,
     automations: automations.api,
     updates: updates.api,
@@ -343,6 +348,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       accountStore.flush()
       automationStore.flush()
       inboxStore.flush()
+      reviewStore.flush()
       host.disconnect()
       store.flush()
       settings.flush()

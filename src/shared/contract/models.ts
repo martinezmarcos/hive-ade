@@ -488,8 +488,8 @@ export type FileDiff = {
 export type ReviewChanges = {
   /** The branch it is compared with. Null when there is none, and then only what is not committed counts. */
   base: string | null
-  /** Where the two parted, for a `since` diff. Null in a repository without commits. */
-  from: string | null
+  /** Where the two parted, for a `since` diff. Before the first commit it is Git's empty tree. */
+  from: string
   /** Commits made since. */
   commits: number
   /** New files included. Sorted by path. */

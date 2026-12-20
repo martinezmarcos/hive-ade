@@ -43,7 +43,7 @@ const hintFor = (id: AgentId): string => {
 const LOGIN_FOLDERS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']
 
 /** Linux refuses arguments over 128 KB, and Windows a command line over 32 KB. */
-const MAX_PROMPT = process.platform === 'win32' ? 20_000 : 30_000
+export const MAX_PROMPT = process.platform === 'win32' ? 20_000 : 30_000
 
 const readVersion = (file: string, env: Env): Promise<string | null> =>
   new Promise((resolve) => {

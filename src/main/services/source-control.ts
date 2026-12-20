@@ -1,7 +1,7 @@
 import { access, copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { HiveError, type AgentId, type FileDiff, type FileStatus, type GitChange, type GitCommit, type GitStatus, type HiveApi, type Settings } from '@shared/contract'
+import { HiveError, type AgentId, type FileDiff, type FileStatus, type GitChange, type GitCommit, type GitStatus, type HiveApi, type ReviewChanges, type Settings } from '@shared/contract'
 import type { Agents } from './agents'
 import { runCommand } from './command'
 import type { Emit } from './events'
@@ -27,9 +27,22 @@ type Deps = {
   refresh: (worktreeId: string) => Promise<void>
 }
 
-const STATUS: Record<string, FileStatus> = { M: 'modified', T: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'added' }
+const STATUS: Record<string, FileStatus> = { M: 'modified', T: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'added', U: 'conflicted' }
 type Counts = { additions: number; deletions: number }
 const NONE: Counts = { additions: 0, deletions: 0 }
+
+/** `--name-status -z`: "M\0path\0", or for a rename "R100\0old\0new\0". */
+export function parseNames(output: string, counts: Map<string, Counts>): GitChange[] {
+  const fields = output.split('\0').filter(Boolean)
+  const changes: GitChange[] = []
+  for (let i = 0; i < fields.length; i++) {
+    const code = fields[i]![0]!
+    const previousPath = code === 'R' || code === 'C' ? fields[++i]! : null
+    const path = fields[++i]!
+    changes.push({ path, previousPath: code === 'R' ? previousPath : null, status: STATUS[code] ?? 'modified', ...(counts.get(path) ?? NONE) })
+  }
+  return changes
+}
 
 /** `--numstat -z`: "a\td\tpath\0", or for a rename "a\td\t\0old\0new\0". */
 export function parseNumstat(output: string): Map<string, Counts> {
@@ -185,6 +198,12 @@ export class SourceControl {
     return this.run(worktreeId, ['cat-file', 'blob', spec]).catch(() => '')
   }
 
+  private async beforeRename(worktreeId: string, path: string, hash: string): Promise<string> {
+    const names = await this.run(worktreeId, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', hash])
+    const previous = parseNames(names, new Map()).find((change) => change.path === path)?.previousPath
+    return previous ? this.blob(worktreeId, `${hash}:${previous}`) : ''
+  }
+
   private checkName(name: string): void {
     if (typeof name !== 'string' || !name || name.startsWith('-')) throw new HiveError('invalid', 'That branch name is not valid.')
   }
@@ -202,16 +221,55 @@ export class SourceControl {
       this.run(worktreeId, [...tree, '--name-status', ...range]),
       this.run(worktreeId, [...tree, '--numstat', ...range])
     ])
-    const counts = parseNumstat(numbers)
-    const fields = names.split('\0').filter(Boolean)
-    const changes: GitChange[] = []
-    for (let i = 0; i < fields.length; i++) {
-      const code = fields[i]![0]!
-      const previousPath = code === 'R' || code === 'C' ? fields[++i]! : null
-      const path = fields[++i]!
-      changes.push({ path, previousPath: code === 'R' ? previousPath : null, status: STATUS[code] ?? 'modified', ...(counts.get(path) ?? NONE) })
+    return parseNames(names, parseNumstat(numbers))
+  }
+
+  private read = (worktreeId: string, ...args: string[]): Promise<string | null> =>
+    this.run(worktreeId, args).then((output) => output.trim() || null, () => null)
+
+  /** The main branch of the remote, or the local one. Never the branch itself, which is no base. */
+  private async findBase(worktreeId: string): Promise<string | null> {
+    const current = await this.read(worktreeId, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+    const remote = await this.read(worktreeId, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
+    for (const name of [remote, 'origin/main', 'origin/master', 'main', 'master']) {
+      if (name && name !== current && (await this.isBranch(worktreeId, name))) return name
     }
-    return changes
+    return null
+  }
+
+  private async isBranch(worktreeId: string, name: string): Promise<boolean> {
+    const found = await Promise.all(['heads', 'remotes'].map((kind) => this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/${kind}/${name}^{commit}`)))
+    return found.some(Boolean)
+  }
+
+  /** Everything since the worktree left its base: commits, what is not committed, and new files. */
+  async changesSince(worktreeId: string, chosen: string | null): Promise<ReviewChanges> {
+    // A chosen branch may have been deleted since.
+    const base = chosen && (await this.isBranch(worktreeId, chosen)) ? chosen : await this.findBase(worktreeId)
+    const head = await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', 'HEAD')
+    let from = head
+    if (head && base) {
+      const ref = (await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`)) ?? (await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/remotes/${base}^{commit}`))
+      from = ref && (await this.read(worktreeId, 'merge-base', ref, head))
+      if (!from) throw new HiveError('invalid', `This branch has no history in common with ${base}. Choose another base.`)
+    }
+    from ??= (await this.run(worktreeId, ['hash-object', '-t', 'tree', '--stdin'], { input: '' })).trim()
+    const [names, numbers, others, commits] = await Promise.all([
+      this.run(worktreeId, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', from]),
+      this.run(worktreeId, ['diff', '--numstat', '-z', '-M', '--no-ext-diff', from]),
+      this.run(worktreeId, ['ls-files', '--others', '--exclude-standard', '-z']),
+      head ? this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`]) : '0'
+    ])
+    const files = new Map<string, GitChange>()
+    for (const change of parseNames(names, parseNumstat(numbers))) if (files.get(change.path)?.status !== 'conflicted') files.set(change.path, change)
+    const untracked = others.split('\0').filter(Boolean)
+    await Promise.all(untracked.map(async (path, i) => {
+      const additions = i < MAX_COUNTED_FILES ? await this.untrackedLines(worktreeId, path) : 0
+      // Taken out of the index but still there: for Git it is gone and new at once.
+      const gone = files.get(path)
+      files.set(path, { path, previousPath: null, status: gone ? 'modified' : 'untracked', additions, deletions: gone?.deletions ?? 0 })
+    }))
+    return { base, from, commits: Number(commits), files: [...files.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }
   }
 
   readonly api: HiveApi['git'] = {
@@ -243,8 +301,11 @@ export class SourceControl {
         const change = parseStatus(await this.run(id, ['status', '--porcelain=v2', '-z'])).staged.find((c) => c.path === path)
         ;[before, after] = await Promise.all([this.blob(id, `HEAD:${change?.previousPath ?? path}`), this.blob(id, `:${path}`)])
       } else {
+        if (source.type === 'since') this.checkHash(source.hash)
         // During a conflict there is no plain index entry. Stage 2 is our side.
-        before = (await this.blob(id, `:${path}`)) || (await this.blob(id, `:2:${path}`))
+        before = source.type === 'since'
+          ? (await this.blob(id, `${source.hash}:${path}`)) || (await this.beforeRename(id, path, source.hash))
+          : (await this.blob(id, `:${path}`)) || (await this.blob(id, `:2:${path}`))
         const content = await readFile(join(this.deps.locate(id).path, path)).catch(() => Buffer.alloc(0))
         const text = content.length > MAX_DIFF_CHARS ? null : decodeText(content)
         if (text === null) return { path, binary: true, before: '', after: '' }
