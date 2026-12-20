@@ -52,9 +52,15 @@ const uiSchema: z.ZodType<UiState> = z.object({
   zoom: z.number().min(0.5).max(3)
 })
 
+const setupSchema = z.object({
+  command: z.string().max(4000),
+  // Always inside the project.
+  copy: z.array(z.string().trim().min(1).max(500).refine((path) => !/^([\\/]|[a-z]:)/i.test(path) && !path.split(/[\\/]/).includes('..'))).max(50)
+})
 const projectSchema = z.object({
   id, name: z.string().min(1), path: z.string().min(1),
-  color: z.string().nullable().catch(null), collapsed: z.boolean().catch(false)
+  color: z.string().nullable().catch(null), collapsed: z.boolean().catch(false),
+  setup: setupSchema.optional().catch(undefined)
 })
 export type ProjectRecord = z.infer<typeof projectSchema>
 
@@ -102,4 +108,5 @@ function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   return parsed.data
 }
 export const checkLayout = (value: unknown) => check(layoutSchema, value, 'layout')
+export const checkSetup = (value: unknown) => check(setupSchema, value, 'setup of the worktrees')
 export const checkUi = (value: unknown) => check(uiSchema, value, 'window state')

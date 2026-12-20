@@ -68,7 +68,13 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     inUse: (id) => terminals.usesAccount(id)
   })
   const signals = new AgentSignals(join(dataDir, 'signals'))
-  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), review.forget(ids), terminals.closeFor(ids)) })
+  const projects = new Projects({ store, env, settings: current, emit, closeTerminals: (ids) => (files.release(ids), review.forget(ids), terminals.closeFor(ids)),
+    runSetup: async (worktreeId, command) => {
+      const { id } = await terminals.api.create({ worktreeId, agentId: null, cols: 120, rows: 32, command: command.trim().split(/\r?\n/).join('\r') })
+      await terminals.api.rename(id, 'Setup')
+      return id
+    }
+  })
   const closedStore = new JsonFile(join(dataDir, 'closed.json'), parseClosed)
   const calls = new AgentCalls(dataDir, {
     emit, nameOf: agents.nameOf,

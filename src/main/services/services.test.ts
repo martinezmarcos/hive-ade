@@ -63,7 +63,8 @@ async function start({ keepMs, typedMs, accounts, commands = {}, calledAs = [] }
     dataDir, entry: import.meta.filename,
     onEvent: (e) => terminals.onHostEvent(e), onLost: () => terminals.onHostLost()
   })
-  const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids) })
+  const projects = new Projects({ store, env, settings, emit, closeTerminals: (ids) => terminals.closeFor(ids),
+    runSetup: async (worktreeId, command) => (await terminals.api.create({ worktreeId, agentId: null, cols: 80, rows: 24, command })).id })
   terminals = new Terminals({
     store, closedStore, screens: join(dataDir, 'screens'), env, settings, emit, host, worktree: (id) => projects.worktree(id), agents: new Agents({ env, settings, emit, ...(accounts ? { account: accounts.forAgent } : {}) }),
     ...(accounts ? { accounts } : {}), ...(keepMs === undefined ? {} : { keepMs }), ...(typedMs === undefined ? {} : { typedMs })
@@ -741,6 +742,29 @@ describe('projects', () => {
     expect(sh(path, 'branch', '--list', 'fix/tax')).toContain('fix/tax')
     await expect(api.remove(projects.list()[0]!.worktrees[0]!.id, { force: true })).rejects.toMatchObject({ code: 'invalid' })
   })
+  it.skipIf(windows)('prepares a new worktree: copies what Git does not track, and runs the command in a tab of its own', async () => {
+    await startHost()
+    const app = await start()
+    const path = repo()
+    const { id: projectId } = await app.projects.projectsApi.add(path)
+    mkdirSync(join(path, 'apps/web/cache'), { recursive: true })
+    writeFileSync(join(path, '.env'), 'KEY=1')
+    writeFileSync(join(path, 'apps/web/.env.local'), 'KEY=2')
+    writeFileSync(join(path, 'apps/web/cache/a b'), 'x')
+    writeFileSync(join(path, 'secret.txt'), 'x')
+    await expect(app.projects.projectsApi.update(projectId, { setup: { command: '', copy: ['../other'] } })).rejects.toMatchObject({ code: 'invalid' })
+    await app.projects.projectsApi.update(projectId, { setup: { command: 'echo ready > done.txt', copy: ['**/.env*', 'apps/web/cache/', 'missing'] } })
+    const worktree = await app.projects.worktreesApi.create({ projectId, name: 'prepared', branch: 'prepared', baseRef: null })
+    expect(readFileSync(join(worktree.path, '.env'), 'utf8')).toBe('KEY=1')
+    expect(readFileSync(join(worktree.path, 'apps/web/.env.local'), 'utf8')).toBe('KEY=2')
+    expect(existsSync(join(worktree.path, 'apps/web/cache/a b'))).toBe(true)
+    expect(existsSync(join(worktree.path, 'secret.txt'))).toBe(false)
+    const [terminal] = await app.terminals.api.list()
+    expect((await app.projects.worktreesApi.getLayout(worktree.id)).tabs).toMatchObject([{ root: { content: { terminalId: terminal!.id } } }])
+    await vi.waitFor(() => expect(readFileSync(join(worktree.path, 'done.txt'), 'utf8')).toBe('ready\n'), 4000)
+    await app.terminals.api.close(terminal!.id)
+  })
+
   it('remembers names and layouts, and forgets them with the project without touching files', async () => {
     await startHost()
     const path = repo()

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { access, mkdir, realpath, stat } from 'node:fs/promises'
+import { access, constants, cp, mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { HiveError, type HiveApi, type Project, type Settings, type Worktree } from '@shared/contract'
@@ -7,7 +7,7 @@ import type { Emit } from './events'
 import { git, GitError, parseWorktrees, readChanges, type WorktreeEntry } from './git'
 import type { JsonFile } from './json-file'
 import type { Env } from './shell-env'
-import { checkLayout, type ProjectRecord, type State } from './state'
+import { checkLayout, checkSetup, type ProjectRecord, type State } from './state'
 
 type Deps = {
   store: JsonFile<State>
@@ -16,12 +16,16 @@ type Deps = {
   emit: Emit
   /** Lets go of these worktrees: ends every terminal and waits for the processes. */
   closeTerminals: (worktreeIds: string[]) => Promise<void>
+  /** Opens a terminal that runs the setup of a new worktree, and says which one. */
+  runSetup?: (worktreeId: string, command: string) => Promise<string>
 }
 
 /** Stable across restarts and unique per folder. */
 export const worktreeId = (path: string): string => `w-${createHash('sha256').update(path).digest('hex').slice(0, 16)}`
 
 const CHECKS_AT_ONCE = 4
+/** More than this is a pattern that caught `node_modules`, not files to copy. */
+const MAX_COPIED = 5_000
 
 export class Projects {
   private readonly live = new Map<string, { isGitRepo: boolean; worktrees: Worktree[] }>()
@@ -138,6 +142,26 @@ export class Projects {
     return entries.some((entry) => entry.path === path) ? entries : []
   }
 
+  private async prepare(id: string, { path: from, setup }: Project, to: string): Promise<void> {
+    const { command, copy } = setup!
+    // Git finds them, so what it tracks stays as the branch has it. A nested repository ends in "/".
+    const files = copy.length
+      ? (await git(await this.deps.env, from, ['ls-files', '-z', '--others', '--', ...copy.map((path) => `:(glob)${path.replaceAll('\\', '/').replace(/\/+$/, '')}`)], { magic: true })
+          .catch((error: unknown) => (console.error('[hive] could not read the files to copy', error), ''))).split('\0').filter((file) => file && !file.endsWith('/'))
+      : []
+    if (files.length > MAX_COPIED) console.error(`[hive] copied nothing to ${to}: ${files.length} files are too many`)
+    else for (const file of files) {
+      await cp(join(from, file), join(to, file), { force: false, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
+        .catch((error: unknown) => console.error(`[hive] could not copy ${file}`, error))
+    }
+    if (!command.trim() || !this.deps.runSetup) return
+    const terminalId = await this.deps.runSetup(id, command)
+    // Before the window hears of the worktree, so it opens with this tab.
+    const pane = randomUUID()
+    const tab = { id: randomUUID(), customTitle: null, pinned: false, activePaneId: pane, root: { type: 'leaf' as const, id: pane, content: { kind: 'terminal' as const, terminalId } } }
+    this.edit((s) => ({ layouts: { ...s.layouts, [id]: { tabs: [tab], activeTabId: tab.id } } }))
+  }
+
   private edit(change: (state: State) => Partial<State>): void {
     const { store } = this.deps
     store.set({ ...store.value, ...change(store.value) })
@@ -193,11 +217,12 @@ export class Projects {
       this.record(id)
       const name = patch.name?.trim()
       if (patch.name !== undefined && !name) throw new HiveError('invalid', 'A project needs a name.')
+      const setup = patch.setup && checkSetup(patch.setup)
       if (patch.color && !/^#[0-9a-f]{6}$/i.test(patch.color)) throw new HiveError('invalid', 'That color is not valid.')
       this.edit((s) => ({
         projects: s.projects.map((p) =>
           p.id === id
-            ? { ...p, name: name ?? p.name, color: patch.color === undefined ? p.color : patch.color, collapsed: patch.collapsed ?? p.collapsed }
+            ? { ...p, name: name ?? p.name, color: patch.color === undefined ? p.color : patch.color, collapsed: patch.collapsed ?? p.collapsed, setup: setup ?? p.setup }
             : p
         )
       }))
@@ -242,9 +267,12 @@ export class Projects {
         }
         throw error
       }
+      const id = worktreeId(await realpath(path))
       await this.read(this.record(projectId))
+      // The worktree is there and can be used, so nothing here makes it fail.
+      if (project.setup) await this.prepare(id, project, path).catch((error: unknown) => console.error('[hive] could not prepare a worktree', error))
       this.publish()
-      return this.worktree(worktreeId(await realpath(path)))
+      return this.worktree(id)
     },
     rename: async (id, name) => {
       this.worktree(id)
