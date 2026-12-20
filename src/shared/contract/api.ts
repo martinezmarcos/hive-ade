@@ -178,7 +178,7 @@ export interface HiveApi {
   }
   review: {
     /** Read it again on `git.changed` and `files.changed`, and when the base changes. One file is `git.diff` with `since`. */
-    changes(worktreeId: string): Promise<ReviewChanges>
+    changes(worktreeId: string, options?: { /** Only what changed since the last review was sent. `commits` is 0 then. Rejects with `not-found` when Git no longer has that moment. */ sinceLast?: boolean }): Promise<ReviewChanges>
     get(worktreeId: string): Promise<ReviewDraft>
     /** A branch of `git.branches`, or null for the one Hive finds. */
     setBase(worktreeId: string, base: string | null): Promise<void>

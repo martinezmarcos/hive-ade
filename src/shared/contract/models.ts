@@ -547,6 +547,8 @@ export type ReviewDraft = {
   base: string | null
   /** In the order they were written. */
   comments: ReviewComment[]
+  /** When a review was last sent from here, in Unix ms. Then `review.changes` can also start there. */
+  lastSentAt?: number | undefined
 }
 
 /** An agent that is open, or a new one. */

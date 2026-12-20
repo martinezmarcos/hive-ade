@@ -178,8 +178,14 @@ export class SourceControl {
     return text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0
   }
 
-  /** Everything "stage all" would commit, new files and renames included. Uses a copy of the index. */
-  private async diffOfAll(worktreeId: string, args: string[]): Promise<string> {
+  /** Everything "stage all" would commit, new files and renames included. */
+  private diffOfAll = (worktreeId: string, args: string[]): Promise<string> => this.withAll(worktreeId, ['diff', '--cached', ...args])
+
+  /** The files as they are now, as a tree that Git keeps for some weeks. The index and the branch stay as they are. */
+  snapshot = async (worktreeId: string): Promise<string> => (await this.withAll(worktreeId, ['write-tree'])).trim()
+
+  /** Runs a command as if all were staged. Uses a copy of the index. */
+  private async withAll(worktreeId: string, args: string[]): Promise<string> {
     const { path } = this.deps.locate(worktreeId)
     const index = resolve(path, (await this.run(worktreeId, ['rev-parse', '--git-path', 'index'])).trim())
     const folder = await mkdtemp(join(tmpdir(), 'hive-index-'))
@@ -187,7 +193,7 @@ export class SourceControl {
     try {
       await copyFile(index, env.GIT_INDEX_FILE).catch(() => {})
       await git(env, path, ['add', '-A'])
-      return await git(env, path, ['diff', '--cached', ...args])
+      return await git(env, path, args)
     } finally {
       await rm(folder, { recursive: true, force: true })
     }
@@ -237,6 +243,11 @@ export class SourceControl {
     return null
   }
 
+  private async same(worktreeId: string, spec: string, path: string): Promise<boolean> {
+    const [before, now] = await Promise.all([this.read(worktreeId, 'rev-parse', '--verify', '--quiet', spec), this.read(worktreeId, 'hash-object', '--', path)])
+    return before !== null && before === now
+  }
+
   private async isBranch(worktreeId: string, name: string): Promise<boolean> {
     const found = await Promise.all(['heads', 'remotes'].map((kind) => this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/${kind}/${name}^{commit}`)))
     return found.some(Boolean)
@@ -254,22 +265,34 @@ export class SourceControl {
       if (!from) throw new HiveError('invalid', `This branch has no history in common with ${base}. Choose another base.`)
     }
     from ??= (await this.run(worktreeId, ['hash-object', '-t', 'tree', '--stdin'], { input: '' })).trim()
-    const [names, numbers, others, commits] = await Promise.all([
+    const commits = head ? Number(await this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`])) : 0
+    return { base, from, commits, files: await this.filesSince(worktreeId, from) }
+  }
+
+  /** What changed since a `snapshot`. */
+  async changesSinceTree(worktreeId: string, tree: string, base: string | null): Promise<ReviewChanges> {
+    this.checkHash(tree)
+    if (!(await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `${tree}^{tree}`))) throw new HiveError('not-found', 'Git no longer has the files of the last review.')
+    return { base, from: tree, commits: 0, files: await this.filesSince(worktreeId, tree) }
+  }
+
+  private async filesSince(worktreeId: string, from: string): Promise<GitChange[]> {
+    const [names, numbers, others] = await Promise.all([
       this.run(worktreeId, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', from]),
       this.run(worktreeId, ['diff', '--numstat', '-z', '-M', '--no-ext-diff', from]),
-      this.run(worktreeId, ['ls-files', '--others', '--exclude-standard', '-z']),
-      head ? this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`]) : '0'
+      this.run(worktreeId, ['ls-files', '--others', '--exclude-standard', '-z'])
     ])
     const files = new Map<string, GitChange>()
     for (const change of parseNames(names, parseNumstat(numbers))) if (files.get(change.path)?.status !== 'conflicted') files.set(change.path, change)
     const untracked = others.split('\0').filter(Boolean)
     await Promise.all(untracked.map(async (path, i) => {
       const additions = i < MAX_COUNTED_FILES ? await this.untrackedLines(worktreeId, path) : 0
-      // Taken out of the index but still there: for Git it is gone and new at once.
+      // Not in the index but in what it is compared with: for Git it is gone and new at once.
       const gone = files.get(path)
+      if (gone && (await this.same(worktreeId, `${from}:${path}`, path))) return void files.delete(path)
       files.set(path, { path, previousPath: null, status: gone ? 'modified' : 'untracked', additions, deletions: gone?.deletions ?? 0 })
     }))
-    return { base, from, commits: Number(commits), files: [...files.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }
+    return [...files.values()].sort((a, b) => (a.path < b.path ? -1 : 1))
   }
 
   /** Puts the branch on the remote under its own name. One made from `origin/main` follows that, and a plain push would refuse. */

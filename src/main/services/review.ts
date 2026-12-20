@@ -18,13 +18,16 @@ const commentSchema: z.ZodType<ReviewComment> = z.object({
   id: z.string().min(1).max(200), path: z.string().min(1).max(4096), side: z.enum(['before', 'after']),
   startLine: line, endLine: line, quote: z.string().max(500_000), text: z.string().max(20_000).refine((text) => text.trim() !== '')
 })
-const draftSchema: z.ZodType<ReviewDraft> = z.object({
+/** `lastTree`: the files when a review was last sent. */
+type Saved = ReviewDraft & { lastTree?: string | undefined }
+const draftSchema: z.ZodType<Saved> = z.object({
   base: z.string().nullable(),
+  lastSentAt: z.number().optional().catch(undefined), lastTree: z.string().optional().catch(undefined),
   comments: z.array(z.unknown()).transform((items) => items.flatMap((item) => commentSchema.safeParse(item).data ?? []))
 }) as never
 
 /** By worktree. */
-export type Reviews = Record<string, ReviewDraft>
+export type Reviews = Record<string, Saved>
 export const parseReviews = (raw: unknown): Reviews =>
   raw && typeof raw === 'object'
     ? Object.fromEntries(Object.entries(raw).flatMap(([id, value]) => {
@@ -55,7 +58,7 @@ export function reviewMessage(places: Place[], note: string, base: string | null
 type Deps = {
   store: JsonFile<Reviews>
   emit: Emit
-  git: Pick<SourceControl, 'changesSince' | 'api'>
+  git: Pick<SourceControl, 'changesSince' | 'changesSinceTree' | 'snapshot' | 'api'>
   terminals: { create: HiveApi['terminals']['create']; message: Terminals['message'] }
   /** Rejects when the worktree is gone. */
   locate: (worktreeId: string) => unknown
@@ -66,13 +69,16 @@ export class Review {
 
   constructor(private readonly deps: Deps) {}
 
-  private draft = (id: string): ReviewDraft => this.deps.store.value[id] ?? { base: null, comments: [] }
+  private saved = (id: string): Saved => this.deps.store.value[id] ?? { base: null, comments: [] }
+  private draft(id: string): ReviewDraft {
+    const { lastTree: _tree, ...draft } = this.saved(id)
+    return draft
+  }
 
-  private set(id: string, patch: Partial<ReviewDraft>): void {
+  private set(id: string, patch: Partial<Saved>): void {
     this.deps.locate(id)
-    const draft = { ...this.draft(id), ...patch }
-    this.deps.store.set({ ...this.deps.store.value, [id]: draft })
-    this.deps.emit('review.changed', { worktreeId: id, draft })
+    this.deps.store.set({ ...this.deps.store.value, [id]: { ...this.saved(id), ...patch } })
+    this.deps.emit('review.changed', { worktreeId: id, draft: this.draft(id) })
   }
 
   /** Its worktrees go away. A new one in the same folder must not find the comments of the old one. */
@@ -81,7 +87,12 @@ export class Review {
   }
 
   readonly api: HiveApi['review'] = {
-    changes: (id) => this.deps.git.changesSince(id, this.draft(id).base),
+    changes: async (id, options) => {
+      const { base, lastTree } = this.saved(id)
+      if (!options?.sinceLast) return this.deps.git.changesSince(id, base)
+      if (!lastTree) throw new HiveError('not-found', 'No review was sent from here yet.')
+      return this.deps.git.changesSinceTree(id, lastTree, base)
+    },
     get: async (id) => (this.deps.locate(id), this.draft(id)),
     setBase: async (id, base) => {
       if (base !== null && !(await this.deps.git.api.branches(id)).some((b) => b.name === base)) throw new HiveError('not-found', 'That branch no longer exists.')
@@ -110,11 +121,13 @@ export class Review {
         if (message.length > ('agentId' in target ? MAX_PROMPT : MAX_MESSAGE)) {
           throw new HiveError('invalid', 'agentId' in target ? 'This review is too long to start an agent with. Send it to an open one.' : 'This review is too long for one message.')
         }
+        // Before the agent has it, because it starts at once. A review is not held back for this.
+        const lastTree = await this.deps.git.snapshot(id).catch(() => undefined)
         const sent = 'agentId' in target
           ? { terminalId: (await this.deps.terminals.create({ worktreeId: id, agentId: target.agentId, cols: 120, rows: 32, prompt: message })).id, submitted: true }
           : { terminalId: target.terminalId, submitted: await this.deps.terminals.message(target.terminalId, id, message) }
         // One edited or written meanwhile was not in the message.
-        if (sent.submitted) this.set(id, { comments: this.draft(id).comments.filter((c) => !comments.includes(c)) })
+        if (sent.submitted) this.set(id, { comments: this.draft(id).comments.filter((c) => !comments.includes(c)), lastTree, lastSentAt: lastTree ? Date.now() : undefined })
         return sent
       } finally {
         this.sending.delete(id)

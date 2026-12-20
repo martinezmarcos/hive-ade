@@ -600,9 +600,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       push: (id) => reply(() => ((status.ahead = 0), changed(id)))
     },
     review: {
-      changes: (id) =>
+      changes: (id, options) =>
         reply(() => {
           findWorktree(id)
+          if (options?.sinceLast) {
+            if (!reviewOf(id).lastSentAt) throw new HiveError('not-found', 'No review was sent from here yet.')
+            return { base: reviewOf(id).base, from: log.at(-1)!.hash, commits: 0, files: status.unstaged.slice(0, 1) }
+          }
           const files = [...status.staged, ...status.unstaged].filter((c, i, all) => all.findIndex((o) => o.path === c.path) === i)
           return { base: reviewOf(id).base ?? 'origin/main', from: log.at(-1)!.hash, commits: 2, files: files.toSorted((a, b) => a.path.localeCompare(b.path)) }
         }),
@@ -630,7 +634,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           const submitted = !note.includes('draft')
           if (submitted) {
             runAgent(terminal)
-            setReview(id, { comments: [] })
+            setReview(id, { comments: [], lastSentAt: now() })
           } else output(terminal, '[Pasted text +12 lines]')
           return { terminalId: terminal.info.id, submitted }
         })

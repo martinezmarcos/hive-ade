@@ -18,7 +18,7 @@ function start() {
   const create = vi.fn(async (_input: { prompt?: string }) => ({ id: 't-new' }))
   const review = new Review({
     store, emit: vi.fn(), locate: () => {},
-    git: { changesSince: async () => ({ base: 'main', from: 'abcd', commits: 1, files: [] }), api: { branches: async () => [{ name: 'main' }], diff: async (_id: string, path: string) => ({ path, binary: false, before: '', after: 'one\ntwo\n' }) } } as never,
+    git: { snapshot: async () => 'beef', changesSinceTree: async (_id: string, tree: string) => ({ base: null, from: tree, commits: 0, files: [] }), changesSince: async () => ({ base: 'main', from: 'abcd', commits: 1, files: [] }), api: { branches: async () => [{ name: 'main' }], diff: async (_id: string, path: string) => ({ path, binary: false, before: '', after: 'one\ntwo\n' }) } } as never,
     terminals: { create: create as never, message }
   })
   return { store, message, create, api: review.api, forget: (ids: string[]) => review.forget(ids) }
@@ -48,7 +48,10 @@ it('keeps the comments until they are sent, and those written meanwhile', async 
     await api.saveComment('w', comment('2'))
     return true
   })
+  await expect(api.changes('w', { sinceLast: true })).rejects.toMatchObject({ code: 'not-found' })
   await api.send('w', { terminalId: 't' }, '')
+  expect((await api.changes('w', { sinceLast: true })).from).toBe('beef')
+  expect((await api.get('w')).lastSentAt).toBeGreaterThan(0)
   expect(message.mock.lastCall![2]).toContain('a.ts, line 2:')
   expect((await api.get('w')).comments.map((c) => c.id)).toEqual(['2'])
 })
