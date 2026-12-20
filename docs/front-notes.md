@@ -158,6 +158,14 @@ An agent can open another one with `hive-agent`, a script Hive puts last in the 
 
 Review opens from Source Control, the command palette and the global shortcut. Each worktree has one persistent review tab. File sections retain their measured height when offscreen editors are destroyed. Inline and side-by-side views share source line mappings, whitespace settings and an unchanged-lines toggle. Comments relocate by matching whole quoted lines, with the nearest match winning, and missing or outdated comments remain accessible.
 
-Review delivery uses the last active terminal when available, shows live agent availability, and adopts newly created sessions. A draft delivery reveals the terminal with the Enter instruction and a clear-comments action. The contract permits a null `ReviewChanges.from` for a repository with no commits but requires a string hash in `DiffSource`; the renderer currently passes an empty hash in that case. Back should define the empty-tree behavior for that request.
+Review delivery uses the last active terminal when available, shows live agent availability, and adopts newly created sessions. A draft delivery reveals the terminal with the Enter instruction and a clear-comments action. The merged contract supplies Git's empty-tree hash for repositories with no commits.
 
 Renderer tests cover quoted-line relocation, inline source lines, side-by-side alignment and keeping commented lines visible. The fake-backend server could not bind within the sandbox, and the escalation request failed. Browser interaction, theme contrast and large-review scrolling therefore remain to be verified in the running app.
+
+### Review second pass
+
+Review uses the custom source-number gutter alone. Comment hosts have padding and are measured again on resize. In split view every comment reserves an equal block on the paired row, and both editors share horizontal scrolling with viewport-width comment boxes. Review actions sit in one compact toolbar, file headings stick to the scroll viewport, and Source Control has a dedicated Review action.
+
+The send picker selects the last available agent, falling back to the first available session or installed agent. A selected session that becomes busy stays selected with Send disabled. Successful delivery expires after five seconds or when editing a comment. Draft delivery persists until cleared or the terminal reports working. The merged contract supplies the empty-tree hash directly.
+
+Typecheck, all 150 renderer tests and the production build pass, including recipient selection and paired-row placement. The full check encountered backend Git and PTY failures in this environment. Browser verification remains outstanding because binding the fake server was denied and the escalation requests for the server and full check failed.

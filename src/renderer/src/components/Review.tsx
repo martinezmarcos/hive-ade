@@ -5,9 +5,11 @@ import { hive } from '../api'
 import { settingsWrites, run, useData, data } from '../state/data'
 import { adoptTerminal, lastTerminal } from '../state/layout'
 import { showSession } from '../state/projects'
-import { locateComment, useReviewDelivery } from '../state/review'
+import { defaultReviewTarget, locateComment, useReviewDelivery } from '../state/review'
 import { terminalIdentity } from '../state/terminalIdentity'
 import { AgentMark } from './AgentMark'
+import { STATUS_LETTER } from '../state/git'
+import { Tool } from './Icons'
 import { FileMark } from './FileMark'
 import { LoadNote } from './LoadNote'
 import { ScrollArea } from './ScrollArea'
@@ -46,7 +48,7 @@ function CommentBox({ comment, editing, save, cancel, edit, remove, onText }: {
 }
 
 function ReviewFile({ worktree, change, from, revision, comments, split, collapse, whitespace, missing, edit, setEdit }: {
-  worktree: string; change: GitChange; from: string | null; revision: number; comments: ReviewComment[];
+  worktree: string; change: GitChange; from: string; revision: number; comments: ReviewComment[];
   split: boolean; collapse: boolean; whitespace: boolean; missing?: boolean; edit: Edit | null; setEdit: (edit: Edit | null) => void
 }) {
   const [folded, setFolded] = useState(!missing && (change.status === 'deleted' || change.additions + change.deletions > 800))
@@ -65,7 +67,7 @@ function ReviewFile({ worktree, change, from, revision, comments, split, collaps
   useEffect(() => {
     if (missing || !near && !edit && !comments.length) return
     let live = true
-    void hive.git.diff(worktree, change.path, { type: 'since', hash: from ?? '' }).then(next => {
+    void hive.git.diff(worktree, change.path, { type: 'since', hash: from }).then(next => {
       if (!live) return
       setError('')
       setDiff(old => old && old.before === next.before && old.after === next.after && old.binary === next.binary ? old : next)
@@ -88,15 +90,15 @@ function ReviewFile({ worktree, change, from, revision, comments, split, collaps
   const outdated = all.filter(c => missing || diff && (diff.binary || !locateComment(c, diff[c.side])))
   const placed = all.filter(c => !outdated.includes(c))
   return <section className="review-file" ref={section} data-review-path={change.path}>
-    <button className="review-file-head" aria-expanded={!folded} onClick={() => setFolded(v => !v)}>
-      <span aria-hidden>{folded ? '▸' : '▾'}</span><FileMark path={change.path} /><strong>{change.path}</strong>
-      <small>{change.status}</small><span className="spacer" /><span className="review-add">+{change.additions}</span><span className="review-remove">−{change.deletions}</span>
-      {!!comments.length && <small>{comments.length} comments</small>}
+    <button className={'review-file-head ' + change.status} aria-expanded={!folded} onClick={() => setFolded(v => !v)}>
+      <span aria-hidden>{folded ? '▸' : '▾'}</span><FileMark path={change.path} /><strong title={change.previousPath ? change.previousPath + " → " + change.path : change.path}>{change.previousPath && change.previousPath + " → "}{change.path}</strong>
+      <b className="letter" title={change.status}>{STATUS_LETTER[change.status]}</b><span className="spacer" /><span className="review-add">+{change.additions}</span><span className="review-remove">−{change.deletions}</span>
+      {!!comments.length && <small>{comments.length} {comments.length === 1 ? "comment" : "comments"}</small>}
     </button>
     {!folded && <>{active || missing ? <div ref={body}>
       {outdated.map(c => <div className="review-outdated" key={c.id}><small>Outdated · {c.side} lines {c.startLine}–{c.endLine}</small><pre>{c.quote}</pre>{box(c)}</div>)}
       {missing ? null : error ? <LoadNote failure={{ message: error, retry: () => retry(n => n + 1) }} /> : !diff ? <LoadNote loading="Loading diff…" /> : diff.binary ? <LoadNote loading="Binary file" /> :
-        <ReviewEditor diff={diff} split={split} collapse={collapse} whitespace={whitespace}
+        <ReviewEditor key={split ? 'split' : 'inline'} diff={diff} split={split} collapse={collapse} whitespace={whitespace}
           items={placed.map(comment => ({ comment, content: box(comment) }))}
           open={anchor => { if (!edit) setEdit({ ...anchor, id: crypto.randomUUID(), text: '' }) }} />}
     </div> : <div style={{ height }} aria-hidden />}</>}
@@ -117,9 +119,9 @@ function SendDialog({ worktree, comments, close, sent }: {
       const identity = terminalIdentity(t, agents), state = t.agent?.state ?? 'Shell agent'
       return { id: t.id, label: identity.title ?? identity.name, agent: identity.agent, state, disabled: !!t.agent && !['idle', 'done'].includes(t.agent.state), target: { terminalId: t.id } as ReviewTarget }
     }),
-    ...agents.filter(a => a.binaryPath && settings.agents[a.id].enabled).map(a => ({ id: 'new:' + a.id, label: 'New ' + a.name, agent: a.id, state: 'New', disabled: false, target: { agentId: a.id } as ReviewTarget }))
+    ...agents.filter(a => a.binaryPath && settings.agents[a.id].enabled).map(a => ({ id: 'new:' + a.id, label: 'New ' + a.name, agent: a.id, state: '', disabled: false, target: { agentId: a.id } as ReviewTarget }))
   ]
-  const [selected, setSelected] = useState(() => choices.find(c => c.id === lastTerminal(worktree))?.id ?? choices.find(c => !c.disabled)?.id ?? '')
+  const [selected, setSelected] = useState(() => defaultReviewTarget(choices, lastTerminal(worktree)))
   const target = choices.find(c => c.id === selected)
   useLayoutEffect(() => { const el = dialog.current!; el.showModal(); return () => el.close() }, [])
   async function submit() {
@@ -130,17 +132,18 @@ function SendDialog({ worktree, comments, close, sent }: {
     finally { setBusy(false) }
   }
   return <dialog className="review-send" ref={dialog} onCancel={e => { e.preventDefault(); if (!busy) close() }} aria-label="Send review to agent">
-    <ScrollArea><form onSubmit={e => { e.preventDefault(); void submit() }}>
+    <form onSubmit={e => { e.preventDefault(); void submit() }}><ScrollArea>
       <h2>Send to agent</h2>
       <label>Optional note<textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Anything else the agent should know?" /></label>
-      <h3>{comments.length} comments</h3>
+      <h3>{comments.length} {comments.length === 1 ? "comment" : "comments"}</h3>
       <div className="review-send-comments">{comments.map(c => <div key={c.id}><small>{c.path} · {c.side} {c.startLine}–{c.endLine}</small><p>{c.text}</p></div>)}</div>
       <h3>Agent</h3>
-      {choices.map(c => <label className="review-target" key={c.id}><input type="radio" name="agent" checked={selected === c.id} disabled={c.disabled || busy} onChange={() => setSelected(c.id)} /><AgentMark agent={c.agent} /><span>{c.label}</span><small>{c.state}{c.disabled ? ' · unavailable' : ''}</small></label>)}
+      {choices.map(c => <label className="review-target" key={c.id}><input type="radio" name="agent" checked={selected === c.id} disabled={c.disabled || busy} onChange={() => setSelected(c.id)} /><AgentMark agent={c.agent} /><span title={c.label}>{c.label}</span><small>{c.state}{c.disabled ? ' · unavailable' : ''}</small></label>)}
       {!choices.length && <p>No agents available.</p>}
       {error && <p role="alert" className="review-remove">{error}</p>}
-      <footer><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !target || target.disabled || !comments.length}>Send</button></footer>
-    </form></ScrollArea>
+      </ScrollArea>
+      <footer>{(target?.disabled || selected && !target) && <small role="status">{target ? target.label + " is " + target.state + "." : "The selected agent is unavailable."}</small>}<button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !target || target.disabled || !comments.length}>Send</button></footer>
+    </form>
   </dialog>
 }
 
@@ -191,24 +194,27 @@ export function ReviewPane({ worktree }: { worktree: string }) {
     adoptTerminal(worktree, id)
   }
   const show = (id: string) => run(ensureTerminal(id).then(() => showSession(worktree, id)))
-  const file = (change: GitChange, gone = false) => <ReviewFile key={change.path} worktree={worktree} change={change} from={changes?.from ?? null}
-    revision={revision} comments={comments.filter(c => c.path === change.path)} split={git.diffView === 'side-by-side'} collapse={collapse} whitespace={git.showWhitespace} missing={gone} edit={edits[change.path] ?? null} setEdit={edit => setEdits(old => ({ ...old, [change.path]: edit }))} />
+  const file = (change: GitChange, gone = false) => <ReviewFile key={change.path} worktree={worktree} change={change} from={changes!.from}
+    revision={revision} comments={comments.filter(c => c.path === change.path)} split={git.diffView === 'side-by-side'} collapse={collapse} whitespace={git.showWhitespace} missing={gone} edit={edits[change.path] ?? null} setEdit={edit => {
+      if (edit && result?.submitted) useReviewDelivery.getState().clear(worktree)
+      setEdits(old => ({ ...old, [change.path]: edit }))
+    }} />
   return <div className="review">
     <header className="review-header">
       <button aria-expanded={basePicker} onClick={() => { setQuery(''); setBasePicker(v => !v) }}>Base: {draft?.base ?? (changes?.base ? 'Automatic (' + changes.base + ')' : 'Automatic')} ▾</button>
       <span>{changes?.commits ?? 0} commits · {files.length} files</span>
       <span className="review-add">+{files.reduce((n, f) => n + f.additions, 0)}</span><span className="review-remove">−{files.reduce((n, f) => n + f.deletions, 0)}</span>
-      <span className="spacer" /><button className="primary" disabled={!comments.length} onClick={() => setSending(true)}>Send to agent ({comments.length})</button>
+      <div className="review-options">
+        <Tool icon="row" title="Inline / Side by side" aria-pressed={git.diffView === 'side-by-side'} onClick={() => run(settingsWrites.update({ git: { diffView: git.diffView === 'side-by-side' ? 'inline' : 'side-by-side' } }))} />
+        <button aria-pressed={git.showWhitespace} title="Show whitespace" onClick={() => run(settingsWrites.update({ git: { showWhitespace: !git.showWhitespace } }))}>Whitespace</button>
+        <Tool icon="collapse" title="Fold unchanged" aria-pressed={collapse} onClick={() => setCollapse(v => !v)} />
+      </div>
+      <span className="spacer" /><button className="primary" disabled={!comments.length} onClick={() => setSending(true)}>Send to agent{comments.length > 0 && ' (' + comments.length + ')'}</button>
     </header>
     {basePicker && <div className="review-base"><Picker autoFocus query={query} onQuery={setQuery} placeholder="Find base branch" empty="No branches"
       items={[{ name: 'Automatic', base: null }, ...branches.map(b => ({ name: b.name, base: b.name }))].filter(b => b.name.toLowerCase().includes(query.toLowerCase())).map(b => ({
         id: b.name, label: b.name, icon: null, run: () => { setBasePicker(false); run(hive.review.setBase(worktree, b.base)) }
       }))} /></div>}
-    <div className="review-options">
-      <button aria-pressed={git.diffView === 'side-by-side'} onClick={() => run(settingsWrites.update({ git: { diffView: git.diffView === 'side-by-side' ? 'inline' : 'side-by-side' } }))}>{git.diffView === 'side-by-side' ? 'Side by side' : 'Inline'}</button>
-      <button aria-pressed={git.showWhitespace} onClick={() => run(settingsWrites.update({ git: { showWhitespace: !git.showWhitespace } }))}>Whitespace</button>
-      <button aria-pressed={collapse} onClick={() => setCollapse(v => !v)}>Fold unchanged</button>
-    </div>
     {result && <div className="notice" role="status"><span>{result.submitted ? 'Review sent.' : 'The review is in the message box. Press Enter to send it.'}</span><button onClick={() => show(result.terminalId)}>Show</button>
       {!result.submitted && !!comments.length && <button onClick={() => run(hive.review.removeComments(worktree, result.commentIds).then(() => useReviewDelivery.getState().clear(worktree)))}>Clear comments</button>}</div>}
     {(error || draftError) && <LoadNote failure={{ message: error || draftError, retry: () => retry(n => n + 1) }} />}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rowsFor } from './reviewRows'
+import { commentRow, rowsFor } from './reviewRows'
 
 const diff = { path: 'a.ts', binary: false, before: 'one\nold\nlast', after: 'one\nnew\nlast' }
 describe('review rows', () => {
@@ -24,4 +24,13 @@ describe('review rows', () => {
       id: '1', path: diff.path, side: 'after', startLine: 10, endLine: 10, quote: 'line 10', text: 'comment'
     }])[0]?.length).toBe(20)
   })
+})
+
+it('places matching comment and spacer after the same aligned row, including insertions', () => {
+  const insertion = { ...diff, after: 'one\nold\nextra\nlast' }
+  const rows = rowsFor(insertion, true, false, [])
+  const comment = { id: '1', path: diff.path, side: 'after' as const, startLine: 3, endLine: 3, quote: 'extra', text: 'Check' }
+  expect(commentRow(rows, insertion, comment)).toEqual({ side: 1, row: 2 })
+  expect(rows[0]![2]!.text).toBe('')
+  expect(commentRow(rows, insertion, { ...comment, side: 'before', quote: 'last' })).toEqual({ side: 0, row: 3 })
 })

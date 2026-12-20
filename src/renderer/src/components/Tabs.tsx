@@ -92,7 +92,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 }}
               >
                 {state && <i className={'dot ' + state} aria-label={state} />}
-                {content?.kind === 'review' ? <Icon name="file" /> : content && 'path' in content ? (
+                {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
                   <AgentMark agent={identity.agent} />

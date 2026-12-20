@@ -1,3 +1,4 @@
+import { useReviewDelivery } from './review'
 import { settingsQueue } from './settingsQueue'
 import { create } from 'zustand'
 import {
@@ -76,9 +77,12 @@ export function connect() {
       seen.add('settings')
       settingsWrites.receive(v)
     }),
-    hive.on('terminal.changed', (t) => terminals((items) =>
-        items.some((i) => i.id === t.id) ? items.map((i) => (i.id === t.id ? t : i)) : [...items, t]
-      )),
+    hive.on('terminal.changed', (t) => {
+      const delivery = useReviewDelivery.getState()
+      const review = delivery.byWorktree[t.worktreeId]
+      if (review && !review.submitted && review.terminalId === t.id && t.agent?.state === 'working') delivery.clear(t.worktreeId)
+      terminals(items => items.some(i => i.id === t.id) ? items.map(i => i.id === t.id ? t : i) : [...items, t])
+    }),
     hive.on('terminal.closed', (e) => terminals((items) => items.filter((i) => i.id !== e.terminalId)))
   ]
   run(

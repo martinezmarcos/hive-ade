@@ -47,3 +47,13 @@ export function rowsFor(diff: FileDiff, split: boolean, collapse: boolean, comme
   return split ? [left, right] : [right]
 }
 
+
+/** Both split editors reserve the same block after the corresponding source row. */
+export function commentRow(rows: Row[][], diff: FileDiff, comment: ReviewComment) {
+  const position = locateComment(comment, diff[comment.side])
+  if (!position) return null
+  const side = rows.length === 2 && comment.side === 'after' ? 1 : 0
+  const row = rows[side]!.findIndex(r => (r.side === comment.side && r.line === position.endLine) ||
+    (comment.side === 'before' && r.before === position.endLine))
+  return row < 0 ? null : { side, row }
+}

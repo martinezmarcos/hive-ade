@@ -199,7 +199,6 @@ export function SourceControl({ w }: { w: Worktree }) {
           <Icon name="down" size={12} />
         </button>
         <span className="spacer" />
-        <button onClick={() => run(openContent(id, { kind: 'review' }, { keep: true }))}>Review</button>
         {busy && <span className="spinner" role="status" aria-label={'Working: ' + busy} />}
         {!!behind && (
           <button className="sync" disabled={!!busy} title={`Pull ${behind} commits`} onClick={() => task('pull', () => hive.git.pull(id))}>
@@ -228,6 +227,7 @@ export function SourceControl({ w }: { w: Worktree }) {
           </button>
         </Menu>
       </header>
+      <button className="source-review" onClick={() => run(openContent(id, { kind: 'review' }, { keep: true }))}><Icon name="review" />Review</button>
       {operation && (
         <p className="panel-note warn">
           A {operation} is in progress.{' '}
