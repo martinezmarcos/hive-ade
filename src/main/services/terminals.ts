@@ -75,6 +75,8 @@ type Live = {
   codex: { home: string; since: number } | null
   /** It speaks the status protocol, so nothing has to be guessed from its output. */
   reports: boolean
+  /** It said something since it started, so it is past its first questions. */
+  ready: boolean
   /** The user pressed Escape or Ctrl+C in this turn. */
   interrupted: boolean
   /** There may be unsent text in its message box. Also true when Hive was closed and cannot know. */
@@ -211,7 +213,7 @@ export class Terminals {
       },
       soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
-      pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, drafting: !!session, attached: false, screen: null, folder: null, called: record.called ?? false
+      pid: session?.pid ?? null, codex: null, reports: false, ready: false, interrupted: false, drafting: !!session, attached: false, screen: null, folder: null, called: record.called ?? false
     }
   }
 
@@ -271,6 +273,8 @@ export class Terminals {
       entry.sessionId = sessionId
       this.save()
     }
+    entry.ready = true
+    if (state === 'ready') return
     entry.prompted = state === 'working'
     if (state === 'working') return this.noteOutput(entry)
     if (entry.quiet) clearTimeout(entry.quiet)
@@ -451,6 +455,7 @@ export class Terminals {
       ...(saveTo ? { saveTo } : {})
     }
     entry.reports = false
+    entry.ready = false
     entry.drafting = false
     entry.codex = info.agent?.id === 'codex' ? { home: launch.env['CODEX_HOME'] || join(homedir(), '.codex'), since: Date.now() } : null
     entry.pid = (await this.deps.host.call('spawn', spec)).pid
@@ -629,6 +634,8 @@ export class Terminals {
       if (!free()) throw new HiveError('conflict', 'That agent is busy or asking something. Wait until it is done.')
     }
     check()
+    // Claude Code looks idle while it asks whether to trust the folder, and Enter would answer that.
+    if (info.agent && this.deps.signals?.announces(info.agent.id) && !entry.ready) throw new HiveError('conflict', 'That agent has not started yet. See what its terminal says.')
     if (!(await this.takesPaste(entry))) throw new HiveError('conflict', 'That agent cannot take a message now. See what its terminal says.')
     check()
     // Of an agent in a shell Hive does not know the state, so the user sends it.

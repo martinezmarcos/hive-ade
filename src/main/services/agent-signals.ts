@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import type { AgentId } from '@shared/contract'
 import type { Env } from './shell-env'
 
-type State = 'working' | 'needs-input' | 'done'
+/** `ready` is no state of a turn: the agent is past its first questions, such as whether to trust the folder. */
+type State = 'ready' | 'working' | 'needs-input' | 'done'
 export type Signal = { terminalId: string; state: State; sessionId: string | null }
 
-const STATES = new Set<string>(['working', 'needs-input', 'done'] satisfies State[])
+const STATES = new Set<string>(['ready', 'working', 'needs-input', 'done'] satisfies State[])
 
 /**
  * Writes the state and the conversation id to the terminal's own file. A file, because the agent
@@ -23,7 +24,7 @@ const report = (state: State) => ({
 const CLAUDE_SETTINGS = JSON.stringify({
   hooks: {
     // What it prints here, Claude reads.
-    SessionStart: [{ hooks: [{ type: 'command', timeout: 5, command: `command -v hive-agent >/dev/null 2>&1 && echo 'You run in a terminal of Hive. When the user wants other agents to work with you, or on another account, open them with the hive-agent command. Run hive-agent help first.' || true` }] }],
+    SessionStart: [{ hooks: [{ type: 'command', timeout: 5, command: `command -v hive-agent >/dev/null 2>&1 && echo 'You run in a terminal of Hive. When the user wants other agents to work with you, or on another account, open them with the hive-agent command. Run hive-agent help first.' || true` }] }, { matcher: 'startup|resume|clear', ...report('ready') }],
     UserPromptSubmit: [report('working')],
     PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', ...report('needs-input') }],
     PermissionRequest: [report('needs-input')],
@@ -48,6 +49,9 @@ export class AgentSignals {
 
   covers = (id: AgentId): boolean => id === 'claude' || id === 'codex'
 
+  /** Whether it says when it has started. */
+  announces = (id: AgentId): boolean => id === 'claude'
+
   args(id: AgentId): string[] {
     if (id === 'claude') return ['--settings', CLAUDE_SETTINGS]
     if (id === 'codex') return ['-c', 'tui.notifications=true', '-c', 'tui.notification_method="osc9"', '-c', 'tui.notification_condition="always"']
@@ -56,7 +60,7 @@ export class AgentSignals {
 
   env = (terminalId: string): Env => ({ HIVE_SIGNAL_FILE: join(this.dir, terminalId) })
 
-  fromNotice = (id: AgentId, text: string): State | null => (id !== 'codex' ? null : CODEX_ASKS.test(text.trim()) ? 'needs-input' : 'done')
+  fromNotice = (id: AgentId, text: string): 'needs-input' | 'done' | null => (id !== 'codex' ? null : CODEX_ASKS.test(text.trim()) ? 'needs-input' : 'done')
 
   watch(terminalIds: string[], onSignal: (signal: Signal) => void): void {
     const read = (terminalId: string) => {
@@ -69,7 +73,7 @@ export class AgentSignals {
       const [state = '', session = ''] = text.split(' ')
       // One write raises several events, and a file is empty for a moment while it is written.
       if (!STATES.has(state)) return
-      if (this.last.get(terminalId) === text && state !== 'working') return
+      if (this.last.get(terminalId) === text && state !== 'working' && state !== 'ready') return
       this.last.set(terminalId, text)
       onSignal({ terminalId, state: state as State, sessionId: /^[\w-]{8,64}$/.test(session) ? session : null })
     }

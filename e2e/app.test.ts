@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
@@ -323,7 +323,10 @@ stty -echo
 printf '\\033[?2004hfree'
 while read -r line; do
   printf '%s\\n' "$line" >> ${agent}.got
-  case "$line" in *201~*) printf 'working 12345678' > "$HIVE_SIGNAL_FILE";; esac
+  case "$line" in
+    trust) printf 'ready 12345678' > "$HIVE_SIGNAL_FILE";;
+    *201~*) printf 'working 12345678' > "$HIVE_SIGNAL_FILE";;
+  esac
 done
 `, { mode: 0o755 })
   await call('settings', 'update', { agents: { claude: { command: agent } } })
@@ -340,8 +343,17 @@ done
   await page.getByRole('button', { name: 'Send to agent (1)' }).click()
   const dialog = page.getByRole('dialog', { name: 'Send review to agent' })
   await dialog.locator('.review-target input:enabled').first().check()
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
-  await page.getByText('Review sent.').waitFor({ timeout: 15_000 })
+  const send = dialog.getByRole('button', { name: 'Send', exact: true })
+  await send.click()
+  // Until it says it has started, it may be asking whether to trust the folder.
+  await dialog.getByText('has not started yet').waitFor()
+  expect(existsSync(`${agent}.got`)).toBe(false)
+  await call('terminals', 'write', id, 'trust\r')
+  await expect.poll(async () => {
+    // The dialog closes by itself once the review is sent.
+    if (await send.isVisible()) await send.click({ timeout: 500 }).catch(() => {})
+    return page.getByText('Review sent.').count()
+  }, { timeout: 15_000, interval: 300 }).toBe(1)
   expect(readFileSync(`${agent}.got`, 'utf8')).toContain('1. notes.txt, line 1:\n```\ntwo\n```\nSay it in words')
   expect(await call('review', 'get', worktreeId)).toMatchObject({ comments: [] })
   await call('terminals', 'close', id)
