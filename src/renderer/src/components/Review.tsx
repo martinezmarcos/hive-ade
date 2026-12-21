@@ -48,9 +48,9 @@ function CommentBox({ comment, editing, save, cancel, edit, remove, onText }: {
   </form>
 }
 
-function ReviewFile({ worktree, change, from, revision, comments, split, collapse, whitespace, missing, edit, setEdit }: {
+function ReviewFile({ worktree, change, from, revision, comments, split, collapse, whitespace, missing, sinceLast, edit, setEdit }: {
   worktree: string; change: GitChange; from: string; revision: number; comments: ReviewComment[];
-  split: boolean; collapse: boolean; whitespace: boolean; missing?: boolean; edit: Edit | null; setEdit: (edit: Edit | null) => void
+  split: boolean; collapse: boolean; whitespace: boolean; missing?: boolean; sinceLast: boolean; edit: Edit | null; setEdit: (edit: Edit | null) => void
 }) {
   const [folded, setFolded] = useState(!missing && (change.status === 'deleted' || change.additions + change.deletions > 800))
   const [near, setNear] = useState(false)
@@ -97,7 +97,7 @@ function ReviewFile({ worktree, change, from, revision, comments, split, collaps
       {!!comments.length && <small>{comments.length} {comments.length === 1 ? "comment" : "comments"}</small>}
     </button>
     {!folded && <>{active || missing ? <div ref={body}>
-      {outdated.map(c => <div className="review-outdated" key={c.id}><small>Outdated · {c.side} lines {c.startLine}–{c.endLine}</small><pre>{c.quote}</pre>{box(c)}</div>)}
+      {outdated.map(c => <div className="review-outdated" key={c.id}><small>{sinceLast && c.side === 'before' ? 'Not in this view' : 'Outdated'} · {c.side} lines {c.startLine}–{c.endLine}</small><pre>{c.quote}</pre>{box(c)}</div>)}
       {missing ? null : error ? <LoadNote failure={{ message: error, retry: () => retry(n => n + 1) }} /> : !diff ? <LoadNote loading="Loading diff…" /> : diff.binary ? <LoadNote loading="Binary file" /> :
         <ReviewEditor key={split ? 'split' : 'inline'} diff={diff} split={split} collapse={collapse} whitespace={whitespace}
           items={placed.map(comment => ({ comment, content: box(comment) }))}
@@ -159,6 +159,7 @@ export function ReviewPane({ worktree }: { worktree: string }) {
   const [basePicker, setBasePicker] = useState(false)
   const [query, setQuery] = useState('')
   const [collapse, setCollapse] = useState(true)
+  const [sinceLast, setSinceLast] = useState(false)
   const [sending, setSending] = useState(false)
   const result = useReviewDelivery(s => s.byWorktree[worktree])
   const [edits, setEdits] = useState<Record<string, Edit | null>>({})
@@ -168,10 +169,15 @@ export function ReviewPane({ worktree }: { worktree: string }) {
     let live = true, turn = 0, draftTurn = 0
     const load = () => {
       const request = ++turn
-      void Promise.all([hive.review.changes(worktree), hive.git.branches(worktree)]).then(([next, refs]) => {
+      void Promise.all([hive.review.changes(worktree, { sinceLast }), hive.git.branches(worktree)]).then(([next, refs]) => {
         if (!live || request !== turn) return
         setChanges(next); setBranches(refs); setRevision(n => n + 1); setError('')
-      }, e => { if (live && request === turn) setError(message(e)) })
+      }, e => {
+        if (!live || request !== turn) return
+        // Git drops those files after some weeks.
+        if (sinceLast && e instanceof HiveError && e.code === 'not-found') { setSinceLast(false); run(Promise.reject(e)) }
+        else setError(message(e))
+      })
     }
     const off = [
       hive.on('git.changed', e => { if (e.worktreeId === worktree) load() }),
@@ -182,10 +188,12 @@ export function ReviewPane({ worktree }: { worktree: string }) {
     void hive.review.get(worktree).then(next => { if (live && draftTurn === request) { setDraftError(''); setDraft(next) } }, e => { if (live && draftTurn === request) setDraftError(message(e)) })
     load()
     return () => { live = false; off.forEach(stop => stop()) }
-  }, [worktree, attempt])
+  }, [worktree, attempt, sinceLast])
   const comments = draft?.comments ?? []
   const files = changes?.files ?? []
   const missing = [...new Set([...comments, ...Object.values(edits).filter(c => c !== null)].filter(c => !files.some(f => f.path === c.path)).map(c => c.path))]
+  // They are not gone: the other view has them.
+  const elsewhere = sinceLast ? comments.filter(c => missing.includes(c.path)).length : 0
   const jump = (path: string) => Array.from(list.current?.querySelectorAll<HTMLElement>('[data-review-path]') ?? []).find(el => el.dataset.reviewPath === path)?.scrollIntoView({ block: 'start' })
   async function ensureTerminal(id: string) {
     if (!data().terminals.some(t => t.id === id)) {
@@ -196,17 +204,19 @@ export function ReviewPane({ worktree }: { worktree: string }) {
   }
   const show = (id: string) => run(ensureTerminal(id).then(() => showSession(worktree, id)))
   const file = (change: GitChange, gone = false) => <ReviewFile key={change.path} worktree={worktree} change={change} from={changes!.from}
-    revision={revision} comments={comments.filter(c => c.path === change.path)} split={git.diffView === 'side-by-side'} collapse={collapse} whitespace={git.showWhitespace} missing={gone} edit={edits[change.path] ?? null} setEdit={edit => {
+    revision={revision} comments={comments.filter(c => c.path === change.path)} split={git.diffView === 'side-by-side'} collapse={collapse} whitespace={git.showWhitespace} missing={gone} sinceLast={sinceLast} edit={edits[change.path] ?? null} setEdit={edit => {
       if (edit && result?.submitted) useReviewDelivery.getState().clear(worktree)
       setEdits(old => ({ ...old, [change.path]: edit }))
     }} />
   return <div className="review">
     <header className="review-header">
       <button aria-expanded={basePicker} onClick={() => { setQuery(''); setBasePicker(v => !v) }}>Base: {draft?.base ?? (changes?.base ? 'Automatic (' + changes.base + ')' : 'Automatic')} ▾</button>
-      <span>{changes?.commits ?? 0} commits · {files.length} files</span>
+      <span>{sinceLast ? 'Since last review' : (changes?.commits ?? 0) + ' commits'} · {files.length} files</span>
       <span className="review-add">+{files.reduce((n, f) => n + f.additions, 0)}</span><span className="review-remove">−{files.reduce((n, f) => n + f.deletions, 0)}</span>
       <PullButton worktree={worktree} />
       <div className="review-options">
+        {(draft?.lastSentAt || sinceLast) && <button aria-pressed={sinceLast} title={'Only what changed since the review sent ' + new Date(draft?.lastSentAt ?? Date.now()).toLocaleString()}
+          onClick={() => { setChanges(null); setError(''); setSinceLast(v => !v) }}>Since last review</button>}
         <Tool icon="row" title="Inline / Side by side" aria-pressed={git.diffView === 'side-by-side'} onClick={() => run(settingsWrites.update({ git: { diffView: git.diffView === 'side-by-side' ? 'inline' : 'side-by-side' } }))} />
         <button aria-pressed={git.showWhitespace} title="Show whitespace" onClick={() => run(settingsWrites.update({ git: { showWhitespace: !git.showWhitespace } }))}>Whitespace</button>
         <Tool icon="collapse" title="Fold unchanged" aria-pressed={collapse} onClick={() => setCollapse(v => !v)} />
@@ -222,10 +232,11 @@ export function ReviewPane({ worktree }: { worktree: string }) {
     {(error || draftError) && <LoadNote failure={{ message: error || draftError, retry: () => retry(n => n + 1) }} />}
     {!changes || !draft ? <LoadNote loading="Reading review…" /> : <div className="review-body">
       <ScrollArea className="review-scroll" containerRef={list}>
-        {!files.length && <div className="review-empty">Nothing has changed since {changes.base ?? 'the last commit'}.</div>}
+        {!files.length && <div className="review-empty">Nothing has changed since {sinceLast ? 'the last review' : changes.base ?? 'the last commit'}.</div>}
         {files.map(f => file(f))}
-        {!!missing.length && <h3 className="review-missing">Files no longer in the changes</h3>}
-        {missing.map(path => file({ path, previousPath: null, status: 'modified', additions: 0, deletions: 0 }, true))}
+        {elsewhere > 0 && <p className="review-missing">{elsewhere} {elsewhere === 1 ? 'comment is' : 'comments are'} on files that have not changed since the last review.</p>}
+        {!sinceLast && !!missing.length && <h3 className="review-missing">Files no longer in the changes</h3>}
+        {!sinceLast && missing.map(path => file({ path, previousPath: null, status: 'modified', additions: 0, deletions: 0 }, true))}
       </ScrollArea>
       <ScrollArea className="review-index" label="Changed files">{files.map(f => <button key={f.path} title={f.path} onClick={() => jump(f.path)}><FileMark path={f.path} /><span>{f.path}</span></button>)}</ScrollArea>
     </div>}
