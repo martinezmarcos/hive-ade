@@ -1,3 +1,4 @@
+import { PullButton } from './PullRequests'
 import { LoadNote } from './LoadNote'
 import { memo, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
@@ -228,6 +229,7 @@ export function SourceControl({ w }: { w: Worktree }) {
         </Menu>
       </header>
       <button className="source-review" onClick={() => run(openContent(id, { kind: 'review' }, { keep: true }))}><Icon name="review" />Review</button>
+      <PullButton worktree={id} source />
       {operation && (
         <p className="panel-note warn">
           A {operation} is in progress.{' '}

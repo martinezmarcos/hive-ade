@@ -218,7 +218,6 @@ export type PullRequest = {
   /** Unix ms. */
   updatedAt: number
 }
-/** Open ones, and those merged or closed in the last week. `error` is why the last reading failed; older ones stay. */
 export type PullInput = {
   title: string
   body: string
@@ -241,6 +240,7 @@ export type PullDetail = {
   /** The commit this is about. */
   head: string
 }
+/** Open ones, and those merged or closed in the last week. `error` is why the last reading failed; older ones stay. */
 export type PullsState = { pulls: PullRequest[]; error: string | null; updatedAt: number | null }
 
 // Activity: what each agent is doing, read from the conversation it writes to disk.

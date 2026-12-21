@@ -3505,3 +3505,17 @@ button:disabled { box-shadow: none }
 
 .source-review { flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; margin: 4px 10px 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--wash); }
 .source-review:hover { background: var(--hover); }
+
+.pull-dialog { width: min(520px, 90vw); max-height: 85vh; overflow: auto; overflow-wrap: anywhere; }
+.pull-panel { padding: 18px; }
+.pull-dialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pull-dialog :is(textarea, select) { padding: 6px; border-radius: 4px; color: var(--ink); border: 1px solid var(--line); background: var(--wash); width: 100%; }
+.pull-dialog textarea { resize: vertical; user-select: text; }
+.pull-dialog .pull-draft { flex-direction: row; align-items: center; }
+.pull-dialog footer { flex-wrap: wrap; }
+.pull-summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.pull-checks { margin: 8px 0; padding: 0; list-style: none; }
+.pull-checks li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pull-checks li > span:first-child { flex: 1; min-width: 0; }
+.pull-panel h3 { margin-top: 12px; font-weight: 600; }
+.pull-trigger { border: 1px solid var(--line); background: var(--wash); max-width: 100%; overflow-wrap: anywhere; }
