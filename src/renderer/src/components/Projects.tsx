@@ -16,12 +16,12 @@ import {
   toggleProject
 } from '../state/projects'
 import { useLayouts } from '../state/layout'
-import { useInbox } from '../state/inbox'
+import { markAllRead, useInbox } from '../state/inbox'
 import { showView, useView } from '../state/view'
 import { leaves, reorder } from '../state/tree'
 import { terminalIdentity } from '../state/terminalIdentity'
 import { Icon, Tool } from './Icons'
-import { Menu } from './Menu'
+import { Menu, openMenu } from './Menu'
 function elapsed(ms: number) {
   const minutes = Math.max(0, Math.floor(ms / 60000))
   if (minutes < 1) return 'now'
@@ -46,7 +46,8 @@ export function Projects({ active }: { active?: string }) {
   return (
     <aside className="projects" aria-label="Projects">
       <nav className="side-nav" aria-label="Views">
-        <button aria-current={view === 'inbox'} title={hint('inbox.open')} onClick={() => showView('inbox')}>
+        <button aria-current={view === 'inbox'} title={hint('inbox.open')} onClick={() => showView('inbox')}
+          onContextMenu={(e) => openMenu(e, <button disabled={!unread} onClick={() => run(markAllRead())}>Mark all as read</button>)}>
           <Icon name="inbox" />
           <span>Inbox</span>
           {!!unread && <small>{unread > 99 ? '99+' : unread}</small>}

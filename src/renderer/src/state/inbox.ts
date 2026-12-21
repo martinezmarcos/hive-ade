@@ -19,6 +19,8 @@ export function connectInbox() {
   )
 }
 
+export const markAllRead = () => hive.inbox.markRead(useInbox.getState().items.filter((i) => i.unread).map((i) => i.id))
+
 /** The project an item most likely belongs to: the one named like its repository. */
 export function projectFor(item: InboxItem): Project | undefined {
   const name = item.place.split('/').at(-1)!.toLowerCase()
