@@ -31,7 +31,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const undo of cleanup.splice(0)) undo()
   vi.unstubAllEnvs()
-  rmSync(dir, { recursive: true, force: true })
+  // A process that is ending may still write there.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 const sh = (cwd: string, ...args: string[]) =>
