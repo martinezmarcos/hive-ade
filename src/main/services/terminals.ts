@@ -32,6 +32,10 @@ const MAX_HOST_SCROLLBACK = 10_000
 const KEEP_MS = 60_000
 const MAX_CLOSED = 50
 const CAPTURE_MS = 1_000
+/** An Enter that comes with pasted text can be taken as part of it. */
+const PASTE_MS = 400
+/** How soon an agent says that it got a message. */
+const TAKEN_MS = 5_000
 /** How often shells are asked which agent the user typed. A restart of the computer gives no warning. */
 const TYPED_MS = 5_000
 /** An agent shows up this long after the Enter that starts it, and leaves after the key that ends it. */
@@ -71,8 +75,14 @@ type Live = {
   codex: { home: string; since: number } | null
   /** It speaks the status protocol, so nothing has to be guessed from its output. */
   reports: boolean
+  /** It said something since it started, so it is past its first questions. */
+  ready: boolean
   /** The user pressed Escape or Ctrl+C in this turn. */
   interrupted: boolean
+  /** There may be unsent text in its message box. Also true when Hive was closed and cannot know. */
+  drafting: boolean
+  /** A window shows it. */
+  attached: boolean
   /** Put on the screen before the process starts. */
   screen: string | null
   /** Where a closed shell was. */
@@ -203,7 +213,7 @@ export class Terminals {
       },
       soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
-      pid: session?.pid ?? null, codex: null, reports: false, interrupted: false, screen: null, folder: null, called: record.called ?? false
+      pid: session?.pid ?? null, codex: null, reports: false, ready: false, interrupted: false, drafting: !!session, attached: false, screen: null, folder: null, called: record.called ?? false
     }
   }
 
@@ -263,6 +273,8 @@ export class Terminals {
       entry.sessionId = sessionId
       this.save()
     }
+    entry.ready = true
+    if (state === 'ready') return
     entry.prompted = state === 'working'
     if (state === 'working') return this.noteOutput(entry)
     if (entry.quiet) clearTimeout(entry.quiet)
@@ -390,6 +402,9 @@ export class Terminals {
   private noteInput(entry: Live, data: string): void {
     const { agent } = entry.info
     if (!agent) return
+    // Enter sends what was there. Arrows bring old messages back, and the rest of what starts with Escape is mostly the terminal itself.
+    if (data.endsWith('\r') && !data.startsWith('\x1b')) entry.drafting = false
+    else if (!data.startsWith('\x1b') || /^\x1b(\[200~|[[O][AB]$|\r)/.test(data)) entry.drafting = true
     if (data === '\x1b' || data === '\x03') entry.interrupted = true
     if (entry.reports) {
       if (agent.state === 'done' && !data.startsWith('\x1b')) this.setState(entry, 'idle')
@@ -440,6 +455,8 @@ export class Terminals {
       ...(saveTo ? { saveTo } : {})
     }
     entry.reports = false
+    entry.ready = false
+    entry.drafting = false
     entry.codex = info.agent?.id === 'codex' ? { home: launch.env['CODEX_HOME'] || join(homedir(), '.codex'), since: Date.now() } : null
     entry.pid = (await this.deps.host.call('spawn', spec)).pid
     entry.screen = null
@@ -592,6 +609,56 @@ export class Terminals {
     this.closed.clear()
   }
 
+  /** Whether pasted text arrives as text. Without it, each line would run as a command or answer a question. */
+  private async takesPaste(entry: Live): Promise<boolean> {
+    const { id } = entry.info
+    // The only thing that tells, also in a host from an older Hive. The window that shows it loses nothing.
+    const { data } = await this.deps.host.call('attach', { id })
+    if (!entry.attached) await this.deps.host.call('detach', { id })
+    return data.includes('\x1b[?2004h')
+  }
+
+  /** Puts a message in the box of an open agent and sends it. False when it is there but was not sent, or the agent did not say it got it. */
+  async message(id: string, worktreeId: string, text: string): Promise<boolean> {
+    const entry = this.find(id)
+    const { info } = entry
+    if (info.worktreeId !== worktreeId) throw new HiveError('invalid', 'That agent is in another worktree.')
+    if (info.agent && entry.dormant) {
+      await this.start(entry)
+      throw new HiveError('conflict', 'That agent was not running. It is starting now: send it again in a moment.')
+    }
+    // What runs in a shell can have ended a second ago, and then the text would go to the shell.
+    if (!info.agent && (entry.pid === null || info.exitCode !== null || !(await agentIn(entry.pid)))) throw new HiveError('conflict', 'There is no agent in that terminal now.')
+    const free = () => !info.agent || info.agent.state === 'idle' || info.agent.state === 'done'
+    const check = () => {
+      if (!free()) throw new HiveError('conflict', 'That agent is busy or asking something. Wait until it is done.')
+    }
+    check()
+    // Claude Code looks idle while it asks whether to trust the folder, and Enter would answer that.
+    if (info.agent && this.deps.signals?.announces(info.agent.id) && !entry.ready) throw new HiveError('conflict', 'That agent has not started yet. See what its terminal says.')
+    if (!(await this.takesPaste(entry))) throw new HiveError('conflict', 'That agent cannot take a message now. See what its terminal says.')
+    check()
+    // Of an agent in a shell Hive does not know the state, so the user sends it.
+    const alone = info.agent !== null && !entry.drafting
+    await this.deps.host.call('write', { id, data: `\x1b[200~${text.replaceAll('\x1b', '').replaceAll('\n', '\r')}\x1b[201~` })
+    entry.drafting = false
+    await new Promise((resolve) => setTimeout(resolve, PASTE_MS))
+    // Any key since then is the user's, and the box is theirs.
+    const untouched = !entry.drafting
+    entry.drafting = true
+    if (!alone || !untouched || !free() || info.exitCode !== null) return false
+    const before = info.agent!.since
+    await this.api.write(id, '\r')
+    const limit = Date.now() + TAKEN_MS
+    while (Date.now() < limit) {
+      const { agent } = info
+      if (agent && agent.since !== before && agent.state !== 'idle' && agent.state !== 'exited') return true
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    entry.drafting = true
+    return false
+  }
+
   /** One that another agent asked for. */
   openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
     this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
@@ -635,6 +702,7 @@ export class Terminals {
       const entry = this.find(id)
       if (entry.dormant || entry.starting) await this.start(entry)
       try {
+        entry.attached = true
         const { data, seq } = await this.deps.host.call('attach', { id })
         return { info: { ...entry.info }, data, seq }
       } catch (error) {
@@ -645,6 +713,7 @@ export class Terminals {
     },
     detach: async (id) => {
       const entry = this.find(id)
+      entry.attached = false
       if (!entry.dormant && entry.info.exitCode === null) await this.deps.host.call('detach', { id })
     },
     useAccount: async (id) => {

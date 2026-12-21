@@ -23,6 +23,8 @@ const loading = new Map<string, Promise<void>>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const writes = new Map<string, Promise<void>>()
 const recent = new Map<string, string[]>()
+const activeTerminals = new Map<string, string>()
+export const lastTerminal = (id: string) => activeTerminals.get(id)
 export const layoutFor = (id: string) => useLayouts.getState().byId[id]
 function persist(id: string) {
   clearTimeout(timers.get(id))
@@ -47,6 +49,9 @@ function scheduleSave(id: string) {
 }
 export function setLayout(id: string, layout: VisibleLayout) {
   const previous = layoutFor(id)
+  const tab = layout.tabs.find(t => t.id === layout.activeTabId)
+  const active = tab && leaves(tab.root).find(p => p.id === tab.activePaneId)?.content
+  if (active?.kind === 'terminal') activeTerminals.set(id, active.terminalId)
   if (previous === layout) return
   layout = { ...layout, tabs: arrangeTabs(layout.tabs) }
   if (previous?.activeTabId && previous.activeTabId !== layout.activeTabId) {
@@ -163,7 +168,7 @@ export async function openContent(
   const added = makeTab(paneOf(content))
   const old = layout.tabs.find((t) => t.id === useLayouts.getState().preview[id])
   const only = old?.root.type === 'leaf' && !old.pinned ? old.root.content : null
-  const reusable = only && only.kind !== 'terminal' && !(only.kind === 'file' && isDirty(id, only.path))
+  const reusable = only && only.kind !== 'terminal' && only.kind !== 'review' && !(only.kind === 'file' && isDirty(id, only.path))
   setLayout(id, {
     tabs: reusable ? layout.tabs.map((t) => (t === old ? added : t)) : [...layout.tabs, added],
     activeTabId: added.id
@@ -291,7 +296,15 @@ export async function reopen(id: string) {
   if (!entry) return
   useLayouts.setState((s) => ({ closed: { ...s.closed, [id]: stack.slice(0, -1) } }))
   scheduleSave(id)
-  const tab = structuredClone(entry.tab)
+  let tab = structuredClone(entry.tab)
+  if (leaves(tab.root).some(p => p.content.kind === 'review')) {
+    const existing = layoutFor(id)?.tabs.find(t => leaves(t.root).some(p => p.content.kind === 'review'))
+    if (existing) {
+      const remaining = prune({ tabs: [tab], activeTabId: tab.id }, p => p.content.kind !== 'review').tabs[0]
+      if (!remaining) { activate(id, existing.id); return }
+      tab = remaining
+    }
+  }
   const rollback: (() => Promise<void>)[] = []
   try {
     for (const pane of leaves(tab.root)) {

@@ -175,6 +175,37 @@ describe('source control', () => {
     expect((await git.api.diff('w', 'src/main file.ts', { type: 'staged' })).before).toBe('one\ntwo\nthree\n')
   })
 
+  it('gathers all that changed since the base, committed or not', async () => {
+    put('old name.ts', 'a\nb\nc\nd\n')
+    put('gone.ts', 'x\n')
+    sh(root, 'add', '.')
+    sh(root, 'commit', '-qm', 'second')
+    sh(root, 'switch', '-qc', 'work')
+    sh(root, 'mv', 'old name.ts', 'new name.ts')
+    sh(root, 'rm', '-q', 'gone.ts')
+    sh(root, 'commit', '-qm', 'third')
+    put('src/app.ts', 'one\n2\nthree\n')
+    put('src/new.ts', 'n\n')
+    sh(root, 'switch', '-q', 'main')
+    sh(root, 'commit', '-q', '--allow-empty', '-m', 'elsewhere')
+    sh(root, 'switch', '-q', 'work')
+    const changes = await git.changesSince('w', null)
+    expect(changes).toMatchObject({ base: 'main', commits: 1, files: [
+      { path: 'gone.ts', status: 'deleted', deletions: 1 },
+      { path: 'new name.ts', previousPath: 'old name.ts', status: 'renamed' },
+      { path: 'src/app.ts', status: 'modified', additions: 1, deletions: 1 },
+      { path: 'src/new.ts', status: 'untracked', additions: 1 }
+    ] })
+    const since = { type: 'since', hash: changes.from } as const
+    expect(await git.api.diff('w', 'new name.ts', since)).toMatchObject({ before: 'a\nb\nc\nd\n', after: 'a\nb\nc\nd\n' })
+    expect(await git.api.diff('w', 'src/app.ts', since)).toMatchObject({ before: 'one\ntwo\nthree\n', after: 'one\n2\nthree\n' })
+    expect(await git.api.diff('w', 'gone.ts', since)).toMatchObject({ before: 'x\n', after: '' })
+    // A base that was deleted is not an error.
+    expect((await git.changesSince('w', 'deleted')).base).toBe('main')
+    sh(root, 'switch', '-q', 'main', '--discard-changes')
+    expect((await git.changesSince('w', null)).base).toBeNull()
+  })
+
   it('switches branches without losing work', async () => {
     await git.api.createBranch('w', 'feature', null)
     await git.api.checkout('w', 'feature')
@@ -235,6 +266,10 @@ describe('source control', () => {
     expect((await git.api.status('w')).staged).toMatchObject([{ path: 'src/app.ts', status: 'added', additions: 3 }])
     await git.api.unstage('w', ['src/app.ts'])
     expect((await git.api.status('w')).staged).toEqual([])
+    const { from, commits, files } = await git.changesSince('w', null)
+    expect(commits).toBe(0)
+    expect(files.map((f) => f.path)).toEqual(['.gitignore', 'src/app.ts'])
+    expect(await git.api.diff('w', 'src/app.ts', { type: 'since', hash: from })).toMatchObject({ before: '', after: 'one\ntwo\nthree\n' })
   })
 
   it('reads odd names and tidies an agent answer', () => {

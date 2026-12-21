@@ -153,3 +153,19 @@ The interface and terminal font fields now use the installed UI SDK combobox wit
 Adding a pane shares the space of its tab equally again. Sizes the user drags stay until the next pane is added. With two or more signed-in accounts of one provider, the new session menu, the home list and the palette offer the agent once per account, the one in use first, and the pane menu can split with an agent of a chosen account. Pane headings then name the account. `terminals.create` takes `accountId` for this. Claude Code agents of every account Hive knows share the list of running sessions, so they find and message each other with Claude Code's own cross-session messaging.
 
 An agent can open another one with `hive-agent`, a script Hive puts last in the PATH of its terminals. `terminal.opened` says which pane it belongs beside, and the layout adds it there without moving the focus. The agent that asks picks the provider, account, name and message. The command line comes only from `agents.<id>.calledAs` in settings, shown as "When another agent opens it". Empty uses the usual command, arguments and permissions. One Claude Code opened by another is asked, at the end of its message, to send its result back to it.
+
+## Review
+
+Review opens from Source Control, the command palette and the global shortcut. Each worktree has one persistent review tab. File sections retain their measured height when offscreen editors are destroyed. Inline and side-by-side views share source line mappings, whitespace settings and an unchanged-lines toggle. Comments relocate by matching whole quoted lines, with the nearest match winning, and missing or outdated comments remain accessible.
+
+Review delivery uses the last active terminal when available, shows live agent availability, and adopts newly created sessions. A draft delivery reveals the terminal with the Enter instruction and a clear-comments action. The merged contract supplies Git's empty-tree hash for repositories with no commits.
+
+Renderer tests cover quoted-line relocation, inline source lines, side-by-side alignment and keeping commented lines visible. The fake-backend server could not bind within the sandbox, and the escalation request failed. Browser interaction, theme contrast and large-review scrolling therefore remain to be verified in the running app.
+
+### Review second pass
+
+Review uses the custom source-number gutter alone. Comment hosts have padding and are measured again on resize. In split view every comment reserves an equal block on the paired row, and both editors share horizontal scrolling with viewport-width comment boxes. Review actions sit in one compact toolbar, file headings stick to the scroll viewport, and Source Control has a dedicated Review action.
+
+The send picker selects the last available agent, falling back to the first available session or installed agent. A selected session that becomes busy stays selected with Send disabled. Successful delivery expires after five seconds or when editing a comment. Draft delivery persists until cleared or the terminal reports working. The merged contract supplies the empty-tree hash directly.
+
+Typecheck, all 150 renderer tests and the production build pass, including recipient selection and paired-row placement. The full check encountered backend Git and PTY failures in this environment. Browser verification remains outstanding because binding the fake server was denied and the escalation requests for the server and full check failed.

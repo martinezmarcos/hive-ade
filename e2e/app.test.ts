@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
@@ -312,6 +312,51 @@ it.skipIf(process.platform !== 'linux')('follows an agent typed into a shell and
     await call('activity', 'unwatch')
     await call('terminals', 'close', id)
   }
+})
+
+it.skipIf(windows)('comments on a line and sends the review to the agent of the worktree', async () => {
+  // Says what Claude Code says through its hooks, and keeps what it is sent.
+  const agent = join(home, 'agent')
+  writeFileSync(agent, `#!/bin/bash
+[ "$1" = --version ] && { echo 9.9.9; exit; }
+stty -echo
+printf '\\033[?2004hfree'
+while read -r line; do
+  printf '%s\\n' "$line" >> ${agent}.got
+  case "$line" in
+    trust) printf 'ready 12345678' > "$HIVE_SIGNAL_FILE";;
+    *201~*) printf 'working 12345678' > "$HIVE_SIGNAL_FILE";;
+  esac
+done
+`, { mode: 0o755 })
+  await call('settings', 'update', { agents: { claude: { command: agent } } })
+  const worktreeId = (await call<Project[]>('projects', 'list'))[0]!.worktrees[0]!.id
+  const { id } = await call<TerminalInfo>('terminals', 'create', { worktreeId, cols: 80, rows: 24, agentId: 'claude' })
+  await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data, { timeout: 15_000 }).toContain('free')
+
+  await page.keyboard.press('Control+Shift+r')
+  const file = page.locator('[data-review-path="notes.txt"]')
+  await file.locator('.review-line-plus').first().waitFor({ state: 'attached' })
+  await file.locator('.review-gutter .cm-gutterElement', { hasText: '+1' }).click()
+  await page.getByLabel('Review comment').fill('Say it in words')
+  await page.keyboard.press('Control+Enter')
+  await page.getByRole('button', { name: 'Send to agent (1)' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Send review to agent' })
+  await dialog.locator('.review-target input:enabled').first().check()
+  const send = dialog.getByRole('button', { name: 'Send', exact: true })
+  await send.click()
+  // Until it says it has started, it may be asking whether to trust the folder.
+  await dialog.getByText('has not started yet').waitFor()
+  expect(existsSync(`${agent}.got`)).toBe(false)
+  await call('terminals', 'write', id, 'trust\r')
+  await expect.poll(async () => {
+    // The dialog closes by itself once the review is sent.
+    if (await send.isVisible()) await send.click({ timeout: 500 }).catch(() => {})
+    return page.getByText('Review sent.').count()
+  }, { timeout: 15_000, interval: 300 }).toBe(1)
+  expect(readFileSync(`${agent}.got`, 'utf8')).toContain('1. notes.txt, line 1:\n```\ntwo\n```\nSay it in words')
+  expect(await call('review', 'get', worktreeId)).toMatchObject({ comments: [] })
+  await call('terminals', 'close', id)
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))

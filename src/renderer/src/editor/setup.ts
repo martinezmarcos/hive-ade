@@ -74,14 +74,14 @@ export function toggleWrap(view: EditorView) {
 }
 
 /** What the editor and the diffs have in common. */
-export const viewerExtensions = (path: string, whitespace = false): Extension => [
-  lineNumbers(),
+export const viewerExtensions = (path: string, whitespace = false, review = false): Extension => [
+  review ? [] : lineNumbers(),
   highlightSpecialChars(),
   drawSelection(),
   syntaxHighlighting(colors, { fallback: true }),
   bracketMatching(),
   search({ top: true }),
-  wrap.of(wrapped ? EditorView.lineWrapping : []),
+  review ? [] : wrap.of(wrapped ? EditorView.lineWrapping : []),
   whitespace ? highlightWhitespace() : [],
   language(path)
 ]

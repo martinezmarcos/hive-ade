@@ -39,12 +39,12 @@ export function Tabs({ worktree }: { worktree: string }) {
             content?.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
           const identity = terminalIdentity(term, agents)
           const title =
-            item.customTitle ?? identity.title ?? (content && content.kind !== 'terminal' ? baseName(content.path) : 'Pane')
+            item.customTitle ?? identity.title ?? (content?.kind === 'review' ? 'Review' : content && 'path' in content ? baseName(content.path) : 'Pane')
           const chosen = item.id === tab?.id
           const state = term?.exitCode != null ? 'exited' : term?.agent?.state
           const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
           const tooltip = [
-            content && content.kind !== 'terminal' ? content.path : title,
+            content && 'path' in content ? content.path : title,
             unsaved ? 'Unsaved' : '',
             state?.replace('needs-input', 'needs input'),
             item.pinned ? 'Pinned' : '',
@@ -92,7 +92,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 }}
               >
                 {state && <i className={'dot ' + state} aria-label={state} />}
-                {content && content.kind !== 'terminal' ? (
+                {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
                   <AgentMark agent={identity.agent} />

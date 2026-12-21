@@ -227,6 +227,7 @@ export function SourceControl({ w }: { w: Worktree }) {
           </button>
         </Menu>
       </header>
+      <button className="source-review" onClick={() => run(openContent(id, { kind: 'review' }, { keep: true }))}><Icon name="review" />Review</button>
       {operation && (
         <p className="panel-note warn">
           A {operation} is in progress.{' '}

@@ -28,3 +28,15 @@ Al cerrar cada build, Claude revisa el código del front, integra y prueba la ap
 
 Chat UI, bots, mobile, SSH y VMs, browser, voz, plugins, mascotas y
 telemetría.
+
+## Roadmap
+
+Después de la 0.1.21. Cada punto es una rama y una PR.
+
+| # | Qué | Back (Claude) | Front (Astra) |
+|---|---|---|---|
+| 1 | **Review**: todo lo que cambió un worktree contra su base, comentarios por línea y envío al agente | `review.*` y el diff `since` | Pestaña Review |
+| 2 | **Preparar worktrees**: comando y archivos a copiar (`.env`) por proyecto al crear uno | Ajustes por proyecto y ejecución | Pantalla del proyecto |
+| 3 | **Pull requests**: crear, ver checks y mergear | `pulls.*` sobre `gh` | Acciones en Review, Source Control y Flow |
+| 4 | **Desde la última revisión**: ver solo lo que el agente cambió tras enviar los comentarios | Una marca al enviar | Filtro en Review |
+| 5 | **Inbox**: clic derecho, *Mark as read* | Ya está (`inbox.markRead`) | Menú |

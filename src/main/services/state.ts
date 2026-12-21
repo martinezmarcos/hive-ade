@@ -13,9 +13,11 @@ const content = z.discriminatedUnion('kind', [
     source: z.discriminatedUnion('type', [
       z.object({ type: z.literal('unstaged') }),
       z.object({ type: z.literal('staged') }),
-      z.object({ type: z.literal('commit'), hash: z.string() })
+      z.object({ type: z.literal('commit'), hash: z.string() }),
+      z.object({ type: z.literal('since'), hash: z.string() })
     ])
-  })
+  }),
+  z.object({ kind: z.literal('review') })
 ])
 const pane: z.ZodType<PaneNode> = z.lazy(() =>
   z.discriminatedUnion('type', [

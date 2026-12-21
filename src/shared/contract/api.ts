@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, OpenBotState, Project, ProviderId, PullsState, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, OpenBotState, Project, ProviderId, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -168,6 +168,22 @@ export interface HiveApi {
     /** Sets the upstream on the first push. Never forces. */
     push(worktreeId: string): Promise<void>
   }
+  review: {
+    /** Read it again on `git.changed` and `files.changed`, and when the base changes. One file is `git.diff` with `since`. */
+    changes(worktreeId: string): Promise<ReviewChanges>
+    get(worktreeId: string): Promise<ReviewDraft>
+    /** A branch of `git.branches`, or null for the one Hive finds. */
+    setBase(worktreeId: string, base: string | null): Promise<void>
+    /** Adds it, or replaces the one with its id. */
+    saveComment(worktreeId: string, comment: ReviewComment): Promise<void>
+    removeComments(worktreeId: string, commentIds: string[]): Promise<void>
+    /**
+     * Sends every comment as one message, with `note` above them if there is one, and removes them once submitted.
+     * A new agent gets a terminal that needs a tab. An open one has to be idle or done: `conflict`
+     * means it is busy or asking something.
+     */
+    send(worktreeId: string, target: ReviewTarget, note: string): Promise<ReviewSent>
+  }
   inbox: {
     get(): Promise<InboxState>
     refresh(): Promise<void>
@@ -267,6 +283,7 @@ export type HiveEvents = {
   /** Refetch what is on screen for this worktree. */
   'files.changed': { worktreeId: string; paths: string[] }
   'git.changed': { worktreeId: string }
+  'review.changed': { worktreeId: string; draft: ReviewDraft }
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
   /** Read it again with `system.wallpaper`. */

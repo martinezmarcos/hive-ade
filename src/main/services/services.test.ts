@@ -31,7 +31,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const undo of cleanup.splice(0)) undo()
   vi.unstubAllEnvs()
-  rmSync(dir, { recursive: true, force: true })
+  // A process that is ending may still write there.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 const sh = (cwd: string, ...args: string[]) =>
@@ -378,6 +379,63 @@ describe.skipIf(windows)('agents that report their state', () => {
     await app.terminals.api.attach(id)
     await vi.waitFor(() => expect(startedWith(opencode)).toHaveLength(2), 4000)
     expect(startedWith(opencode)[1]).toBe('--auto --session ses_x')
+    await app.terminals.api.close(id)
+  })
+  it('sends a message to an agent that is free, and leaves what the user was typing alone', async () => {
+    await startHost()
+    const opencode = join(dir, 'opencode')
+    writeFileSync(opencode, `#!/bin/bash
+[ "$1" = --version ] && { echo 2.5.1; exit; }
+stty -echo
+say() { printf '\\033]7501;state=%s\\033\\\\' "$1"; }
+say idle
+while read -r line; do
+  printf '%s\\n' "$line" >> ${opencode}.got
+  case "$line" in
+    paste-on) printf '\\033[?2004h';;
+    *201~) say working;;
+    free) say idle;;
+    ask) say blocked;;
+  esac
+done
+`)
+    chmodSync(opencode, 0o755)
+    const app = await start({ commands: { opencode } })
+    const worktreeId = (await app.projects.projectsApi.add(repo())).worktrees[0]!.id
+    const { id } = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: 'opencode' })
+    const got = () => { try { return readFileSync(`${opencode}.got`, 'utf8') } catch { return '' } }
+    const state = async () => (await app.terminals.api.list())[0]!.agent!.state
+    await app.terminals.api.write(id, 'free\r')
+    await vi.waitFor(() => expect(got()).toContain('free'), 4000)
+    // Without pasted text as text, every line would be an answer.
+    await expect(app.terminals.message(id, worktreeId, 'one\ntwo')).rejects.toMatchObject({ code: 'conflict' })
+    await app.terminals.api.write(id, 'paste-on\r')
+    await vi.waitFor(() => expect(got()).toContain('paste-on'), 4000)
+
+    expect(await app.terminals.message(id, worktreeId, 'one\n\x1b[201~two')).toBe(true)
+    expect(got()).toContain('\x1b[200~one\n[201~two\x1b[201~\n')
+    await expect(app.terminals.message(id, worktreeId, 'busy')).rejects.toMatchObject({ code: 'conflict' })
+    await app.terminals.api.write(id, 'free\r')
+    await vi.waitFor(async () => expect(await state()).not.toBe('working'), 4000)
+
+    await app.terminals.api.write(id, 'half typed')
+    expect(await app.terminals.message(id, worktreeId, 'three')).toBe(false)
+    expect(got()).not.toContain('three')
+    await app.terminals.api.write(id, '\r')
+    await vi.waitFor(() => expect(got()).toContain('half typed\x1b[200~three'), 4000)
+
+    await app.terminals.api.write(id, 'ask\r')
+    await vi.waitFor(async () => expect(await state()).toBe('needs-input'), 4000)
+    await expect(app.terminals.message(id, worktreeId, 'y')).rejects.toMatchObject({ code: 'conflict' })
+    await expect(app.terminals.message(id, 'w-other', 'y')).rejects.toMatchObject({ code: 'invalid' })
+    await app.terminals.api.close(id)
+  }, 20_000)
+  it('never types a review into a plain shell', async () => {
+    await startHost()
+    const app = await start()
+    const worktreeId = (await app.projects.projectsApi.add(repo())).worktrees[0]!.id
+    const { id } = await app.terminals.api.create({ worktreeId, cols: 80, rows: 24, agentId: null })
+    await expect(app.terminals.message(id, worktreeId, 'rm x')).rejects.toMatchObject({ code: 'conflict' })
     await app.terminals.api.close(id)
   })
   it('gives OpenCode 1 neither the flag nor the session it does not know', async () => {

@@ -4,6 +4,8 @@ import { action, hint } from '../state/actions'
 import { accountChoices } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
 import { run, useData } from '../state/data'
+import { hive } from '../api'
+import { useReviewDelivery } from '../state/review'
 import { selected } from '../state/projects'
 import { useWallpaper } from '../state/wallpaper'
 import { activate, addTerminal, editTab } from '../state/layout'
@@ -18,6 +20,7 @@ import { Menu } from './Menu'
 import { Divider } from './Divider'
 
 const FilePane = lazy(() => import('./Files').then(m => ({ default: m.FilePane })))
+const ReviewPane = lazy(() => import('./Review').then(m => ({ default: m.ReviewPane })))
 const DiffPane = lazy(() => import('./Files').then(m => ({ default: m.DiffPane })))
 
 export function Command({ id, label }: { id: ActionId; label: string }) {
@@ -104,6 +107,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   const anchor = '--pane-' + useId().replace(/[^a-z0-9-]/gi, '')
   const content = node.content
   const term = useData(s => content.kind === 'terminal' ? s.terminals.find(t => t.id === content.terminalId) : undefined)
+  const delivery = useReviewDelivery(s => s.byWorktree[worktree])
   const focused = tab.activePaneId === node.id
   const focus = () => {
     if (!focused) activate(worktree, tab.id, node.id)
@@ -113,7 +117,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   // Only when it tells panes apart.
   const account = useAccounts(s => (identity.agent && accountChoices(s.accounts, identity.agent).find(a => a.id === login)?.label) || null)
   if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
-  const title = identity.title ?? (content.kind === 'terminal' ? '' : content.path)
+  const title = identity.title ?? (content.kind === 'terminal' ? '' : content.kind === 'review' ? 'Review' : content.path)
   const name = term ? identity.name : baseName(title)
   const state = term?.exitCode != null ? 'exited' : (term?.agent?.state ?? 'shell')
   return (
@@ -155,6 +159,11 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
       <Suspense fallback={<div className="empty quiet" role="status">Opening…</div>}>
       {term ? (
         <>
+          {delivery && !delivery.submitted && delivery.terminalId === term.id && <div className="notice" role="status">
+            <span>The review is in the message box. Press Enter to send it.</span>
+            <button onClick={() => run(hive.review.removeComments(worktree, delivery.commentIds).then(() => useReviewDelivery.getState().clear(worktree)))}>Clear comments</button>
+            <button onClick={() => useReviewDelivery.getState().clear(worktree)}>Dismiss</button>
+          </div>}
           <Screen id={term.id} focused={focused} light={light} />
           <FindBar id={term.id} anchor={anchor} />
         </>
@@ -162,7 +171,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
         <FilePane worktree={worktree} path={content.path} tabId={tab.id} focused={focused} />
       ) : content.kind === 'diff' ? (
         <DiffPane worktree={worktree} path={content.path} source={content.source} pane={node.id} />
-      ) : null}
+      ) : content.kind === 'review' ? <ReviewPane key={worktree} worktree={worktree} /> : null}
       </Suspense>
     </section>
   )
