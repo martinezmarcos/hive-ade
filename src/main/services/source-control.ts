@@ -1,4 +1,4 @@
-import { access, copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { access, copyFile, mkdtemp, readFile, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HiveError, type AgentId, type FileDiff, type FileStatus, type GitChange, type GitCommit, type GitStatus, type HiveApi, type ReviewChanges, type Settings } from '@shared/contract'
@@ -191,7 +191,10 @@ export class SourceControl {
     const folder = await mkdtemp(join(tmpdir(), 'hive-index-'))
     const env = { ...(await this.deps.env), GIT_INDEX_FILE: join(folder, 'index') }
     try {
+      const { mtimeMs } = await stat(index).catch(() => ({ mtimeMs: 0 }))
       await copyFile(index, env.GIT_INDEX_FILE).catch(() => {})
+      // Git reads again the files that changed about when the index was written. A newer copy would hide them.
+      if (mtimeMs) await utimes(env.GIT_INDEX_FILE, Math.floor(mtimeMs / 1000), Math.floor(mtimeMs / 1000))
       await git(env, path, ['add', '-A'])
       return await git(env, path, args)
     } finally {

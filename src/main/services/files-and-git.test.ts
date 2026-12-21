@@ -221,6 +221,17 @@ describe('source control', () => {
     await expect(git.changesSinceTree('w', 'a'.repeat(40), null)).rejects.toMatchObject({ code: 'not-found' })
   })
 
+  it('sees a change of the same size made in the second the file was staged', async () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    await wait(1000 - (Date.now() % 1000))
+    put('src/app.ts', 'aaa\n')
+    sh(root, 'add', 'src/app.ts')
+    put('src/app.ts', 'bbb\n')
+    await wait(1100)
+    const tree = await git.snapshot('w')
+    expect(sh(root, 'show', `${tree}:src/app.ts`)).toContain('bbb')
+  })
+
   it('switches branches without losing work', async () => {
     await git.api.createBranch('w', 'feature', null)
     await git.api.checkout('w', 'feature')
