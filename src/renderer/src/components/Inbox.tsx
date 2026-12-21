@@ -10,6 +10,7 @@ import { SendToOpenBot } from './OpenBotActions'
 import { inboxDraft } from '../state/openbotActions'
 import { Choice } from './Choice'
 import { Icon, Tool } from './Icons'
+import { openMenu } from './Menu'
 import { Prose } from './Prose'
 import { ScrollArea } from './ScrollArea'
 import { ServiceMark, serviceName } from './ServiceMark'
@@ -82,6 +83,7 @@ export function Inbox() {
                 className={'inbox-row' + (item.unread ? ' unread' : '')}
                 aria-current={item.id === openId}
                 onClick={() => setOpenId(item.id)}
+                onContextMenu={(e) => openMenu(e, <button disabled={!item.unread} onClick={() => run(hive.inbox.markRead([item.id]))}>Mark as read</button>)}
               >
                 <ServiceMark provider={item.provider} />
                 <span className="inbox-text">
