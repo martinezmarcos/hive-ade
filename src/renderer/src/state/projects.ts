@@ -7,6 +7,7 @@ import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
 import { screens } from '../terminal/session'
 import { leaves } from './tree'
 import { showView } from './view'
+import { parseSetup, setupSummary } from './worktreeSetup'
 
 let history: string[] = []
 let position = -1
@@ -73,25 +74,58 @@ export async function addProject() {
     if (project.worktrees[0]) await enter(project.worktrees[0].id)
   }
 }
-export async function createTree(project: Project) {
+export async function editWorktreeSetup(project: Project) {
+  const current = data().projects.find(p => p.id === project.id) ?? project
   const values = await ask({
-    title: 'Create worktree',
-    submit: 'Create worktree',
+    title: 'Worktree setup',
+    message: 'Files are copied from the main checkout only if Git does not track them. The command runs in a terminal of each new worktree.',
+    submit: 'Save',
     fields: [
-      { name: 'name', label: 'Worktree name' },
-      { name: 'branch', label: 'Branch', value: data().settings.git.branchPrefix },
-      { name: 'base', label: 'Base reference (optional)', optional: true }
-    ]
+      { name: 'command', label: 'Command', multiline: true, optional: true, placeholder: 'npm ci', value: current.setup?.command },
+      { name: 'copy', label: 'Files to copy (one per line)', multiline: true, optional: true, placeholder: '.env*', value: current.setup?.copy.join('\n') }
+    ],
+    onSubmit: async values => {
+      await hive.projects.update(project.id, { setup: parseSetup(values.command!, values.copy!) })
+    }
   })
-  if (!values) return
-  const w = await hive.worktrees.create({
-    projectId: project.id,
-    name: values.name!.trim(),
-    branch: values.branch!.trim(),
-    baseRef: values.base?.trim() || null
-  })
+  return values ? parseSetup(values.command!, values.copy!) : current.setup
+}
+
+export async function createTree(project: Project) {
+  let setup = (data().projects.find(p => p.id === project.id) ?? project).setup
+  let name = '', branch = data().settings.git.branchPrefix, base = ''
+  let created: Worktree | undefined
+  while (!created) {
+    const values = await ask({
+      title: 'Create worktree',
+      submit: 'Create worktree',
+      pendingLabel: 'Creating worktree…',
+      message: setupSummary(setup),
+      messageAction: setup?.command.trim() || setup?.copy.length ? 'Edit worktree setup…' : 'Configure worktree setup…',
+      fields: [
+        { name: 'name', label: 'Worktree name', value: name },
+        { name: 'branch', label: 'Branch', value: branch },
+        { name: 'base', label: 'Base reference (optional)', optional: true, value: base }
+      ],
+      onSubmit: async values => {
+        created = await hive.worktrees.create({
+          projectId: project.id,
+          name: values.name!.trim(),
+          branch: values.branch!.trim(),
+          baseRef: values.base?.trim() || null
+        })
+      }
+    })
+    if (!values) return
+    if (values.choice === 'messageAction') {
+      name = values.name!
+      branch = values.branch!
+      base = values.base!
+      setup = await editWorktreeSetup(project)
+    }
+  }
   if (project.collapsed) await hive.projects.update(project.id, { collapsed: false })
-  await enter(w.id)
+  await enter(created.id)
 }
 export async function renameTree(w: Worktree) {
   const values = await ask({

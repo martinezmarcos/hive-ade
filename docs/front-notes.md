@@ -169,3 +169,7 @@ Review uses the custom source-number gutter alone. Comment hosts have padding an
 The send picker selects the last available agent, falling back to the first available session or installed agent. A selected session that becomes busy stays selected with Send disabled. Successful delivery expires after five seconds or when editing a comment. Draft delivery persists until cleared or the terminal reports working. The merged contract supplies the empty-tree hash directly.
 
 Typecheck, all 150 renderer tests and the production build pass, including recipient selection and paired-row placement. The full check encountered backend Git and PTY failures in this environment. Browser verification remains outstanding because binding the fake server was denied and the escalation requests for the server and full check failed.
+
+## Worktree setup
+
+"Worktree setup…" in the menu of a Git project edits the command and the files to copy. The "Create worktree" dialog sums them up and leads there without losing what was typed. `ask` now takes fields of several lines and an `onSubmit`: the dialog stays open while it runs, cannot be sent twice, and keeps the values when it fails. Work started from the Inbox opens its agent beside the Setup tab, in front.
