@@ -173,3 +173,7 @@ Typecheck, all 150 renderer tests and the production build pass, including recip
 ## Worktree setup
 
 "Worktree setup…" in the menu of a Git project edits the command and the files to copy. The "Create worktree" dialog sums them up and leads there without losing what was typed. `ask` now takes fields of several lines and an `onSubmit`: the dialog stays open while it runs, cannot be sent twice, and keeps the values when it fails. Work started from the Inbox opens its agent beside the Setup tab, in front.
+
+## Pull requests
+
+Source Control and Review share one button: it creates the pull request of the branch, or shows its number, state and checks and opens its panel. Flow opens the same panel. The panel asks again every 15 s while a check runs or GitHub is still working out the merge, only while visible. Merging asks once more, sends the commit that was on screen, and afterwards offers to remove the worktree. The rules are pure functions in `state/pullRules.ts`.

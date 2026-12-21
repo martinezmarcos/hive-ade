@@ -272,6 +272,21 @@ export class SourceControl {
     return { base, from, commits: Number(commits), files: [...files.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }
   }
 
+  /** Puts the branch on the remote under its own name. One made from `origin/main` follows that, and a plain push would refuse. */
+  async publish(worktreeId: string): Promise<string> {
+    const branch = await this.read(worktreeId, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+    if (!branch) throw new HiveError('invalid', 'Switch to a branch first.')
+    const remotes = (await this.run(worktreeId, ['remote'])).split('\n').filter(Boolean)
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0]
+    if (!remote) throw new HiveError('invalid', 'This repository has no remote to push to.')
+    await this.run(worktreeId, ['push', '--set-upstream', remote, `refs/heads/${branch}:refs/heads/${branch}`], NETWORK)
+    await this.done(worktreeId)
+    return branch
+  }
+
+  /** The email the user signs commits with here. */
+  email = (worktreeId: string): Promise<string | null> => this.read(worktreeId, 'config', 'user.email')
+
   readonly api: HiveApi['git'] = {
     status: async (id) => {
       const [output, unstaged, staged, operation] = await Promise.all([

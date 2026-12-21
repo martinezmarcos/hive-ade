@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AgentActivity, PullsState } from '@shared/contract'
+import type { AgentActivity } from '@shared/contract'
 import { hive } from '../api'
 import { useData, run } from '../state/data'
 import { activityState, buildFlow } from '../state/flow'
 import { watchSnapshot, type LoadFailure } from '../state/snapshot'
 import { FlowDashboard } from './FlowDashboard'
 import { useOpenBot } from '../state/openbot'
+import { usePulls } from '../state/pulls'
 
 // A watch may still be reading the activity files when the view closes.
 let activityLifecycle: Promise<unknown> = Promise.resolve()
@@ -19,9 +20,9 @@ export function Flow() {
   const projects = useData(s => s.projects)
   const openbot = useOpenBot()
   const [activities, setActivities] = useState<AgentActivity[]>([])
-  const [pulls, setPulls] = useState<PullsState | null>(null)
+  const pulls = usePulls(s => s.state)
   const [failure, setFailure] = useState<LoadFailure | null>(null)
-  const [pullsFailure, setPullsFailure] = useState<LoadFailure | null>(null)
+  const pullsFailure = usePulls(s => s.failure)
   const [announcement, setAnnouncement] = useState('')
   const previous = useRef<Map<string, string> | null>(null)
   const [activityReady, setActivityReady] = useState(false)
@@ -43,42 +44,6 @@ export function Flow() {
       setFailure(null)
     }, setFailure)
     return () => { off(); run(activityRequest(() => hive.activity.unwatch())) }
-  }, [])
-  useEffect(() => {
-    let live = true
-    let generation = 0
-    let timer: ReturnType<typeof setInterval> | undefined
-    const receive = (value: PullsState) => {
-      setPulls(value)
-      setPullsFailure(value.error ? { message: value.error, retry: refresh } : null)
-    }
-    function read(request: () => Promise<PullsState>) {
-      const current = ++generation
-      void request().then(value => {
-        if (live && current === generation) receive(value)
-      }, error => {
-        if (live && current === generation) setPullsFailure({ message: error instanceof Error ? error.message : String(error), retry: refresh })
-      })
-    }
-    function refresh() { read(() => hive.pulls.refresh()) }
-    function list() { read(() => hive.pulls.list()) }
-    const off = hive.on('pulls.changed', value => { generation++; receive(value) })
-    function visibility() {
-      clearInterval(timer)
-      if (!document.hidden) {
-        list()
-        timer = setInterval(list, 60_000)
-      }
-    }
-    if (document.hidden) list()
-    visibility()
-    document.addEventListener('visibilitychange', visibility)
-    return () => {
-      live = false
-      off()
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', visibility)
-    }
   }, [])
   const roots = useMemo(() => buildFlow(projects, activities, pulls?.pulls ?? []), [projects, activities, pulls])
   return <main className="view flow" aria-label="Flow">

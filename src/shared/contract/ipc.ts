@@ -14,7 +14,7 @@ export const METHODS: MethodTable = {
     list: true, create: true, attach: true, detach: true, write: true, ack: true, resize: true, rename: true, clear: true,
     close: true, reopen: true, useAccount: true
   },
-  pulls: { list: true, refresh: true },
+  pulls: { list: true, refresh: true, suggest: true, create: true, detail: true, merge: true },
   activity: { watch: true, unwatch: true, log: true, answer: true },
   openbot: { watch: true, unwatch: true, log: true, open: true, answer: true, decide: true, send: true },
   agents: { list: true, refresh: true },

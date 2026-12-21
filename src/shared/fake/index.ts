@@ -346,7 +346,38 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           return terminal.info
         })
     },
-    pulls: { list: () => reply(() => pulls), refresh: () => reply(() => pulls) },
+    pulls: {
+      list: () => reply(() => pulls),
+      refresh: () => reply(() => pulls),
+      suggest: () => reply(() => ({ title: 'Round totals after tax', body: '- Add checkout summary\n- Round totals after tax', base: 'main', draft: false })),
+      create: (id, { title, draft }) =>
+        reply(() => {
+          const { projectId, branch } = findWorktree(id)
+          if (!title.trim()) throw new HiveError('invalid', 'Write a title first.')
+          if (branch === 'main') throw new HiveError('invalid', 'This is main itself. Make a branch for the changes first.')
+          if (pulls.pulls.some((p) => p.projectId === projectId && p.branch === branch)) throw new HiveError('conflict', 'This branch has a pull request already.')
+          const added = pull(projectId, 50 + nextId++, title.trim(), branch ?? '', { state: draft ? 'draft' : 'open', checks: 'running' })
+          pulls.pulls.unshift(added)
+          emit('pulls.changed', pulls)
+          return added
+        }),
+      detail: (projectId, number) =>
+        reply(() => {
+          const found = pulls.pulls.find((p) => p.projectId === projectId && p.number === number) ?? missing('Pull request')
+          const state = found.checks ?? 'passing'
+          return {
+            pull: found, base: 'main', additions: 120, deletions: 41, head: 'a'.repeat(40), methods: ['merge' as const, 'squash' as const],
+            merge: found.state === 'draft' || found.review === 'required' ? ('blocked' as const) : ('ready' as const),
+            checks: [{ name: 'CI / check', state: 'passing' as const, url: 'https://github.com' }, { name: 'CI / app', state, url: 'https://github.com' }]
+          }
+        }),
+      merge: (projectId, number) =>
+        reply(() => {
+          const found = pulls.pulls.find((p) => p.projectId === projectId && p.number === number) ?? missing('Pull request')
+          found.state = 'merged'
+          emit('pulls.changed', pulls)
+        })
+    },
     activity: fakeActivity({
       terminals: () => [...terminals.values()].map((t) => t.info), now, reply,
       emit: (activities) => emit('activity.changed', activities),

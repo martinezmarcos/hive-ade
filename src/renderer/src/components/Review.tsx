@@ -1,3 +1,4 @@
+import { PullButton } from './PullRequests'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileDiff, GitBranch, GitChange, ReviewChanges, ReviewComment, ReviewDraft, ReviewTarget } from '@shared/contract'
 import { HiveError } from '@shared/contract'
@@ -204,6 +205,7 @@ export function ReviewPane({ worktree }: { worktree: string }) {
       <button aria-expanded={basePicker} onClick={() => { setQuery(''); setBasePicker(v => !v) }}>Base: {draft?.base ?? (changes?.base ? 'Automatic (' + changes.base + ')' : 'Automatic')} ▾</button>
       <span>{changes?.commits ?? 0} commits · {files.length} files</span>
       <span className="review-add">+{files.reduce((n, f) => n + f.additions, 0)}</span><span className="review-remove">−{files.reduce((n, f) => n + f.deletions, 0)}</span>
+      <PullButton worktree={worktree} />
       <div className="review-options">
         <Tool icon="row" title="Inline / Side by side" aria-pressed={git.diffView === 'side-by-side'} onClick={() => run(settingsWrites.update({ git: { diffView: git.diffView === 'side-by-side' ? 'inline' : 'side-by-side' } }))} />
         <button aria-pressed={git.showWhitespace} title="Show whitespace" onClick={() => run(settingsWrites.update({ git: { showWhitespace: !git.showWhitespace } }))}>Whitespace</button>

@@ -1,3 +1,5 @@
+import { PullDialogs } from './components/PullRequests'
+import { connectPulls } from './state/pulls'
 import { lazy, Suspense, useEffect } from 'react'
 import { matchKey } from '@shared/contract'
 import { hive } from './api'
@@ -111,6 +113,7 @@ export function App() {
   useEffect(connect, [])
   useEffect(() => connectWallpaper(hive), [])
   useEffect(connectInbox, [])
+  useEffect(connectPulls, [])
   useEffect(connectAutomations, [])
   useEffect(connectUpdates, [])
   useEffect(connectAccounts, [])
@@ -267,6 +270,7 @@ export function App() {
       )}
       <Palette />
       <ContextMenu />
+      <PullDialogs />
       <Dialogs />
     </div>
   )

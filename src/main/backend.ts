@@ -1,6 +1,6 @@
 import { Activity } from './services/activity/activity'
 import { OpenBot } from './services/openbot/openbot'
-import { ghList, Pulls } from './services/pulls'
+import { Pulls, runGh } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
@@ -212,7 +212,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const wallpaper = new Wallpaper({ home: app.getPath('home'), emit })
   if (transparentWindow) void wallpaper.start()
 
-  const pulls = new Pulls({ projects: () => projects.list(), list: ghList(env), emit })
+  const pulls = new Pulls({ projects: () => projects.list(), gh: runGh(env), git: sourceControl, baseOf: async (id) => (await review.api.get(id)).base, emit })
 
   const stats = new Stats({
     store: new JsonFile(join(dataDir, 'stats.json'), parseStats),

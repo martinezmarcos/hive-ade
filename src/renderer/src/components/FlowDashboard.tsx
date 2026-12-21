@@ -1,3 +1,4 @@
+import { showPull } from './PullRequests'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { AgentActivity, OpenBotAgent, OpenBotState, PullRequest } from '@shared/contract'
 import { hive } from '../api'
@@ -106,7 +107,7 @@ function Changes({ row }: { row: FlowRow }) {
   </section>
 }
 const PullRow = memo(function PullRow({ pull, project }: { pull: PullRequest; project?: string }) {
-  return <button className="flow-pull-row" onClick={() => run(hive.system.openExternal(pull.url))} title={'Open PR ' + pull.number + ' on GitHub'}>
+  return <button className="flow-pull-row" onClick={() => showPull(pull)} title={'View pull request #' + pull.number}>
     <span className={'flow-tone ' + (ended(pull) ? 'idle' : 'pull')}><Icon name="pullRequest" size={16}/></span>
     <span className="flow-row-label"><strong title={pull.title}>{pull.title}</strong><small>PR {pull.number} · {pullSubtitle(pull)}{project && ' · ' + project}</small></span>
   </button>
