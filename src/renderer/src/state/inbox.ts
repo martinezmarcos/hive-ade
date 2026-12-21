@@ -55,6 +55,6 @@ export async function startWork(
     target = (before ?? (await hive.worktrees.create({ projectId: project.id, name: name.split('/').at(-1)!, branch: name, baseRef: null }))).id
     if (project.collapsed) await hive.projects.update(project.id, { collapsed: false })
   }
-  select(target)
   await addTerminal(target, agentId, { prompt })
+  select(target)
 }

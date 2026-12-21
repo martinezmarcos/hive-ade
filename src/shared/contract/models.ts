@@ -157,7 +157,17 @@ export type Project = {
   isGitRepo: boolean
   color: string | null
   collapsed: boolean
+  /** Missing until the user sets it. */
+  setup?: WorktreeSetup | undefined
   worktrees: Worktree[]
+}
+
+/** What a new worktree needs before anyone can work in it. Git only brings the files it tracks. */
+export type WorktreeSetup = {
+  /** Runs in a terminal of its own, in the new worktree. Empty runs nothing. May have several lines. */
+  command: string
+  // Copied from the main checkout when Git does not track them: `.env*`, `config/local.json`, `**/.env`. Folders go whole.
+  copy: string[]
 }
 
 export type Worktree = {

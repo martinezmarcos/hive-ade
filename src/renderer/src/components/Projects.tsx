@@ -8,6 +8,7 @@ import {
   addProject,
   createTree,
   editProject,
+  editWorktreeSetup,
   enter,
   removeProject,
   removeTree,
@@ -112,6 +113,7 @@ export function Projects({ active }: { active?: string }) {
                     Create worktree
                   </button>
                 )}
+                {p.isGitRepo && <button onClick={() => run(editWorktreeSetup(p))}>Worktree setup…</button>}
                 <button onClick={() => run(editProject(p, 'name'))}>Rename project</button>
                 <button onClick={() => run(editProject(p, 'color'))}>Set colour</button>
                 {[-1, 1].map((step) => (

@@ -38,10 +38,11 @@ export interface HiveApi {
     add(path: string): Promise<Project>
     /** Forgets the project. Never deletes files. */
     remove(projectId: string): Promise<void>
-    update(projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'collapsed'>>): Promise<Project>
+    update(projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'collapsed' | 'setup'>>): Promise<Project>
     reorder(projectIds: string[]): Promise<void>
   }
   worktrees: {
+    /** Also runs the setup of the project. Its terminal is in the layout of the new worktree from the start. */
     create(input: { projectId: string; name: string; branch: string; baseRef: string | null }): Promise<Worktree>
     /** Changes the display name only. An empty name restores the folder name. */
     rename(worktreeId: string, name: string): Promise<void>

@@ -774,12 +774,29 @@ dialog label {
   gap: 4px;
   margin-top: 10px;
 }
-dialog input {
+dialog input,
+dialog textarea {
   padding: 6px;
   border-radius: 4px;
   color: var(--ink);
   border: 1px solid var(--line);
   background: var(--wash);
+}
+dialog textarea {
+  width: 100%;
+  font-family: var(--mono);
+  resize: vertical;
+}
+dialog .dialog-message-action {
+  margin-top: 6px;
+  color: var(--accent-ink);
+  background: transparent;
+  border: 0;
+  padding: 3px 0;
+}
+dialog .dialog-error {
+  color: var(--red);
+  margin-top: 10px;
 }
 dialog footer {
   display: flex;
