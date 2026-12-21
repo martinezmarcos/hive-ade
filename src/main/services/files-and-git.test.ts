@@ -206,6 +206,32 @@ describe('source control', () => {
     expect((await git.changesSince('w', null)).base).toBeNull()
   })
 
+  it('shows what changed since a moment, also after a commit, and leaves the index alone', async () => {
+    put('src/app.ts', 'one\n2\nthree\n')
+    put('src/new.ts', 'n\n')
+    put('src/still.ts', 's\n')
+    const tree = await git.snapshot('w')
+    expect((await git.api.status('w')).staged).toEqual([])
+    expect((await git.changesSinceTree('w', tree, null)).files).toEqual([])
+    put('src/new.ts', 'n\nmore\n')
+    sh(root, 'add', 'src/app.ts')
+    sh(root, 'commit', '-qm', 'second')
+    expect((await git.changesSinceTree('w', tree, null)).files).toMatchObject([{ path: 'src/new.ts', status: 'modified' }])
+    expect(await git.api.diff('w', 'src/new.ts', { type: 'since', hash: tree })).toMatchObject({ before: 'n\n', after: 'n\nmore\n' })
+    await expect(git.changesSinceTree('w', 'a'.repeat(40), null)).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('sees a change of the same size made in the second the file was staged', async () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    await wait(1000 - (Date.now() % 1000))
+    put('src/app.ts', 'aaa\n')
+    sh(root, 'add', 'src/app.ts')
+    put('src/app.ts', 'bbb\n')
+    await wait(1100)
+    const tree = await git.snapshot('w')
+    expect(sh(root, 'show', `${tree}:src/app.ts`)).toContain('bbb')
+  })
+
   it('switches branches without losing work', async () => {
     await git.api.createBranch('w', 'feature', null)
     await git.api.checkout('w', 'feature')

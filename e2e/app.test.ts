@@ -330,7 +330,8 @@ while read -r line; do
 done
 `, { mode: 0o755 })
   await call('settings', 'update', { agents: { claude: { command: agent } } })
-  const worktreeId = (await call<Project[]>('projects', 'list'))[0]!.worktrees[0]!.id
+  const [project] = await call<Project[]>('projects', 'list')
+  const worktreeId = project!.worktrees[0]!.id
   const { id } = await call<TerminalInfo>('terminals', 'create', { worktreeId, cols: 80, rows: 24, agentId: 'claude' })
   await expect.poll(async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data, { timeout: 15_000 }).toContain('free')
 
@@ -356,6 +357,14 @@ done
   }, { timeout: 15_000, interval: 300 }).toBe(1)
   expect(readFileSync(`${agent}.got`, 'utf8')).toContain('1. notes.txt, line 1:\n```\ntwo\n```\nSay it in words')
   expect(await call('review', 'get', worktreeId)).toMatchObject({ comments: [] })
+  // What the agent does next can be read apart from what was reviewed already.
+  await page.getByRole('button', { name: 'Since last review' }).click()
+  await page.getByText('Nothing has changed since the last review.').waitFor()
+  // As the explorer does. Without it Hive only looks while its window has the focus.
+  await call('files', 'list', worktreeId, '')
+  writeFileSync(join(project!.path, 'after.txt'), 'fixed\n')
+  await page.locator('[data-review-path="after.txt"]').waitFor({ timeout: 15_000 })
+  expect(await page.locator('[data-review-path]').count()).toBe(1)
   await call('terminals', 'close', id)
 })
 

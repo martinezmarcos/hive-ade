@@ -177,3 +177,7 @@ Typecheck, all 150 renderer tests and the production build pass, including recip
 ## Pull requests
 
 Source Control and Review share one button: it creates the pull request of the branch, or shows its number, state and checks and opens its panel. Flow opens the same panel. The panel asks again every 15 s while a check runs or GitHub is still working out the merge, only while visible. Merging asks once more, sends the commit that was on screen, and afterwards offers to remove the worktree. The rules are pure functions in `state/pullRules.ts`.
+
+### Since the last review
+
+Once a review was sent, "Since last review" shows only what changed after it. Comments on files outside that view are counted, not marked as outdated. When Git no longer has those files, the view goes back to all the changes and says why.
