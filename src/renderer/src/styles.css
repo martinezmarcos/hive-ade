@@ -144,7 +144,8 @@ p {
   margin: 0 5px;
 }
 .titlebar {
-  height: 43px;
+  /* The tabs keep the same gap to the panels below as the panels keep between them. */
+  height: calc(30px + 2 * var(--frame-gap));
   flex: none;
   display: flex;
   align-items: center;
@@ -179,12 +180,14 @@ p {
   padding-left: 76px;
   min-width: 160px;
 }
+.titlebar .tool { height: 28px }
+.titlebar .tab-close { height: 20px }
 .titlebar .spacer {
   min-width: 18px;
 }
 .update {
-  /* Odd like the title bar, or it lands on half a pixel and the text sits high. */
-  height: 25px;
+  /* Even like the title bar, or it lands on half a pixel and the text sits high. */
+  height: 26px;
   margin-right: 4px;
   padding: 0 10px;
   line-height: 1;
@@ -702,6 +705,12 @@ p {
   color: var(--muted);
   font-size: 0.83em;
   white-space: nowrap;
+}
+/* Centred by its capitals, or in most fonts the text sits higher than the icons beside it.
+   The padding leaves room for the descenders where the text is cut. */
+.status span:not(.rail, .spacer) {
+  text-box: trim-both cap alphabetic;
+  padding-block: 4px;
 }
 .status .path {
   min-width: 0;
@@ -2751,7 +2760,7 @@ button.link {
   }
 }
 
-.project-footer { display: flex; align-items: center; gap: 4px; padding: 5px 2px 0; border-top: 1px solid var(--line); margin-top: 5px }
+.project-footer { display: flex; align-items: center; gap: 4px; padding: 5px 2px 2px; border-top: 1px solid var(--line); margin-top: 5px }
 .project-footer .add-project { flex: 1; margin: 0; border: 0; border-radius: 6px }
 .settings { container-type: inline-size }
 .settings-search { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }

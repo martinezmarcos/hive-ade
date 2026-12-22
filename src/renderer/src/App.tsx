@@ -250,7 +250,7 @@ export function App() {
           title={w?.branch ? 'Switch branch · ' + w.branch : undefined}
           onClick={() => openPalette('branches')}
         >
-          <Icon name="branch" size={13} />
+          <Icon name="branch" size={14} />
           <span>{w?.branch ?? w?.name ?? 'No worktree'}</span>
         </button>
         <span className="rail" />
@@ -259,8 +259,10 @@ export function App() {
         </span>
         <span className="spacer" />
         <UsageStatus />
-        <Icon name="shell" size={13} />
-        {sessions} {sessions === 1 ? 'terminal' : 'terminals'}
+        <Icon name="shell" size={14} />
+        <span>
+          {sessions} {sessions === 1 ? 'terminal' : 'terminals'}
+        </span>
       </footer>
       {error && (
         <div className="error" role="alert">
