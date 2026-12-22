@@ -43,3 +43,14 @@ it.skipIf(process.platform === 'win32')('leaves to the window what a program ask
   await until(() => sent().includes('>'))
   expect(sent()).toContain('<[9;9>')
 })
+// The console waits three seconds for this before it starts the program. A window can be late, or not answer.
+it.runIf(process.platform === 'win32')('tells the Windows console what it is without the window', async () => {
+  const events: HostEvent[] = []
+  const started = Date.now()
+  const session = new Session({ id: 't', file: process.execPath, args: ['-e', "console.log('began')"], cwd: process.cwd(), cols: 80, rows: 24, scrollback: 100, env: process.env as Record<string, string> }, (event) => events.push(event))
+  await session.attach()
+  const sent = () => events.flatMap((e) => (e.event === 'data' ? [e.data] : [])).join('')
+  await until(() => sent().includes('began'))
+  expect(Date.now() - started).toBeLessThan(2_500)
+  expect(sent()).not.toContain('\x1b[c')
+})

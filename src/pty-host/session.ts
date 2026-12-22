@@ -13,6 +13,9 @@ const BATCH_MS = 5
 const HIGH_WATER = 1_000_000
 const LOW_WATER = 200_000
 const ASK_CURSOR = '\x1b[6n'
+const ASK_KIND = '\x1b[c'
+/** What xterm says it is. */
+const KIND_REPLY = '\x1b[?1;2c'
 const CUT_MS = 50
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
@@ -124,9 +127,14 @@ export class Session {
    * resize, and draws from there. Two screens could answer it, this one and the window's, which may be
    * behind or still loading. So the question never leaves this process. What programs ask, the console
    * answers by itself.
+   *
+   * It also asks what kind of terminal this is before it starts the program, and waits up to three
+   * seconds for that.
    */
   private answerConsole(output: string): void {
-    const parts = (this.cut + output).split(ASK_CURSOR)
+    const kinds = (this.cut + output).split(ASK_KIND)
+    for (let i = 1; i < kinds.length; i++) this.write(KIND_REPLY)
+    const parts = kinds.join('').split(ASK_CURSOR)
     const last = parts.pop()!
     for (const part of parts) {
       this.add(part)

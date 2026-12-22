@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { Session as Inspector } from 'node:inspector'
 import { cpus, release, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type CDPSession, type ElectronApplication, type Page } from 'playwright-core'
@@ -7,6 +8,7 @@ import { spawn as openPty } from 'node-pty'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { shellCommand } from '../src/main/services/command'
 import { socketPath } from '../src/main/services/host-client'
+import { Session } from '../src/pty-host/session'
 import { METHODS, type HiveBridge } from '../src/shared/contract/ipc'
 import { ACTION_IDS, bindingsFor, KEYBINDINGS, type ActionId } from '../src/shared/contract/keybindings'
 import type { Settings } from '../src/shared/contract/settings'
@@ -743,6 +745,38 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
       added.push(performance.now() - start)
     }
     scenario('Without Hive: git worktree add, 3,000 files', 'ms', added)
+    const quick: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const start = performance.now()
+      git(big, '-c', 'checkout.workers=0', 'worktree', 'add', '-q', '-b', 'quick-' + i, join(root, 'quick-' + i))
+      quick.push(performance.now() - start)
+    }
+    scenario('Without Hive: git worktree add with a worker for each core', 'ms', quick)
+    // The process that holds the terminals, with a window that confirms at once and with none.
+    for (const watched of [true, false]) {
+      const inspector = new Inspector()
+      inspector.connect()
+      const ask = (method: string) => new Promise<{ profile?: object }>((done, fail) => inspector.post(method, (error: Error | null, result?: object) => (error ? fail(error) : done(result ?? {}))))
+      await ask('Profiler.enable')
+      await ask('Profiler.start')
+      const start = performance.now()
+      let [chunks, tail] = [0, '']
+      await new Promise<void>((done) => {
+        const session: Session = new Session({ id: 'flood', file: process.execPath, args: [join(home, 'flood.cjs')], cwd: repo, env, cols: 120, rows: 40, scrollback: 5_000 }, (event) => {
+          if (event.event === 'data') {
+            chunks++
+            tail = (tail + event.data).slice(-200)
+            setImmediate(() => session.ack(event.seq))
+          }
+          if (event.event === 'exit') done()
+        })
+        if (watched) void session.attach()
+      })
+      scenario(`Terminal process alone: output of 100,000 lines, ${watched ? 'watched' : 'nobody watching'}`, 'ms', [performance.now() - start], `${chunks} chunks`)
+      const { profile } = await ask('Profiler.stop')
+      writeFileSync(join(out, `host-${watched}.cpuprofile`), JSON.stringify(profile))
+      inspector.disconnect()
+    }
     const spawned: number[] = []
     for (let i = 0; i < 20; i++) {
       const start = performance.now()

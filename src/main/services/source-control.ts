@@ -236,14 +236,21 @@ export class SourceControl {
   private read = (worktreeId: string, ...args: string[]): Promise<string | null> =>
     this.run(worktreeId, args).then((output) => output.trim() || null, () => null)
 
-  /** The main branch of the remote, or the local one. Never the branch itself, which is no base. */
-  private async findBase(worktreeId: string): Promise<string | null> {
-    const current = await this.read(worktreeId, 'symbolic-ref', '--quiet', '--short', 'HEAD')
-    const remote = await this.read(worktreeId, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
-    for (const name of [remote, 'origin/main', 'origin/master', 'main', 'master']) {
-      if (name && name !== current && (await this.isBranch(worktreeId, name))) return name
+  /** The commit of every branch by its short name, the current one, and the main one of the remote. In one call, because Windows takes long to start each. */
+  private async refs(worktreeId: string): Promise<{ commits: Map<string, string>; current: string | null; main: string | null }> {
+    const output = await this.run(worktreeId, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(HEAD)%00%(symref)', 'refs/heads', 'refs/remotes'])
+    const short = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '')
+    const commits = new Map<string, string>()
+    let current: string | null = null
+    let main: string | null = null
+    for (const line of output.split('\n').filter(Boolean)) {
+      const [ref = '', hash = '', head, symref] = line.split('\0')
+      if (head === '*') current = short(ref)
+      if (ref === 'refs/remotes/origin/HEAD' && symref) main = short(symref)
+      // Local ones come first, and win over a remote one of the same name.
+      if (!commits.has(short(ref))) commits.set(short(ref), hash)
     }
-    return null
+    return { commits, current, main }
   }
 
   private async same(worktreeId: string, spec: string, path: string): Promise<boolean> {
@@ -251,25 +258,21 @@ export class SourceControl {
     return before !== null && before === now
   }
 
-  private async isBranch(worktreeId: string, name: string): Promise<boolean> {
-    const found = await Promise.all(['heads', 'remotes'].map((kind) => this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/${kind}/${name}^{commit}`)))
-    return found.some(Boolean)
-  }
-
   /** Everything since the worktree left its base: commits, what is not committed, and new files. */
   async changesSince(worktreeId: string, chosen: string | null): Promise<ReviewChanges> {
-    // A chosen branch may have been deleted since.
-    const base = chosen && (await this.isBranch(worktreeId, chosen)) ? chosen : await this.findBase(worktreeId)
-    const head = await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', 'HEAD')
+    const [{ commits: known, current, main }, head] = await Promise.all([this.refs(worktreeId), this.read(worktreeId, 'rev-parse', '--verify', '--quiet', 'HEAD')])
+    // A chosen branch may have been deleted since. Without one it is the main branch of the remote, or the
+    // local one, and never the branch itself, which is no base.
+    const base = chosen && known.has(chosen) ? chosen
+      : ([main, 'origin/main', 'origin/master', 'main', 'master'].find((name) => name && name !== current && known.has(name)) ?? null)
     let from = head
     if (head && base) {
-      const ref = (await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`)) ?? (await this.read(worktreeId, 'rev-parse', '--verify', '--quiet', `refs/remotes/${base}^{commit}`))
-      from = ref && (await this.read(worktreeId, 'merge-base', ref, head))
+      from = await this.read(worktreeId, 'merge-base', known.get(base)!, head)
       if (!from) throw new HiveError('invalid', `This branch has no history in common with ${base}. Choose another base.`)
     }
     from ??= (await this.run(worktreeId, ['hash-object', '-t', 'tree', '--stdin'], { input: '' })).trim()
-    const commits = head ? Number(await this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`])) : 0
-    return { base, from, commits, files: await this.filesSince(worktreeId, from) }
+    const [commits, files] = await Promise.all([head ? this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`]).then(Number) : 0, this.filesSince(worktreeId, from)])
+    return { base, from, commits, files }
   }
 
   /** What changed since a `snapshot`. */
@@ -376,8 +379,9 @@ export class SourceControl {
     },
     commit: async (id, message, { amend }) => {
       if (typeof message !== 'string' || !message.trim()) throw new HiveError('invalid', 'Write a commit message first.')
-      const { staged } = parseStatus(await this.run(id, ['status', '--porcelain=v2', '-z']))
-      const merging = (await this.operation(id)) === 'merge'
+      const [output, operation] = await Promise.all([this.run(id, ['status', '--porcelain=v2', '-z']), this.operation(id)])
+      const { staged } = parseStatus(output)
+      const merging = operation === 'merge'
       if (!staged.length && !amend && !merging) throw new HiveError('invalid', 'There is nothing staged.')
       try {
         // `whitespace` keeps lines that start with "#", which are normal in a message typed here.
@@ -439,10 +443,9 @@ export class SourceControl {
     createBranch: async (id, name, from) => {
       this.checkName(name)
       if (from !== null) this.checkName(from)
-      await this.run(id, ['check-ref-format', '--branch', name]).catch(() => {
-        throw new HiveError('invalid', `"${name}" is not a valid branch name.`)
-      })
-      const taken = await this.run(id, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]).then(() => true, () => false)
+      const [valid, taken] = await Promise.all([['check-ref-format', '--branch', name], ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]]
+        .map((args) => this.run(id, args).then(() => true, () => false)))
+      if (!valid) throw new HiveError('invalid', `"${name}" is not a valid branch name.`)
       if (taken) throw new HiveError('conflict', `${name} already exists.`)
       await this.run(id, ['branch', '--no-track', name, ...(from ? [from] : [])])
       await this.done(id)
@@ -457,11 +460,13 @@ export class SourceControl {
       await this.done(id)
     },
     log: async (id, { limit, skip }) => {
-      // Fails in a repository without commits.
-      const hasCommits = await this.run(id, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false)
-      if (!hasCommits) return []
       const count = (value: number, most: number) => String(Math.min(most, Math.max(0, Math.floor(value) || 0)))
-      return parseLog(await this.run(id, ['log', '-z', `--format=${LOG_FORMAT}`, '--decorate=short', '-n', count(limit, 1000), '--skip', count(skip, 1e9)]))
+      const output = await this.run(id, ['log', '-z', `--format=${LOG_FORMAT}`, '--decorate=short', '-n', count(limit, 1000), '--skip', count(skip, 1e9)]).catch(async (error: unknown) => {
+        // It fails in a repository without commits.
+        if (await this.read(id, 'rev-parse', '--verify', '--quiet', 'HEAD')) throw error
+        return ''
+      })
+      return parseLog(output)
     },
     commitFiles: (id, hash) => this.commitFiles(id, hash),
     fetch: async (id) => {
@@ -473,9 +478,10 @@ export class SourceControl {
       await this.done(id)
     },
     push: async (id) => {
-      const { branch, upstream } = parseStatus(await this.run(id, ['status', '--porcelain=v2', '--branch', '-z']))
+      const [output, names] = await Promise.all([this.run(id, ['status', '--porcelain=v2', '--branch', '-z']), this.run(id, ['remote'])])
+      const { branch, upstream } = parseStatus(output)
       if (!branch) throw new HiveError('invalid', 'Switch to a branch before pushing.')
-      const remotes = (await this.run(id, ['remote'])).split('\n').filter(Boolean)
+      const remotes = names.split('\n').filter(Boolean)
       const remote = remotes.includes('origin') ? 'origin' : remotes[0]
       if (!remote) throw new HiveError('invalid', 'This repository has no remote to push to.')
       await this.run(id, upstream ? ['push'] : ['push', '--set-upstream', remote, branch], NETWORK)

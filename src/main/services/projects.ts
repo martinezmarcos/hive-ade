@@ -259,8 +259,9 @@ export class Projects {
       const exists = await git(env, cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false)
       const args = exists ? [path, branch] : ['-b', branch, path, ...(baseRef ? [baseRef] : [])]
       try {
-        // Checking out a large repository can take a while.
-        await git(env, cwd, ['worktree', 'add', ...args], { timeout: 10 * 60_000, hooks: true })
+        // Checking out a large repository can take a while. On Windows most of it is waiting for each file,
+        // which one process for each core shortens.
+        await git(env, cwd, [...(process.platform === 'win32' ? ['-c', 'checkout.workers=0'] : []), 'worktree', 'add', ...args], { timeout: 10 * 60_000, hooks: true })
       } catch (error) {
         if (error instanceof GitError && /already (checked out|used by)/.test(error.stderr)) {
           throw new HiveError('conflict', `${branch} is already checked out in another worktree.`)
