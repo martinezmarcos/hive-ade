@@ -142,6 +142,9 @@ export const cleanMessage = (text: string): string =>
   text.trim().replace(/^```\w*\n([\s\S]*?)\n?```$/, '$1').replace(/^"([^"\n]*)"$/, '$1').trim()
 
 export class SourceControl {
+  /** Where Git keeps each checkout, by its folder. It does not move. */
+  private readonly folders = new Map<string, string>()
+
   constructor(private readonly deps: Deps) {}
 
   private async run(worktreeId: string, args: string[], options?: GitOptions): Promise<string> {
@@ -150,9 +153,10 @@ export class SourceControl {
     return git(await this.deps.env, path, args, options).catch(describe)
   }
 
-  private async done(worktreeId: string): Promise<void> {
+  /** The counts of the worktree arrive as an event. Nobody waits for them to see what they did. */
+  private done(worktreeId: string): void {
     this.deps.emit('git.changed', { worktreeId })
-    await this.deps.refresh(worktreeId)
+    this.deps.refresh(worktreeId).catch((error: unknown) => console.error('[hive] could not refresh a worktree', error))
   }
 
   /** Paths travel by stdin, so there is no limit to how many. */
@@ -162,7 +166,9 @@ export class SourceControl {
   }
 
   private async operation(worktreeId: string): Promise<GitStatus['operation']> {
-    const folder = resolve(this.deps.locate(worktreeId).path, (await this.run(worktreeId, ['rev-parse', '--git-dir'])).trim())
+    const { path } = this.deps.locate(worktreeId)
+    const folder = this.folders.get(path) ?? resolve(path, (await this.run(worktreeId, ['rev-parse', '--git-dir'])).trim())
+    this.folders.set(path, folder)
     const marks = [
       ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert']
     ] as const
@@ -309,7 +315,7 @@ export class SourceControl {
     const remote = remotes.includes('origin') ? 'origin' : remotes[0]
     if (!remote) throw new HiveError('invalid', 'This repository has no remote to push to.')
     await this.run(worktreeId, ['push', '--set-upstream', remote, `refs/heads/${branch}:refs/heads/${branch}`], NETWORK)
-    await this.done(worktreeId)
+    this.done(worktreeId)
     return branch
   }
 
@@ -360,11 +366,11 @@ export class SourceControl {
     },
     stage: async (id, paths) => {
       await this.onPaths(id, ['add', '-A'], paths)
-      await this.done(id)
+      this.done(id)
     },
     unstage: async (id, paths) => {
       await this.onPaths(id, ['reset', '-q'], paths)
-      await this.done(id)
+      this.done(id)
     },
     discard: async (id, paths) => {
       const wanted = new Set(paths)
@@ -375,7 +381,7 @@ export class SourceControl {
         if (change.status === 'untracked') await this.deps.trash(join(this.deps.locate(id).path, change.path))
       }
       this.deps.emit('files.changed', { worktreeId: id, paths })
-      await this.done(id)
+      this.done(id)
     },
     commit: async (id, message, { amend }) => {
       if (typeof message !== 'string' || !message.trim()) throw new HiveError('invalid', 'Write a commit message first.')
@@ -387,7 +393,7 @@ export class SourceControl {
         // `whitespace` keeps lines that start with "#", which are normal in a message typed here.
         await this.run(id, ['commit', '--cleanup=whitespace', '-F', '-', ...(amend ? ['--amend'] : [])], { ...COMMIT, input: message })
       } finally {
-        await this.done(id)
+        this.done(id)
       }
       return (await this.api.log(id, { limit: 1, skip: 0 }))[0]!
     },
@@ -438,7 +444,7 @@ export class SourceControl {
       const local = target.isRemote ? name.slice(name.indexOf('/') + 1) : name
       const exists = branches.some((b) => !b.isRemote && b.name === local)
       await this.run(id, exists ? ['switch', local] : ['switch', '--track', name], COMMIT)
-      await this.done(id)
+      this.done(id)
     },
     createBranch: async (id, name, from) => {
       this.checkName(name)
@@ -448,7 +454,7 @@ export class SourceControl {
       if (!valid) throw new HiveError('invalid', `"${name}" is not a valid branch name.`)
       if (taken) throw new HiveError('conflict', `${name} already exists.`)
       await this.run(id, ['branch', '--no-track', name, ...(from ? [from] : [])])
-      await this.done(id)
+      this.done(id)
     },
     deleteBranch: async (id, name, { force }) => {
       this.checkName(name)
@@ -457,7 +463,7 @@ export class SourceControl {
         if (error instanceof GitError && /not fully merged/.test(error.stderr)) throw new HiveError('dirty', `${name} has commits that are not merged.`)
         describe(error)
       })
-      await this.done(id)
+      this.done(id)
     },
     log: async (id, { limit, skip }) => {
       const count = (value: number, most: number) => String(Math.min(most, Math.max(0, Math.floor(value) || 0)))
@@ -471,11 +477,11 @@ export class SourceControl {
     commitFiles: (id, hash) => this.commitFiles(id, hash),
     fetch: async (id) => {
       await this.run(id, ['fetch', '--prune'], NETWORK)
-      await this.done(id)
+      this.done(id)
     },
     pull: async (id) => {
       await this.run(id, ['pull', '--ff-only'], NETWORK)
-      await this.done(id)
+      this.done(id)
     },
     push: async (id) => {
       const [output, names] = await Promise.all([this.run(id, ['status', '--porcelain=v2', '--branch', '-z']), this.run(id, ['remote'])])
@@ -485,7 +491,7 @@ export class SourceControl {
       const remote = remotes.includes('origin') ? 'origin' : remotes[0]
       if (!remote) throw new HiveError('invalid', 'This repository has no remote to push to.')
       await this.run(id, upstream ? ['push'] : ['push', '--set-upstream', remote, branch], NETWORK)
-      await this.done(id)
+      this.done(id)
     }
   }
 }

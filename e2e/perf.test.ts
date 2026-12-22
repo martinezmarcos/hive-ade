@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { Session as Inspector } from 'node:inspector'
 import { cpus, release, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -651,6 +651,26 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
     scenario('Longest gap between frames during output', 'ms', [flooded.gap])
     if (during.length) scenario('Toggle sidebar during output, input to frame', 'ms', inputs(during))
 
+    // Again with nothing else going on, and with the terminal out of sight.
+    for (const seen of [true, false]) {
+      if (!seen) await page.keyboard.press('Control+Comma')
+      await wait(1_500)
+      const before = (await call<{ data: string }>('terminals', 'attach', terminal)).data.length
+      const start = performance.now()
+      await call('terminals', 'clear', terminal)
+      await call('terminals', 'write', terminal, `node "${join(home, 'flood.cjs')}"; echo "all-$(${windows ? '50+2' : 'expr 50 + 2'})"\r`)
+      if (!seen) await call('terminals', 'detach', terminal)
+      const quiet = says(terminal, 'all-52')
+      if (seen) await quiet
+      else {
+        void quiet.catch(() => {})
+        // Nobody hears it, so its saved screen is what tells.
+        await expect.poll(() => readdirSync(join(root, 'data'), { recursive: true, encoding: 'utf8' }).some((file) => file.includes(terminal) && file.endsWith('.json') && readFileSync(join(root, 'data', file), 'utf8').includes('all-52')), { timeout: 60_000, interval: 100 }).toBe(true)
+      }
+      scenario(`Output of 100,000 lines, ${seen ? 'only that' : 'out of sight, up to 3 s more'}`, 'ms', [performance.now() - start], String(before))
+      if (!seen) await page.keyboard.press('Escape')
+    }
+
     const starts: number[] = []
     for (let i = 0; i < 5; i++) {
       const start = performance.now()
@@ -699,6 +719,8 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
         })
         setTimeout(() => fail(new Error('no prompt: ' + JSON.stringify(text.slice(0, 300)))), 20_000)
       }), windows ? 'PS ' : '$')
+      // The key must not get there before what waits for it.
+      await page.evaluate(() => 0)
       await page.keyboard.press('Control+KeyT')
       opened.push(await prompt)
     }
@@ -739,18 +761,14 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
       scenario(`Without Hive: output of 100,000 lines, ${name}`, 'ms', [flood.ms], `${(flood.bytes / 1e6).toFixed(1)} MB`)
     }
     const added: number[] = []
-    for (let i = 0; i < 4; i++) {
+    const quick: number[] = []
+    // By turns, so neither gets a warmer disk.
+    for (let i = 0; i < 12; i++) {
       const start = performance.now()
-      git(big, 'worktree', 'add', '-q', '-b', 'bare-' + i, join(root, 'bare-' + i))
-      added.push(performance.now() - start)
+      git(big, ...(i % 2 ? ['-c', 'checkout.workers=0'] : []), 'worktree', 'add', '-q', '-b', 'bare-' + i, join(root, 'bare-' + i))
+      ;(i % 2 ? quick : added).push(performance.now() - start)
     }
     scenario('Without Hive: git worktree add, 3,000 files', 'ms', added)
-    const quick: number[] = []
-    for (let i = 0; i < 4; i++) {
-      const start = performance.now()
-      git(big, '-c', 'checkout.workers=0', 'worktree', 'add', '-q', '-b', 'quick-' + i, join(root, 'quick-' + i))
-      quick.push(performance.now() - start)
-    }
     scenario('Without Hive: git worktree add with a worker for each core', 'ms', quick)
     // The process that holds the terminals, with a window that confirms at once and with none.
     for (const watched of [true, false]) {

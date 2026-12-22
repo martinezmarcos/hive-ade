@@ -29,11 +29,21 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main
       - run: npm ci
-      - run: npm run build
-      - run: npx electron-builder ${{ matrix.target }} dir --publish never
       # Artifacts forget which files are programs.
-      - run: tar -cf app.tar -C dist ${{ matrix.folder }}
+      - shell: bash
+        run: |
+          mkdir apps
+          for folder in . main; do
+            [ "$folder" = main ] && (cd main && npm ci)
+            (cd "$folder" && npm run build && npx electron-builder ${{ matrix.target }} dir --publish never)
+            mv "$folder/dist/${{ matrix.folder }}" "apps/$([ "$folder" = main ] && echo main || echo branch)"
+          done
+          tar -cf app.tar apps
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ runner.os }}
@@ -62,15 +72,24 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: app-${{ runner.os }}
-      - run: mkdir dist && tar -xf app.tar -C dist
+      - run: tar -xf app.tar
       # Without them their buttons are off. Nobody is signed in.
       - if: matrix.part == 'controls'
         run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum -s "-screen 0 1600x1000x24"' || '' }} npx vitest run --config vitest.e2e.config.ts e2e/perf.test.ts
+      # No two runners are as fast, so what is on main runs on this one too, by turns.
+      - shell: bash
+        run: |
+          status=0
+          for turn in ${{ contains(fromJSON('["controls", "shortcuts", "leaks"]'), matrix.part) && 'branch-1' || 'main-1 branch-1 branch-2 main-2' }}; do
+            export HIVE_APP="apps/${turn%-*}/$PROGRAM" HIVE_PERF_OUT="dist/perf/$turn"
+            $SCREEN npx vitest run --config vitest.e2e.config.ts e2e/perf.test.ts || status=1
+          done
+          exit $status
         env:
-          HIVE_APP: ${{ runner.os == 'Linux' && 'dist/linux-unpacked/hive-ade' || 'dist/win-unpacked/Hive.exe' }}
+          PROGRAM: ${{ runner.os == 'Linux' && 'hive-ade' || 'Hive.exe' }}
+          SCREEN: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }}
           HIVE_PERF: '1'
           HIVE_PERF_PARTS: ${{ matrix.part }}
           HIVE_PERF_SHARD: ${{ matrix.shard }}

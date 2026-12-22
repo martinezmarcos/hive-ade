@@ -81,12 +81,9 @@ export class Projects {
     const target = found?.worktrees.find((w) => w.id === id)
     if (!found?.isGitRepo || !target) return
     const env = await this.deps.env
-    const [changes, branch] = await Promise.all([
-      readChanges(env, target.path).catch(() => null),
-      git(env, target.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then((v) => v.trim() || null, () => null)
-    ])
+    const changes = await readChanges(env, target.path).catch(() => null)
     if (changes) {
-      const { signature, ...counts } = changes
+      const { signature, branch, ...counts } = changes
       Object.assign(target, { changes: counts, branch })
       const seen = this.signatures.get(id)
       this.signatures.set(id, signature)
@@ -123,7 +120,7 @@ export class Projects {
           entries.map(async (entry, index) => {
             const described = this.describe(record, entry, index === 0)
             const changes = await readChanges(env, entry.path).then(
-              ({ signature: _signature, ...counts }) => counts,
+              ({ signature: _signature, branch: _branch, ...counts }) => counts,
               () => previous.get(described.id)?.changes ?? null
             )
             return { ...described, changes }
