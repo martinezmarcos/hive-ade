@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { OpenBotQuestion, OpenBotRequest } from '@shared/contract'
-import { answersComplete, approvalDetails, canAllow, inboxDraft, openBotButtonLabel, openBotMainAction, openBotMessageNote, openBotMessageSetup, openBotQuestionNote, openBotSendNote, worktreeDraft } from './openbotActions'
+import { answersComplete, approvalDetails, canAllow, inboxDraft, openBotButtonLabel, openBotQuestionNote, worktreeDraft } from './openbotActions'
 
 const question = (id: string, patch: Partial<OpenBotQuestion> = {}): OpenBotQuestion => ({
   id, text: 'Choose', title: '', detail: null,
@@ -54,54 +54,11 @@ it('only shows requested approval details and explains an unknown file-change fo
   ])
 })
 
-it('explains how to message an unreachable agent when OpenBot is running or closed', () => {
-  const ada = { name: 'Ada', reachable: false, state: 'idle' as const }
-  expect(openBotMessageNote(ada, 'running')).toBeNull()
-  expect(openBotMessageSetup(ada, 'running')).toEqual({
-    title: 'Turn on messages for Ada',
-    instructions: 'In OpenBot, open the settings of Ada, go to Permissions, and turn on Local scripts.',
-    warning: 'Any program on this computer can then message it too, and answer its approvals.',
-    followup: 'The message box appears here right after.'
-  })
-  expect(openBotMessageSetup(ada, 'closed')).toBeNull()
-  expect(openBotMessageSetup({ ...ada, reachable: true }, 'running')).toBeNull()
-  expect(openBotMessageSetup(ada, 'absent')).toBeNull()
-  expect(openBotMessageNote(ada, 'closed')).toBe('Open OpenBot to message Ada.')
-  expect(openBotMessageNote({ ...ada, reachable: true }, 'running')).toBeNull()
-  expect(openBotMessageNote(ada, 'absent')).toBeNull()
-})
-
-it('keeps question guidance available and enables message setup when running', () => {
+it('keeps question guidance available for external questions', () => {
   const ada = { name: 'Ada', reachable: false, state: 'needs-input' as const }
-  expect(openBotMessageNote(ada, 'running')).toBeNull()
-  expect(openBotMessageSetup(ada, 'running')?.title).toBe('Turn on messages for Ada')
   expect(openBotQuestionNote(ada, 'running')).toContain('Local scripts')
-  expect(openBotMessageNote(ada, 'closed')).toBeNull()
   expect(openBotQuestionNote(ada, 'closed')).toBe('Open OpenBot to answer Ada.')
   expect(openBotQuestionNote({ ...ada, reachable: true }, 'running')).toBeNull()
-})
-
-it('uses Show OpenBot as a secondary action while running and Open OpenBot as the primary action while closed', () => {
-  const ada = { reachable: false, state: 'idle' as const, requests: [] }
   expect(openBotButtonLabel('running')).toBe('Show OpenBot')
   expect(openBotButtonLabel('closed')).toBe('Open OpenBot')
-  expect(openBotMainAction(ada, 'running')).toEqual({ label: 'Show OpenBot', primary: false })
-  expect(openBotMainAction({ ...ada, reachable: true }, 'running')).toEqual({ label: 'Show OpenBot', primary: false })
-  expect(openBotMainAction(ada, 'closed')).toEqual({ label: 'Open OpenBot', primary: true })
-})
-
-it('avoids redundant OpenBot actions when a question already needs an external answer', () => {
-  const ada = { reachable: false, state: 'needs-input' as const, requests: [] }
-  expect(openBotMainAction(ada, 'closed')).toBeNull()
-  expect(openBotMainAction(ada, 'running')).toEqual({ label: 'Show OpenBot', primary: false })
-  expect(openBotMainAction({ ...ada, reachable: true }, 'running')).toBeNull()
-  expect(openBotMainAction({ ...ada, reachable: true, requests: [{ kind: 'elsewhere', id: 'q' }] }, 'running')).toBeNull()
-  expect(openBotMainAction({ ...ada, reachable: true, requests: [{ kind: 'question', id: 'q', questions: [question('one')] }] }, 'running')).toEqual({ label: 'Show OpenBot', primary: false })
-})
-
-it('shows dialog guidance until a reachable agent arrives', () => {
-  expect(openBotSendNote('running', 0)).toBe('To message agents from Hive, open their settings in OpenBot and turn on Local scripts under Permissions. Any program on this computer can then message them too, and answer their approvals.')
-  expect(openBotSendNote('closed', 0)).toBe('Open OpenBot to message your agents.')
-  expect(openBotSendNote('running', 1)).toBeNull()
-  expect(openBotSendNote('absent', 0)).toBe('No OpenBot agents are available.')
 })

@@ -181,3 +181,13 @@ Source Control and Review share one button: it creates the pull request of the b
 ### Since the last review
 
 Once a review was sent, "Since last review" shows only what changed after it. Comments on files outside that view are counted, not marked as outdated. When Git no longer has those files, the view goes back to all the changes and says why.
+
+### OpenBot chat and Local scripts
+
+Flow's selected OpenBot agent now has a chat with a compact header, paginated history, progress groups, last-turn steps and inline requests. At wide sizes the history scrolls within the main tile. At narrow sizes the Flow page scrolls. Drafts and optimistic sends belong to each agent for the lifetime of Flow. Chat reads use the agent's chatVersion, cancel obsolete results, and keep prior messages visible during refreshes. The contract returns a bounded tail of up to 500 messages, so the earlier-message control loads progressively up to that bound. Pending sends match new user messages by timestamp and previously observed message IDs, and are dropped after 20 seconds, because send returns no message ID.
+
+The same numbered Local scripts guide appears in the chat, the Flow setup dialog and the Send to OpenBot dialog. The setup card can be dismissed for the current renderer lifetime. Dialogs default to all agents, and a chat defaults to its own agent. The watcher reveals the composer and readiness status when access changes. Prose supports image-free Markdown tables and italics in both chat and Inbox.
+
+The card sits under the list, outside what scrolls, so it is seen with many projects. Choosing an agent in a single column brings its composer into view, and sending goes to the end of the chat.
+
+Checked in a browser on the fake backend, in both themes, at 390, 900 and 1440 px: sending, queued messages, earlier messages, and access turning on with the focus in the guide. Sending to a real OpenBot is not.

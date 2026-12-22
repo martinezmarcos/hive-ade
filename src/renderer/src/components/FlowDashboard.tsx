@@ -1,18 +1,18 @@
 import { showPull } from './PullRequests'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { AgentActivity, OpenBotAgent, OpenBotState, PullRequest } from '@shared/contract'
-import { hive } from '../api'
 import { run } from '../state/data'
 import { activityState, activityTimeLabel, chooseFlow, ended, flowCounts, flowRows, flowTiles, importantAgent, pullSubtitle, questionsFor, quietProjectForChoice, rootAgents, stateLabel, subagents, subtitle, visiblePulls, working, type FlowChoice, type FlowGroup, type FlowRow } from '../state/flow'
 import { showSession } from '../state/projects'
 import { FlowQuestion, FlowStep, StateIcon } from './FlowActivity'
 import { Icon } from './Icons'
-import { AgentMark } from './AgentMark'
 import { OpenBotFace } from './OpenBotFace'
 import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
 import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
-import { OpenBotMessage, OpenBotRequests, SendToOpenBot } from './OpenBotActions'
-import { openBotMainAction, openBotMessageSetup, worktreeDraft } from '../state/openbotActions'
+import { OpenBotRequests, SendToOpenBot } from './OpenBotActions'
+import { worktreeDraft } from '../state/openbotActions'
+import { OpenBotChat, emptyDraft, type ChatDraft } from './OpenBotChat'
+import { OpenBotGuideCard } from './OpenBotGuide'
 
 function rowDetail(row: FlowRow) {
   const a = importantAgent(row.agents)
@@ -90,6 +90,8 @@ const Worktrees = memo(function Worktrees({ groups, selected, userRowId, choose,
           </ul>}
         </section>)}
     </div>
+    {/* Outside what scrolls: whoever does not know about it would not look for it. */}
+    {openbot && <OpenBotGuideCard state={openbot}/>}
   </section>
 })
 function ChangesSummary({ row }: { row: FlowRow }) {
@@ -149,25 +151,6 @@ function Subagents({ row, agent, choose }: { row: FlowRow; agent: AgentActivity;
     </button>)}
   </section>
 }
-function BotMain({ bot, now, status }: { bot: OpenBotAgent; now: number; status: OpenBotState['status'] | undefined }) {
-  const action = openBotMainAction(bot, status)
-  const setup = openBotMessageSetup(bot, status)
-  return <section className="flow-tile flow-main" key={openBotRowId(bot.id)}>
-    <header className="flow-tile-head"><span className="flow-breadcrumb" title={['OpenBot', bot.role].filter(Boolean).join(' / ')}>
-      <span>{['OpenBot', bot.role].filter(Boolean).join(' / ')}</span>
-    </span><small className="flow-muted openbot-provider">{bot.agent && <AgentMark agent={bot.agent} size={14}/>}<span>{bot.provider}</span></small></header>
-    <div className="flow-main-title">
-      <span className={'flow-tone flow-state-label ' + activityState(bot)}><StateIcon state={activityState(bot)}/>{activityTimeLabel(bot, now)}</span>
-      <div className="openbot-name"><OpenBotFace avatar={bot.avatar} size={32}/><h2 className="flow-focus-target" tabIndex={-1} title={bot.name}>{bot.name}</h2></div>
-      {bot.task && <p className="flow-bot-task" title={bot.task}>{bot.task}</p>}
-      {bot.failure && <p className="flow-tone failed">{bot.failure}</p>}
-    </div>
-    {bot.state === 'needs-input' && (setup ? <p>{bot.question || 'It needs you in OpenBot'}</p> : <OpenBotRequests agent={bot} status={status}/>)}
-    {!!bot.steps.length && <ol className="flow-steps">{bot.steps.map(step => <FlowStep key={step.id} activity={bot} step={step} now={now} openbot/>)}</ol>}
-    <OpenBotMessage key={bot.id} agent={bot} status={status}/>
-    {action && <div className={'flow-main-actions' + (!bot.reachable ? ' openbot-unreachable-actions' : '')}><button className={'flow-button' + (action.primary ? ' flow-primary' : '')} onClick={() => run(hive.openbot.open())}>{action.label}</button></div>}
-  </section>
-}
 function Needs({ rows, selected, choose, bots, selectedBot, chooseBot, status }: { rows: FlowRow[]; selected?: FlowRow; choose: (row: FlowRow, agent?: AgentActivity) => void; bots: OpenBotAgent[]; selectedBot?: OpenBotAgent; chooseBot: (a: OpenBotAgent) => void; status: OpenBotState['status'] | undefined }) {
   const items = [
     ...questionsFor(rows, selected?.id).map(item => ({ kind: 'hive' as const, ...item })),
@@ -188,6 +171,7 @@ function Needs({ rows, selected, choose, bots, selectedBot, chooseBot, status }:
 export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotReady }: { groups: FlowGroup[]; pulls: PullRequest[]; activityReady: boolean; openbot: OpenBotState | null; openbotReady: boolean }) {
   const rows = useMemo(() => flowRows(groups), [groups])
   const bots = useMemo(() => openBotAgents(openbot), [openbot])
+  const [drafts, setDrafts] = useState<Record<string, ChatDraft>>({})
   const [choice, setChoice] = useState<FlowChoice | null>(null)
   const [userRowId, setUserRowId] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now)
@@ -234,17 +218,23 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
     if (reveal && reveal.routineId === null) clearOpenBotReveal(reveal)
     setUserRowId(openBotRowId(a.id))
     setChoice({ rowId: openBotRowId(a.id), agentId: a.id })
+    // With a single column the chat is far from the list.
+    requestAnimationFrame(() => {
+      const footer = document.querySelector('.openbot-chat-footer')
+      const box = footer?.getBoundingClientRect()
+      if (box && (box.top < 0 || box.bottom > innerHeight)) footer!.scrollIntoView({ block: 'end' })
+    })
   }, [reveal])
   // The list only needs it to fold old agents. Every second would redraw all of it.
   const minute = Math.floor(now / 60_000) * 60_000
   const side = tiles.needs || tiles.changes || tiles.pulls
   const selectedAgent = agent ?? bot
-  const calm = !!(row || bot) && !selectedAgent?.question && !bot?.requests.length && !selectedAgent?.steps.length && !tiles.next && !tiles.subagents
+  const calm = !!row && !selectedAgent?.question && !bot?.requests.length && !selectedAgent?.steps.length && !tiles.next && !tiles.subagents
   return <div className="flow-scroll"><div className={'flow-dashboard' + (side ? ' has-side' : '') + (calm ? ' is-calm' : '')}>
     {tiles.worktrees && <Worktrees groups={groups} selected={row} userRowId={userRowId} choose={choose} openbot={openbot} bots={bots} selectedBot={bot} chooseBot={chooseBot} now={minute}/>}
     {tiles.main && <div className="flow-middle">
       {row && <MainTile row={row} agent={agent} choose={choose} now={now}/>}
-      {bot && <BotMain bot={bot} now={now} status={openbot?.status}/>}
+      {bot && openbot && <OpenBotChat key={bot.id} agent={bot} state={openbot} now={now} draft={drafts[bot.id] ?? emptyDraft} updateDraft={change => setDrafts(old => ({ ...old, [bot.id]: change(old[bot.id] ?? emptyDraft) }))}/>}
       {(tiles.next || tiles.subagents) && <div className="flow-extras" key={resolved?.rowId + '/' + selectedAgent?.id}>
         {tiles.next && selectedAgent && <Next agent={selectedAgent}/>}
         {tiles.subagents && row && agent && <Subagents row={row} agent={agent} choose={choose}/>}

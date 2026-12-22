@@ -21,7 +21,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', ...rest
   })
   chats.set('b-ada', [
-    ...Array.from({ length: 40 }, (_, i) => line(i % 2 ? 'agent' : 'user', 3000 - i * 20, i % 2 ? `Done with batch ${(i + 1) / 2}. Nothing urgent.` : `Look at batch ${i / 2 + 1}`)),
+    ...Array.from({ length: 100 }, (_, i) => line(i % 2 ? 'agent' : 'user', 5000 - i * 30, i % 2 ? `Done with batch ${(i + 1) / 2}. Nothing urgent.` : `Look at batch ${i / 2 + 1}`)),
     line('user', 1500, 'Which issues should we fix first? The list is in the file.', { files: ['issues.csv'] }),
     line('agent', 1499, 'Reading the list.', { progress: true }),
     line('agent', 1498, 'Checking which ones have a duplicate.', { progress: true }),
