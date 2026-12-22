@@ -355,6 +355,8 @@ export type OpenBotAgent = {
   failure: string | null
   /** Changes when its chat does: read it again with `openbot.chat`. */
   chatVersion: number
+  /** Answers and questions in its chat that were read neither in OpenBot nor in Hive. 0 when that is not known. */
+  unread: number
 }
 export type OpenBotMessage = {
   id: string
@@ -382,7 +384,13 @@ export type OpenBotMessage = {
 /** `stopped`: it was interrupted, or taken out of the queue in OpenBot. */
 export type OpenBotDelivery = { status: 'queued' | 'running' | 'done' | 'failed' | 'stopped'; error: string | null }
 /** The main chat of an agent, oldest first. The chats of its channels and threads are only in OpenBot. */
-export type OpenBotChat = { messages: OpenBotMessage[]; /** There are older ones. */ more: boolean }
+export type OpenBotChat = {
+  messages: OpenBotMessage[]
+  /** There are older ones. */
+  more: boolean
+  /** Give it to `openbot.markRead` once these messages were on screen. */
+  readMark: number
+}
 export type OpenBotRun = {
   status: 'queued' | 'running' | 'needs-attention' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled'
   startedAt: number
@@ -456,7 +464,8 @@ export type WorktreeLayout = {
 
 export type UiState = {
   activeWorktreeId: string | null
-  leftSidebar: { open: boolean; width: number }
+  /** `agentsCollapsed`: the agents of OpenBot are folded. */
+  leftSidebar: { open: boolean; width: number; agentsCollapsed?: boolean | undefined }
   rightSidebar: { open: boolean; width: number; view: 'explorer' | 'search' | 'git' }
   zoom: number
 }

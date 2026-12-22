@@ -74,6 +74,8 @@ export async function readChat(path: string, agentId: string, limit: number): Pr
     // A run that was asked for in this chat shows on what it was asked. The others get a line of their own.
     const shown = new Set((db.prepare(`select json_extract(message_json, '$.routine.runId') as run_id from projection_thread_messages where thread_id = ? and item_type = 'routine'`).all(threadId) as Row[]).map((row) => s(row.run_id)))
     const messages: OpenBotMessage[] = []
+    // Before the messages: one that arrives meanwhile is then unread, and not lost.
+    const readMark = Number((db.prepare('select max(ordinal) as ordinal from projection_thread_messages where thread_id = ?').get(threadId) as Row).ordinal ?? 0)
     // Read one by one, as those left out do not count and each may be long.
     for (const row of db.prepare('select author, item_type, message_json from projection_thread_messages where thread_id = ? order by ordinal desc').iterate(threadId) as Iterable<Row>) {
       const runId = RUN_EVENT.exec(s(row.item_type))?.[1]
@@ -86,7 +88,7 @@ export async function readChat(path: string, agentId: string, limit: number): Pr
       } else messages.push(...readMessage(row, known).reverse())
       if (messages.length > limit) break
     }
-    return { messages: messages.slice(0, limit).reverse(), more: messages.length > limit }
+    return { messages: messages.slice(0, limit).reverse(), more: messages.length > limit, readMark }
   } finally {
     db.close()
   }

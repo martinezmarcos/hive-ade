@@ -17,6 +17,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const sent = new Map<string, string>()
   const chats = new Map<string, OpenBotMessage[]>()
   let said = 0
+  const unread = new Map([['b-mia', 1], ['b-sol', 2]])
   /** What the user changed in each routine. */
   const routines = new Map<string, Partial<OpenBotRoutine>>()
   const line = (from: OpenBotMessage['from'], minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
@@ -43,7 +44,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest
+    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, unread: unread.get(id) ?? 0, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -132,7 +133,10 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     chat: (agentId, limit) => deps.reply(() => {
       if (!state().agents.some((a) => a.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
       const all = chats.get(agentId) ?? []
-      return { messages: structuredClone(all.slice(-limit)), more: all.length > limit }
+      return { messages: structuredClone(all.slice(-limit)), more: all.length > limit, readMark: all.length }
+    }),
+    markRead: (agentId) => deps.reply(() => {
+      if (unread.delete(agentId)) deps.emit(state())
     }),
     open: () => deps.reply(() => undefined),
     answer: (agentId) => act(agentId, () => void answered.add(agentId)),
@@ -145,6 +149,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       sent.set(agentId, text)
       setTimeout(() => {
         chats.set(agentId, [...chats.get(agentId)!, { ...line('agent', 0, `You said: ${text}`), at: deps.now() }])
+        unread.set(agentId, (unread.get(agentId) ?? 0) + 1)
         sent.delete(agentId)
         deps.emit(state())
       }, 2500)
@@ -168,6 +173,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       change(run)
       setTimeout(() => {
         chats.set(agentId, [...chats.get(agentId)!, { ...line('agent', 0, 'All in order.'), at: deps.now() }])
+        unread.set(agentId, (unread.get(agentId) ?? 0) + 1)
         change({ ...run, status: 'succeeded', endedAt: deps.now() })
         deps.emit(state())
       }, 4000)

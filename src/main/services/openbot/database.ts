@@ -24,7 +24,7 @@ export type BotTurn = {
   /** What OpenBot itself noted, for providers whose files Hive does not read. */
   notes: { id: string; title: string; text: string; startedAt: number; endedAt: number | null }[]
 }
-export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; chatVersion: number; turn: BotTurn | null }
+export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; chatVersion: number; threadId: string; /** Places in the chat of what was not read in OpenBot. */ unread: number[]; turn: BotTurn | null }
 export type BotData = { bots: Bot[]; routines: OpenBotRoutine[] }
 
 type Row = Record<string, unknown>
@@ -125,12 +125,23 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
 
     // It goes up with every message of the thread, also when one only changes.
     const versions = new Map(all('select thread_id, last_event_sequence from projection_threads').map((row) => [s(row.thread_id), Number(row.last_event_sequence)]))
+    // Older versions do not have it.
+    const reads = all(`select 1 from sqlite_master where name = 'projection_thread_reads'`).length
+      ? db.prepare('select max(m.ordinal) as ordinal from projection_thread_reads r join projection_thread_messages m on m.thread_id = r.thread_id and m.message_id = r.through_message_id where r.thread_id = ?')
+      : null
+    const later = db.prepare(`select ordinal from projection_thread_messages where thread_id = ? and ordinal > ? and author = 'assistant' and coalesce(item_type, '') not in ('commentary', 'subagents') order by ordinal`)
+    const unread = (thread: string): number[] => {
+      // It keeps one mark for each account that ever used it here, and all of them are the user.
+      const read = (reads?.get(thread) as Row | undefined)?.ordinal
+      // Never opened says nothing: OpenBot makes agents that nobody has to look at.
+      return typeof read === 'number' ? (later.all(thread, read) as Row[]).map((row) => Number(row.ordinal)) : []
+    }
     const bots = all('select agent_id, agent_json from projection_agents order by sort_order').map((row): Bot => {
       const agent = parse(s(row.agent_json))
       const last = latest.get(s(row.agent_id))
       return {
         id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), avatar: avatarOf(s(agent.avatarSeed) || s(row.agent_id), agent.avatarHue, agent.avatarColor), provider: s(agent.provider), workspace: s(agent.workspacePath),
-        notifications: agent.notifications !== false, chatVersion: versions.get(s(agent.threadId)) ?? 0, turn: last ? readTurn(last) : null
+        notifications: agent.notifications !== false, chatVersion: versions.get(s(agent.threadId)) ?? 0, threadId: s(agent.threadId), unread: unread(s(agent.threadId)), turn: last ? readTurn(last) : null
       }
     })
     const routines = all(
