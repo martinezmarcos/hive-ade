@@ -5,6 +5,7 @@ import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgen
 import type { Emit } from '../events'
 import { Follower } from '../activity/follow'
 import { readClaudeStep, readCodexStep, textLines, VISIBLE_LINES } from '../activity/steps'
+import { readChat } from './chat'
 import { readOpenBot, type Bot, type BotData, type BotTurn } from './database'
 import { LocalScripts } from './scripts'
 
@@ -182,7 +183,8 @@ export class OpenBot {
       id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
       reachable: requests !== undefined, requests: requests ?? [],
-      question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null
+      question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null,
+      chatVersion: bot.chatVersion
     }
   }
 
@@ -299,6 +301,16 @@ export class OpenBot {
       const note = bot?.turn?.notes.find((known) => known.id === stepId)
       if (!note) throw new HiveError('not-found', 'That step is gone.')
       return textLines(note.text)
+    },
+    chat: async (agentId, limit) => {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new HiveError('invalid', 'Ask for 1 to 500 messages.')
+      const chat = await readChat(join(this.deps.folder, 'openbot.db'), agentId, limit).catch((error) => {
+        if (/locked|busy/i.test(String(error))) throw new HiveError('conflict', 'OpenBot is busy. Try again in a moment.')
+        console.error('[hive] could not read a chat of OpenBot', error)
+        throw new HiveError('internal', "Hive can't read the chats of this version of OpenBot.")
+      })
+      if (!chat) throw new HiveError('not-found', 'That agent is gone.')
+      return chat
     },
     open: () => this.deps.launch(),
     answer: async (agentId, requestId, answers) => {

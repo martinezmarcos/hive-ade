@@ -3519,3 +3519,52 @@ button:disabled { box-shadow: none }
 .pull-checks li > span:first-child { flex: 1; min-width: 0; }
 .pull-panel h3 { margin-top: 12px; font-weight: 600; }
 .pull-trigger { border: 1px solid var(--line); background: var(--wash); max-width: 100%; overflow-wrap: anywhere; }
+
+.prose-table { max-width: 100%; overflow-x: auto; margin-block: 8px }
+.prose-table table { border-collapse: collapse; width: max-content; min-width: 100%; white-space: normal }
+.prose-table :is(th, td) { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top }
+.openbot-chat { gap: 12px; min-width: 0; min-height: 0 }
+.openbot-chat-head { display: flex; align-items: center; gap: 10px; flex: none }
+.openbot-chat-head > div { flex: 1; min-width: 0 }
+.openbot-chat-head h2 { color: var(--flow-text); font-size: 1.2em; font-weight: 600 }
+.openbot-chat-head .flow-button { flex: none }
+.openbot-chat-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--flow-secondary) }
+.openbot-history { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-anchor: none }
+.openbot-history-content { display: flex; flex-direction: column; gap: 14px; min-width: 0 }
+.openbot-chat-group { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.openbot-day, .openbot-empty { text-align: center; color: var(--flow-secondary); font-size: .85em }
+.openbot-chat-message { max-width: 100%; min-width: 0; overflow-wrap: anywhere; user-select: text }
+.openbot-chat-message.user { align-self: flex-end; width: fit-content; max-width: 90%; background: var(--selected); border: 1px solid var(--flow-border); padding: 10px 12px; border-radius: 12px }
+.openbot-chat-message.note { text-align: center; font-size: .85em; color: var(--flow-secondary) }
+.openbot-chat-message .prose { margin: 0 }
+.openbot-chat-message small { display: block; color: var(--flow-secondary); margin-top: 4px }
+.openbot-chat-message .openbot-author { display: flex; align-items: center; gap: 4px; margin: 0 0 4px }
+.openbot-files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px }
+.openbot-files span { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; max-width: 100% }
+.openbot-history details > summary { cursor: pointer; color: var(--flow-secondary); padding: 6px 0 }
+.openbot-history details > .openbot-chat-message { margin: 8px 0 8px 12px }
+.openbot-earlier, .openbot-new { align-self: center }
+.openbot-new { position: sticky; top: 0; z-index: 1; background: var(--shell) !important; margin-bottom: 6px }
+.openbot-guide-dialog-body { padding: 18px }
+.openbot-chat-footer { display: flex; flex-direction: column; gap: 8px; flex: none; border-top: 1px solid var(--line); padding-top: 12px }
+.openbot-chat-footer textarea { resize: none; max-height: calc(8lh + 22px); min-height: calc(1lh + 22px); overflow-y: auto }
+.openbot-compose-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end }
+.openbot-compose-actions small { margin-right: auto }
+.openbot-guide, .openbot-guide-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere }
+.openbot-guide-card { flex: none; padding: 12px; margin: 0; border: 1px solid var(--line); border-radius: 8px }
+.openbot-guide ol { list-style: decimal; padding-left: 24px; margin: 0; display: flex; flex-direction: column; gap: 8px }
+.openbot-guide-switch { display: flex; flex-wrap: wrap; gap: 6px }
+.openbot-guide-switch button { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px }
+.openbot-guide-switch button[aria-pressed=true] { background: var(--selected); border-color: var(--flow-secondary, var(--muted)) }
+.flow-question > div:not(.flow-options) { display: flex; flex-direction: column; align-items: flex-start; gap: 12px }
+.openbot-guide-warning { font-size: .88em; color: var(--muted) }
+@container (width >= 1080px) {
+  .openbot-chat { flex: none; height: max(300px, calc(100cqh - 64px)); }
+  .openbot-history { flex: 1; overflow-y: auto; scrollbar-color: var(--flow-line) transparent; padding-right: 4px }
+  .openbot-chat-footer { max-height: 60%; overflow-y: auto }
+}
+@container (width < 1080px) {
+  .openbot-chat { min-height: min(65cqh, 480px) }
+  .openbot-history { flex: 1 }
+  .openbot-chat-head { flex-wrap: wrap }
+}

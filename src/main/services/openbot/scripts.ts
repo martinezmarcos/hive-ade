@@ -84,7 +84,7 @@ export class LocalScripts {
     void response.body?.cancel()
     if (response.status === 409) throw new HiveError('conflict', 'That is no longer pending in OpenBot, or the agent cannot take it now.')
     if (response.status === 429) throw new HiveError('conflict', 'This agent reached its limit of messages for the hour. It can be raised in OpenBot.')
-    if (response.status === 403) throw new HiveError('invalid', 'OpenBot only lets you do that in its own window.')
+    if (response.status === 403) throw new HiveError('invalid', 'Local scripts is off for this agent in OpenBot, or this can only be done in its window.')
     if (response.status === 404 || response.status === 401) throw new HiveError('not-found', 'Local scripts is off for this agent in OpenBot.')
     throw new HiveError('internal', `OpenBot refused it (${response.status}).`)
   }

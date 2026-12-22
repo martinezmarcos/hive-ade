@@ -38,7 +38,7 @@ describe('OpenBot', () => {
     db = new DatabaseSync(join(root, 'openbot.db'))
     db.exec(`pragma journal_mode = wal;
       create table projection_agents (agent_id text, agent_json text, sort_order integer);
-      create table projection_threads (thread_id text, agent_id text);
+      create table projection_threads (thread_id text, agent_id text, last_event_sequence integer);
       create table projection_provider_sessions (id text, provider text, external_session_id text);
       create table projection_turns (turn_id text, thread_id text, provider_session_id text, status text, started_at text, completed_at text);
       create table projection_deliveries (delivery_id text, turn_id text, error text);
@@ -49,8 +49,8 @@ describe('OpenBot', () => {
       create table projection_routine_runs (run_id text, routine_id text, delivery_id text, status text, error text, created_at text, updated_at text);`)
   }
   const agent = (id: string, provider = 'opencode', more = {}) => {
-    run('insert into projection_agents values (?, ?, 1)', id, JSON.stringify({ name: id.toUpperCase(), title: 'Helper', provider, workspacePath: `/bots/${id}`, ...more }))
-    run('insert into projection_threads values (?, ?)', `thread-${id}`, id)
+    run('insert into projection_agents values (?, ?, 1)', id, JSON.stringify({ name: id.toUpperCase(), title: 'Helper', provider, workspacePath: `/bots/${id}`, threadId: `thread-${id}`, ...more }))
+    run('insert into projection_threads values (?, ?, 1)', `thread-${id}`, id)
   }
   const turn = (id: string, of: string, status = 'running', session: string | null = null) => {
     run('insert into projection_turns values (?, ?, ?, ?, ?, null)', id, `thread-${of}`, session, status, ago(5))
@@ -258,6 +258,45 @@ describe('OpenBot', () => {
         expect((await start().api.watch()).agents[0]!.reachable).toBe(false)
       }
     })
+  })
+
+  it('reads the chat without what only OpenBot understands', async () => {
+    create()
+    agent('ada')
+    agent('leo')
+    message('t1', 'ada', 'user', 'agent_welcome', { text: 'Instructions of OpenBot' })
+    message('t1', 'ada', 'user', null, { text: '@[plan.pdf](attachment:1-2)Read this', attachments: [{ name: 'plan.pdf' }], turnId: 't1', delivery: { status: 'completed' } })
+    message('t1', 'ada', 'assistant', 'commentary', { text: 'Reading it' })
+    message('t1', 'ada', 'assistant', 'question_prompt', { text: 'x', questionPrompt: {
+      questions: [{ id: 'a', question: 'Which part?' }, { id: 'b', question: 'The password?', isSecret: true }],
+      resolution: { responses: { a: { answers: ['The first'] }, b: { answers: ['hunter2'] } } }
+    } })
+    message('t1', 'ada', 'system', 'memory-changes', { text: 'Memory: 1 saved' })
+    message('t1', 'ada', 'assistant', 'final_answer', { text: '**Done**' })
+    message('t2', 'ada', 'user', 'routine', { text: 'Check', routine: { name: 'Morning' }, turnId: 't2' })
+    message('t2', 'ada', 'agent', 'agent-exchange', { text: 'Hello', senderAgentId: 'leo', turnId: 't2' })
+    message('', 'ada', 'user', null, { text: 'And this', delivery: { status: 'queued' } })
+    const { api } = start()
+    const chat = await api.chat('ada', 100)
+    expect(chat.more).toBe(false)
+    expect(chat.messages.map((m) => [m.from, m.by, m.text, m.progress, m.status])).toEqual([
+      ['user', null, '@plan.pdf Read this', false, 'sent'], ['agent', null, 'Reading it', true, 'sent'],
+      ['agent', null, 'Which part?\n\nIt asked for something secret.', false, 'sent'], ['user', null, 'The first', false, 'sent'],
+      ['agent', null, '**Done**', false, 'sent'], ['user', 'Morning', 'Check', false, 'sent'], ['user', 'LEO', 'Hello', false, 'sent'], ['user', null, 'And this', false, 'queued']
+    ])
+    expect(JSON.stringify(chat)).not.toContain('hunter2')
+    expect(await api.chat('ada', 2)).toMatchObject({ more: true, messages: [{ text: 'Hello' }, { text: 'And this' }] })
+    expect(await api.chat('leo', 2)).toEqual({ more: false, messages: [] })
+    await expect(api.chat('gone', 2)).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('says when a chat has something new', async () => {
+    create()
+    agent('ada')
+    const { api } = start()
+    const before = (await api.watch()).agents[0]!.chatVersion
+    run('update projection_threads set last_event_sequence = 9')
+    expect([before, (await api.watch()).agents[0]!.chatVersion]).toEqual([1, 9])
   })
 
   it('gives an agent the face it has in OpenBot', () => {

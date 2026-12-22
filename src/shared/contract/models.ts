@@ -353,7 +353,28 @@ export type OpenBotAgent = {
   /** What it waits for, whole. Empty unless `reachable`. */
   requests: OpenBotRequest[]
   failure: string | null
+  /** Changes when its chat does: read it again with `openbot.chat`. */
+  chatVersion: number
 }
+export type OpenBotMessage = {
+  id: string
+  /** `note`: OpenBot itself says something, such as that the agent gave no answer. */
+  from: 'user' | 'agent' | 'note'
+  /** Markdown. */
+  text: string
+  /** Unix ms. */
+  at: number
+  /** The routine or the other agent that wrote to it. Null when it was the user, and for the agent's own. */
+  by: string | null
+  /** What it told while it worked, rather than its answer. */
+  progress: boolean
+  /** Names of the files that came with it. They open only in OpenBot. */
+  files: string[]
+  /** `queued`: it waits for the agent to finish. */
+  status: 'sent' | 'queued' | 'failed'
+}
+/** The main chat of an agent, oldest first. The chats of its channels and threads are only in OpenBot. */
+export type OpenBotChat = { messages: OpenBotMessage[]; /** There are older ones. */ more: boolean }
 export type OpenBotRun = {
   status: 'queued' | 'running' | 'needs-attention' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled'
   startedAt: number

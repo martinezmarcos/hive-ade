@@ -24,7 +24,7 @@ export type BotTurn = {
   /** What OpenBot itself noted, for providers whose files Hive does not read. */
   notes: { id: string; title: string; text: string; startedAt: number; endedAt: number | null }[]
 }
-export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; turn: BotTurn | null }
+export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; chatVersion: number; turn: BotTurn | null }
 export type BotData = { bots: Bot[]; routines: OpenBotRoutine[] }
 
 type Row = Record<string, unknown>
@@ -114,12 +114,14 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
       return turn
     }
 
+    // It goes up with every message of the thread, also when one only changes.
+    const versions = new Map(all('select thread_id, last_event_sequence from projection_threads').map((row) => [s(row.thread_id), Number(row.last_event_sequence)]))
     const bots = all('select agent_id, agent_json from projection_agents order by sort_order').map((row): Bot => {
       const agent = parse(s(row.agent_json))
       const last = latest.get(s(row.agent_id))
       return {
         id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), avatar: avatarOf(s(agent.avatarSeed) || s(row.agent_id), agent.avatarHue, agent.avatarColor), provider: s(agent.provider), workspace: s(agent.workspacePath),
-        notifications: agent.notifications !== false, turn: last ? readTurn(last) : null
+        notifications: agent.notifications !== false, chatVersion: versions.get(s(agent.threadId)) ?? 0, turn: last ? readTurn(last) : null
       }
     })
     const routines = all(
