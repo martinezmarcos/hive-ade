@@ -6,3 +6,6 @@ export function ago(at: number) {
   if (minutes < 43_200) return Math.floor(minutes / 1440) + 'd'
   return new Date(at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })
 }
+
+export const when = (at: number) =>
+  new Date(at).toLocaleString('en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

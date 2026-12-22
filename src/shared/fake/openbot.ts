@@ -30,7 +30,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     line('agent', 1495, '## Fix first\n\n1. **Checkout totals**, reported 6 times. See [#412](https://example.com/412)\n2. `payments.retry()` gives up too soon\n\n```ts\nretry({ times: 1 }) // should be 3\n```\n\n| Issue | Reports |\n|---|---|\n| Totals | 6 |\n| Retry | 2 |'),
     line('user', 1490, 'Good, do that every morning'),
     line('note', 1489, 'The model changed for this chat.'),
-    line('user', 1470, 'Sort the new issues and tell me what matters', { by: 'Morning triage', run: { id: 'run-1', routineId: 'r-triage', routine: 'Morning triage', status: 'succeeded', startedAt: began - 1470 * MINUTE, endedAt: began - 1448 * MINUTE, error: null } }),
+    line('user', 1470, 'Sort the new issues and tell me what matters.\n\n1. Read every issue opened since the last run\n2. Group them by area, and join the ones that say the same\n3. Tell me only what is worth doing today, with a link to each one\n4. If nothing is urgent, say so in one line', { by: 'Morning triage', run: { id: 'run-1', routineId: 'r-triage', routine: 'Morning triage', status: 'succeeded', startedAt: began - 1470 * MINUTE, endedAt: began - 1448 * MINUTE, error: null } }),
     line('agent', 1449, 'Nothing urgent today.'),
     line('note', 700, '', { id: 'run:run-x', run: { id: 'run-x', routineId: 'r-gone', routine: 'Weekly cleanup', status: 'failed', startedAt: began - 702 * MINUTE, endedAt: began - 700 * MINUTE, error: 'The provider reached its usage limit.' } }),
     line('user', 600, 'Close the duplicates', { status: 'failed', error: 'The provider reached its usage limit.', deliveryId: 'd-old' }),

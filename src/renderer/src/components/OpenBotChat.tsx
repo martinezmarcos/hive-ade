@@ -1,9 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { OpenBotAgent, OpenBotChat as Chat, OpenBotMessage, OpenBotState } from '@shared/contract'
+import { HiveError, type OpenBotAgent, type OpenBotChat as Chat, type OpenBotMessage, type OpenBotState } from '@shared/contract'
 import { hive } from '../api'
 import { run } from '../state/data'
 import { activityState, activityTimeLabel } from '../state/flow'
-import { dayLabel, groupChat, pendingInChat, type PendingMessage } from '../state/openbotChat'
+import { dayLabel, deliveryLabel, groupChat, pendingInChat, type PendingMessage } from '../state/openbotChat'
 import { FlowStep, StateIcon } from './FlowActivity'
 import { OpenBotFace } from './OpenBotFace'
 import { OpenBotRequests } from './OpenBotActions'
@@ -11,23 +11,80 @@ import { OpenBotGuide } from './OpenBotGuide'
 import { Prose } from './Prose'
 import { Icon } from './Icons'
 import { AgentMark } from './AgentMark'
+import { RoutineActions, RoutineRun, RoutineSchedule } from './OpenBotRoutine'
 
-export type ChatDraft = { text: string; pending?: PendingMessage; error?: string }
+export type ChatDraft = { text: string; pending?: PendingMessage[]; error?: string }
 export const emptyDraft: ChatDraft = { text: '' }
 /** Then it is in OpenBot, wherever OpenBot shows it. */
 const PENDING_MS = 20_000
+let nextPendingId = 0
 
 // The clock of the header ticks every second, and a long chat is slow to draw.
 const Message = memo(function Message({ message, routine }: { message: OpenBotMessage; routine: boolean }) {
   const time = new Date(message.at)
   return <article className={'openbot-chat-message ' + message.from} data-message={message.id} title={time.toLocaleString()}>
+    {message.from === 'note' && message.run ? <div className="openbot-run-note"><Icon name="clock" size={13}/>{message.run.routine}<RoutineRun run={message.run}/></div> : <>
     {message.by && <small className="openbot-author">{routine && <Icon name="clock" size={13}/>} {message.by}</small>}
-    <Prose text={message.text}/>
+    {message.run && message.from === 'user' && (message.text.length > 220 || message.text.split('\n').length > 3)
+      ? <details className="openbot-instruction"><summary><span className="openbot-instruction-start">{message.text.split('\n').slice(0, 3).join('\n').slice(0, 220)}…</span><span className="openbot-instruction-less">Show less</span></summary><Prose text={message.text}/></details>
+      : <Prose text={message.text}/>}
+    {message.run && <RoutineRun run={message.run}/>}
     {!!message.files.length && <div className="openbot-files">{message.files.map((file, i) => <span key={i}><Icon name="file" size={14}/>{file}</span>)}</div>}
-    {message.status !== 'sent' && <small>{message.status === 'queued' ? 'Waits for it to finish' : 'Failed'}</small>}
+    {message.status !== 'sent' && <small>{message.status === 'queued' ? 'Waits for it to finish' : message.error ? 'Failed: ' + message.error : 'Failed'}</small>}
+    </>}
     <time className="flow-sr" dateTime={time.toISOString()}>{time.toLocaleString()}</time>
   </article>
 })
+
+function PendingBubble({ pending, agentId, updateDraft }: { pending: PendingMessage; agentId: string; updateDraft: (change: (old: ChatDraft) => ChatDraft) => void }) {
+  const update = useRef(updateDraft)
+  update.current = updateDraft
+  const { id, deliveryId, sending, expired } = pending
+  const terminal = ['done', 'failed', 'stopped'].includes(pending.delivery?.status ?? '')
+  const over = expired || pending.delivery?.status === 'done'
+  useEffect(() => {
+    if (!over) return
+    // The chat had its time to show it. It is in OpenBot, wherever OpenBot shows it.
+    const timer = setTimeout(() => update.current(old => ({ ...old, pending: old.pending?.filter(item => item.id !== id) })), expired ? 0 : PENDING_MS)
+    return () => clearTimeout(timer)
+  }, [id, over, expired])
+  useEffect(() => {
+    if (sending || expired || terminal || deliveryId === undefined) return
+    let live = true
+    let reading = false
+    let lastAnswer = pending.lastAnswer ?? pending.at
+    function change(next: Partial<PendingMessage>, restore = false) {
+      update.current(old => ({
+        ...old,
+        text: restore && !old.text ? pending.text : old.text,
+        pending: old.pending?.map(item => item.id === id ? { ...item, ...next } : item)
+      }))
+    }
+    if (deliveryId === null) {
+      const timer = setTimeout(() => update.current(old => ({ ...old, pending: old.pending?.filter(item => item.id !== id) })), Math.max(0, PENDING_MS - (Date.now() - pending.at)))
+      return () => clearTimeout(timer)
+    }
+    async function poll() {
+      if (!live || reading || document.hidden) return
+      reading = true
+      try {
+        const delivery = await hive.openbot.delivery(agentId, deliveryId!)
+        if (!live) return
+        lastAnswer = Date.now()
+        change({ delivery, lastAnswer, pollError: undefined }, delivery.status === 'failed')
+      } catch (reason) {
+        if (!live) return
+        const missing = reason instanceof HiveError && reason.code === 'not-found'
+        change({ expired: Date.now() - lastAnswer >= PENDING_MS, pollError: missing ? undefined : (reason as Error).message })
+      } finally { reading = false }
+    }
+    const timer = setInterval(() => void poll(), 2000)
+    document.addEventListener('visibilitychange', poll)
+    void poll()
+    return () => { live = false; clearInterval(timer); document.removeEventListener('visibilitychange', poll) }
+  }, [agentId, id, deliveryId, sending, expired, terminal])
+  return <article className="openbot-chat-message user"><Prose text={pending.text}/><small role="status">{deliveryLabel(pending)}</small>{pending.pollError && <small role="alert">{pending.pollError}</small>}</article>
+}
 
 export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
   agent: OpenBotAgent; state: OpenBotState; now: number; draft: ChatDraft; updateDraft: (change: (old: ChatDraft) => ChatDraft) => void
@@ -50,8 +107,9 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
   const scroll = useRef<{ stick: boolean; anchor?: HTMLElement; top?: number; previousHeight?: number } | null>(null)
   const sending = useRef(false)
   const [loading, setLoading] = useState(true)
-  const pending = draft.pending
-  const matched = !!pending && !!chat && pendingInChat(pending, chat.messages)
+  const pending = draft.pending ?? []
+  const unmatched = pending.filter(item => !chat || !pendingInChat(item, chat.messages))
+  const blocked = pending.some(item => item.sending || item.deliveryId === null)
   function scrollParent() {
     const node = history.current
     return node && getComputedStyle(node).overflowY === 'auto' ? node : node?.closest<HTMLElement>('.flow-scroll')
@@ -126,13 +184,13 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
     }
   }, [])
   useEffect(() => {
-    if (matched && pending && !pending.sending) updateDraft(old => old.pending === pending ? { ...old, pending: undefined } : old)
-  }, [matched, pending, updateDraft])
-  useEffect(() => {
-    if (!pending || pending.sending) return
-    const timer = setTimeout(() => updateDraft(old => old.pending === pending ? { ...old, pending: undefined } : old), PENDING_MS)
-    return () => clearTimeout(timer)
-  }, [pending])
+    if (chat && pending.some(item => pendingInChat(item, chat.messages))) {
+      updateDraft(old => {
+        const failed = old.pending?.find(item => item.delivery?.status !== 'failed' && chat.messages.some(message => message.status === 'failed' && pendingInChat(item, [message])))
+        return { ...old, text: old.text || failed?.text || '', pending: old.pending?.filter(item => !pendingInChat(item, chat.messages)) }
+      })
+    }
+  }, [chat, draft.pending, updateDraft])
   useEffect(() => {
     const clearFocus = (e: FocusEvent) => { if (!footer.current?.contains(e.target as Node)) guideFocused.current = false }
     document.addEventListener('focusin', clearFocus)
@@ -153,24 +211,27 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
     }
   }, [draft.text, agent.reachable])
   async function send() {
-    if (sending.current || draft.pending?.sending || !draft.text.trim() || !agent.reachable) return
+    if (sending.current || blocked || !draft.text.trim() || !agent.reachable) return
     following.current = true
     sending.current = true
     const original = draft.text
     const text = original.trim()
-    const message: PendingMessage = { text, at: Date.now(), known: chat?.messages.map(m => m.id) ?? [], sending: true }
-    updateDraft(() => ({ text: '', pending: message }))
+    const message: PendingMessage = { id: ++nextPendingId, text, at: Date.now(), known: chat?.messages.map(m => m.id) ?? [], sending: true }
+    updateDraft(old => ({ text: '', pending: [...(old.pending ?? []).filter(item => !['failed', 'stopped'].includes(item.delivery?.status ?? '')), message] }))
     requestAnimationFrame(goBottom)
     try {
-      await hive.openbot.send(agent.id, text)
-      updateDraft(old => ({ ...old, pending: { ...message, sending: false } }))
+      const deliveryId = await hive.openbot.send(agent.id, text)
+      updateDraft(old => ({ ...old, pending: old.pending?.map(item => item.id === message.id ? { ...item, deliveryId, sending: false, lastAnswer: Date.now() } : item) }))
       setRetry(n => n + 1)
     } catch (reason) {
-      updateDraft(old => ({ ...old, text: original, pending: undefined, error: reason instanceof Error ? reason.message : String(reason) }))
+      updateDraft(old => ({ ...old, text: old.text || original, pending: old.pending?.filter(item => item.id !== message.id), error: reason instanceof Error ? reason.message : String(reason) }))
     } finally { sending.current = false }
   }
   const groups = useMemo(() => groupChat(chat?.messages ?? []), [chat])
-  const isRoutine = (message: OpenBotMessage) => !!message.by && state.routines.some(r => r.name === message.by)
+  const isRoutine = (message: OpenBotMessage) => !!message.run || !!message.by && state.routines.some(r => r.name === message.by)
+  const routines = state.routines.filter(routine => routine.agentId === agent.id)
+  const next = Math.min(...routines.filter(routine => routine.active && routine.nextRunAt !== null && routine.nextRunAt >= now).map(routine => routine.nextRunAt!))
+  const minutes = Math.ceil((next - now) / 60_000)
   const active = agent.state === 'working' || agent.state === 'needs-input'
   return <section className="flow-tile flow-main openbot-chat">
     <header className="openbot-chat-head">
@@ -181,13 +242,19 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
       </div>
       {agent.reachable && <button className="flow-button" onClick={() => run(hive.openbot.open())}>Show OpenBot</button>}
     </header>
+    {!!routines.length && <details className="openbot-chat-routines">
+      <summary>{routines.length} {routines.length === 1 ? 'routine' : 'routines'}{Number.isFinite(next) && ' · next in ' + (minutes >= 60 ? Math.ceil(minutes / 60) + ' h' : minutes + ' min')}</summary>
+      <div className="openbot-chat-routine-list">{routines.map(routine => <section key={routine.id} className="openbot-routine">
+        <strong>{routine.name}</strong><RoutineSchedule routine={routine} now={now}/><RoutineActions routine={routine} agent={agent} status={state.status}/>
+      </section>)}</div>
+    </details>}
     <div ref={history} className="openbot-history">
       {fresh && <button className="flow-button openbot-new" onClick={goBottom}>New messages ↓</button>}
       <div ref={content} className="openbot-history-content">
       {chat?.more && limit < 500 && <button className="flow-button openbot-earlier" disabled={loading} onClick={() => setLimit(n => Math.min(500, n + 60))}>Show earlier messages</button>}
       {error && <p role="alert" className="form-error">{error} <button className="flow-button" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
       {!chat && loading && <p className="flow-muted">Loading messages…</p>}
-      {chat && !chat.messages.length && !pending && <p className="flow-muted openbot-empty">No messages yet.</p>}
+      {chat && !chat.messages.length && !unmatched.length && <p className="flow-muted openbot-empty">No messages yet.</p>}
       {groups.map((group, index) => <div key={group.messages[0]!.id} className="openbot-chat-group" data-group={group.messages[0]!.id}>
         {groups[index - 1]?.day !== group.day && <p className="openbot-day">{dayLabel(group.messages[0]!.at, now)}</p>}
         {group.progress ? <details open={index === groups.length - 1 && agent.state === 'working'}>
@@ -200,7 +267,7 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
       </details>}
       {agent.failure && <p className="flow-tone failed">{agent.failure}</p>}
       {agent.state === 'needs-input' && (agent.reachable ? <OpenBotRequests agent={agent} status={state.status}/> : <p>{agent.question || 'It needs you in OpenBot'}</p>)}
-      {pending && !matched && <article className="openbot-chat-message user"><Prose text={pending.text}/><small role="status">{pending.sending ? 'Sending…' : 'Sent'}</small></article>}
+      {unmatched.map(item => <PendingBubble key={item.id} pending={item} agentId={agent.id} updateDraft={updateDraft}/>)}
       <div ref={bottom}/>
     </div></div>
     <footer ref={footer} className="openbot-chat-footer" onFocusCapture={() => { if (!agent.reachable) guideFocused.current = true }}
@@ -208,10 +275,10 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
       {agent.reachable ? <form className="openbot-message" onSubmit={e => { e.preventDefault(); void send() }}>
         {ready && <small role="status">You can write to {agent.name} now</small>}
         <textarea ref={composer} rows={1} aria-label={'Message ' + agent.name} placeholder={'Message ' + agent.name} value={draft.text}
-          onChange={e => updateDraft(old => ({ ...old, text: e.target.value }))} readOnly={!!pending?.sending}
+          onChange={e => updateDraft(old => ({ ...old, text: e.target.value }))} readOnly={pending.some(item => item.sending)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }}/>
         <div className="openbot-compose-actions">{agent.state === 'working' && <small>Waits for {agent.name} to finish</small>}
-          <button className="flow-button flow-primary" disabled={!!pending?.sending || !draft.text.trim()}>Send</button></div>
+          <button className="flow-button flow-primary" disabled={blocked || !draft.text.trim()}>Send</button></div>
         {draft.error && <p className="form-error" role="alert">{draft.error}</p>}
       </form> : <OpenBotGuide status={state.status} agent={agent}/>}
     </footer>
