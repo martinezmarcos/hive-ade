@@ -1,4 +1,4 @@
-import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotRoutine, type OpenBotState } from '../contract'
+import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotModel, type OpenBotRoutine, type OpenBotState } from '../contract'
 
 const MINUTE = 60_000
 const FACES: Record<string, OpenBotAgent['avatar']> = {
@@ -16,12 +16,13 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const answered = new Set<string>()
   const sent = new Map<string, string>()
   const chats = new Map<string, OpenBotMessage[]>()
+  const models = new Map<string, OpenBotModel & { effort: string }>()
   let said = 0
   const unread = new Map([['b-mia', 1], ['b-sol', 2]])
   /** What the user changed in each routine. */
   const routines = new Map<string, Partial<OpenBotRoutine>>()
   const line = (from: OpenBotMessage['from'], minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
-    id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', error: null, deliveryId: null, run: null, ...rest
+    id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', agentId: null, error: null, deliveryId: null, run: null, ...rest
   })
   chats.set('b-ada', [
     ...Array.from({ length: 100 }, (_, i) => line(i % 2 ? 'agent' : 'user', 5000 - i * 30, i % 2 ? `Done with batch ${(i + 1) / 2}. Nothing urgent.` : `Look at batch ${i / 2 + 1}`)),
@@ -38,13 +39,30 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     line('user', 4, 'Sort the new issues and tell me what matters', { by: 'Morning triage', run: { id: 'run-2', routineId: 'r-triage', routine: 'Morning triage', status: 'running', startedAt: began - 4 * MINUTE, endedAt: null, error: null } }),
     line('agent', 3, 'I found 23 open issues, 6 of them new. Grouping them now.', { progress: true })
   ])
+  const from = (agentId: string, by: string, minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}) => line('agent', minutesAgo, text, { agentId, by, ...rest })
+  const rooms = new Map<string, OpenBotMessage[]>([
+    ['c-launch', [
+      line('user', 300, 'Get the checkout ready to launch. Ivy leads.'),
+      line('note', 299, 'Rex: review the checkout branch and list what blocks the launch', { agentId: 'b-ivy', by: 'Ivy' }),
+      from('b-rex', 'Rex', 290, 'Reading the branch.', { progress: true }), from('b-rex', 'Rex', 280, 'Running the tests.', { progress: true }),
+      from('b-rex', 'Rex', 270, 'Two things block it:\n\n1. Totals round **twice**\n2. `payments.retry()` gives up too soon'),
+      from('b-ivy', 'Ivy', 260, 'Rex found two blockers. Leo writes the note for the team once they are fixed.')
+    ]],
+    ['c-docs', []],
+    ['t-fees', [line('user', 60, 'Compare the fees in a table'), line('agent', 55, '| Provider | Fee |\n|---|---|\n| One | 2.9% |\n| Two | 1.4% |')]],
+    ['t-old', [line('user', 4000, 'Try the import again'), line('agent', 3990, 'The file is not there any more.')]]
+  ])
+  const read = (all: OpenBotMessage[] | undefined, limit: number) => {
+    if (!all) throw new HiveError('not-found', 'That chat is gone.')
+    return { messages: structuredClone(all.slice(-limit)), more: all.length > limit, readMark: all.length }
+  }
   chats.set('b-mia', [line('user', 50, 'Compare three payment providers'), line('agent', 35, 'The second one is cheaper above 1,000 payments a month.')])
 
   const step = (id: string, title: string, from: number, seconds: number, lines: string[] = [], status: AgentStep['status'] = 'done'): AgentStep => ({
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, unread: unread.get(id) ?? 0, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest
+    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, model: 'claude-sonnet-5-5', effort: 'medium', unread: unread.get(id) ?? 0, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest, ...models.get(id)
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -99,7 +117,15 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
           nextRunAt: began + 5 * 60 * MINUTE, lastRun: { status: 'succeeded', startedAt: began - 19 * 60 * MINUTE, endedAt: began - 19 * 60 * MINUTE + 90_000, error: null }
         },
         { id: 'r-digest', name: 'Friday digest', agentId: 'b-mia', agentName: 'Mia', active: false, schedule: 'Fridays at 17:00', timezone: 'UTC', nextRunAt: null, lastRun: null }
-      ].map((routine) => ({ ...routine, ...routines.get(routine.id) }) as OpenBotRoutine)
+      ].map((routine) => ({ ...routine, ...routines.get(routine.id) }) as OpenBotRoutine),
+      channels: [
+        { id: 'c-launch', name: 'Launch', about: 'Ship the new checkout', members: ['b-ivy', 'b-rex', 'b-leo'], leadId: 'b-ivy', at: began - 260 * MINUTE, chatVersion: 1 },
+        { id: 'c-docs', name: 'Docs', about: '', members: ['b-ivy', 'b-mia'], leadId: 'b-mia', at: 0, chatVersion: 1 }
+      ],
+      threads: [
+        { id: 't-fees', agentId: 'b-mia', title: 'Fees in a table', state: 'working', error: null, at: began - 55 * MINUTE, chatVersion: 1 },
+        { id: 't-old', agentId: 'b-sol', title: 'Import of the old customers, second try', state: 'failed', error: 'The file is gone.', at: began - 3990 * MINUTE, chatVersion: 1 }
+      ]
     }
   }
   const routine = (agentId: string, routineId: string) => {
@@ -134,6 +160,20 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       if (!state().agents.some((a) => a.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
       const all = chats.get(agentId) ?? []
       return { messages: structuredClone(all.slice(-limit)), more: all.length > limit, readMark: all.length }
+    }),
+    channel: (id, limit) => deps.reply(() => read(rooms.get(id), limit)),
+    thread: (id, limit) => deps.reply(() => read(rooms.get(id), limit)),
+    models: () => deps.reply(() => [
+      { provider: 'claude', model: 'claude-sonnet-5-5' }, { provider: 'claude', model: 'claude-opus-5-6' }, { provider: 'claude', model: 'claude-haiku-5-5' },
+      { provider: 'codex', model: 'gpt-6-luna' }, { provider: 'opencode', model: 'opencode/a-model-with-a-long-name-free' }
+    ]),
+    setModel: (agentId, { provider, model, effort }) => act(agentId, () => {
+      if (/\s|^x/.test(model)) throw new HiveError('conflict', `The model "${model}" is not available. Available models: claude-sonnet-5-5, claude-opus-5-6, claude-haiku-5-5, …`)
+      models.set(agentId, { provider, model, effort: effort ?? 'medium' })
+    }),
+    newChat: (agentId) => act(agentId, () => {
+      if (state().agents.find((a) => a.id === agentId)?.state === 'working') throw new HiveError('conflict', 'Wait until it ends what it does and what is in its queue.')
+      chats.set(agentId, [...(chats.get(agentId) ?? []), { ...line('new-chat', 0, 'The context was cleared. A new chat starts here.'), at: deps.now() }])
     }),
     markRead: (agentId) => deps.reply(() => {
       if (unread.delete(agentId)) deps.emit(state())

@@ -6,7 +6,7 @@ import { readRun } from './database'
 type Row = Record<string, unknown>
 
 /** What OpenBot writes by itself and only means something in its own window is left out. */
-const NOTES = ['no-answer-notice', 'model-switch']
+const NOTES = /^(no-answer-notice|model-switch)(:|$)/
 /** A file is named in the text as @[name](attachment:id). It only opens in OpenBot. */
 const MENTION = /@\[([^\]\n]+)\]\(attachment:[^)\s]*\)/g
 
@@ -22,7 +22,7 @@ function readMessage({ author, item_type, message_json }: Row, { nameOf, runOf, 
   const text = s(message.text).replace(MENTION, '@$1 ').trim()
   const files = list(message.attachments).map((file) => s(record(file).name)).filter(Boolean)
   const at = Date.parse(s(message.createdAt)) || 0
-  const said = { id: s(message.id), text, at, by: null, progress: false, files, status: 'sent' as const, error: null, deliveryId: null, run: null }
+  const said = { id: s(message.id), text, at, by: null, progress: false, files, status: 'sent' as const, agentId: null, error: null, deliveryId: null, run: null }
   if (author === 'assistant' && type === 'question_prompt') {
     const prompt = record(message.questionPrompt)
     const questions = list(prompt.questions).map(record)
@@ -37,14 +37,15 @@ function readMessage({ author, item_type, message_json }: Row, { nameOf, runOf, 
   }
   if (!text && !files.length) return []
   if (author === 'assistant') return type === 'subagents' ? [] : [{ ...said, from: 'agent', progress: type === 'commentary' }]
-  if (author === 'system') return NOTES.includes(type) ? [{ ...said, from: 'note' }] : []
+  if (author === 'system' && type === 'context-reset') return [{ ...said, from: 'new-chat' }]
+  if (author === 'system') return NOTES.test(type) ? [{ ...said, from: 'note' }] : []
   // The other types are instructions OpenBot gives in the name of the user, who never wrote them.
   if (author === 'user' && type && type !== 'routine') return []
   if (author !== 'user' && author !== 'agent') return []
   const delivery = s(record(message.delivery).status)
   const deliveryId = s(record(message.delivery).id) || null
   return [{
-    ...said, from: 'user', deliveryId,
+    ...said, from: 'user', deliveryId, agentId: author === 'agent' ? s(message.senderAgentId) || null : null,
     error: delivery === 'failed' && deliveryId ? errorOf(deliveryId) : null,
     run: type === 'routine' ? runOf(s(record(message.routine).runId)) : null,
     by: author === 'agent' ? nameOf(s(message.senderAgentId)) : type === 'routine' ? s(record(message.routine).name) || 'Routine' : null,
@@ -52,8 +53,8 @@ function readMessage({ author, item_type, message_json }: Row, { nameOf, runOf, 
   }]
 }
 
-/** Null when the agent is gone. */
-export async function readChat(path: string, agentId: string, limit: number): Promise<OpenBotChat | null> {
+/** Null when the agent is gone, or the thread is not one of its own. */
+export async function readChat(path: string, agentId: string, limit: number, thread: string | null = null): Promise<OpenBotChat | null> {
   if (!existsSync(path)) return null
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(path, { readOnly: true })
@@ -61,7 +62,8 @@ export async function readChat(path: string, agentId: string, limit: number): Pr
     const names = new Map((db.prepare('select agent_id, agent_json from projection_agents').all() as Row[]).map((row) => [s(row.agent_id), parse(s(row.agent_json))]))
     const agent = names.get(agentId)
     if (!agent) return null
-    const threadId = s(agent.threadId)
+    if (thread && !db.prepare('select 1 from projection_agent_threads where thread_id = ? and agent_id = ?').get(thread, agentId)) return null
+    const threadId = thread ?? s(agent.threadId)
     const runs = new Map((db.prepare('select run_id, routine_id, routine_name, status, error, created_at, updated_at from projection_routine_runs where agent_id = ?').all(agentId) as Row[]).flatMap((row) => {
       const run = readRun(row)
       return run ? [[s(row.run_id), { ...run, id: s(row.run_id), routineId: s(row.routine_id), routine: s(row.routine_name) || 'Routine' }] as const] : []
@@ -84,7 +86,7 @@ export async function readChat(path: string, agentId: string, limit: number): Pr
         shown.add(run.id)
         const message = parse(s(row.message_json))
         // Named by the run, so it stays the same line when the run goes on.
-        messages.push({ id: `run:${run.id}`, from: 'note', text: '', at: Date.parse(s(message.createdAt)) || 0, by: null, progress: false, files: [], status: 'sent', error: null, deliveryId: null, run })
+        messages.push({ id: `run:${run.id}`, from: 'note', text: '', at: Date.parse(s(message.createdAt)) || 0, by: null, progress: false, files: [], status: 'sent', agentId: null, error: null, deliveryId: null, run })
       } else messages.push(...readMessage(row, known).reverse())
       if (messages.length > limit) break
     }
@@ -105,6 +107,40 @@ export async function readDelivery(path: string, agentId: string, deliveryId: st
     const row = db.prepare('select status, error from projection_deliveries where delivery_id = ? and recipient_agent_id = ?').get(deliveryId, agentId) as Row | undefined
     // Between waiting and its end it has more than one name.
     return row ? { status: DELIVERIES[s(row.status)] ?? 'running', error: s(row.error) || null } : null
+  } finally {
+    db.close()
+  }
+}
+
+/** Null when the channel is gone. */
+export async function readChannel(path: string, channelId: string, limit: number): Promise<OpenBotChat | null> {
+  if (!existsSync(path)) return null
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    if (!db.prepare('select 1 from projection_channels where channel_id = ?').get(channelId)) return null
+    const names = new Map((db.prepare('select agent_id, agent_json from projection_agents').all() as Row[]).map((row) => [s(row.agent_id), s(parse(s(row.agent_json)).name)]))
+    const known: Known = { nameOf: (id) => names.get(id) || 'Another agent', runOf: () => null, errorOf: () => null }
+    const messages: OpenBotMessage[] = []
+    let readMark = 0
+    for (const row of db.prepare('select sequence, message_json from projection_channel_messages where channel_id = ? order by sequence desc').iterate(channelId) as Iterable<Row>) {
+      readMark ||= Number(row.sequence)
+      const entry = parse(s(row.message_json))
+      // It was tried again, and the later one stands.
+      if (entry.superseded === true) continue
+      const { kind, id, name } = record(entry.author)
+      const message = record(entry.message)
+      const author = s(message.author)
+      const agentId = kind === 'agent' ? s(id) || null : null
+      const by = agentId ? names.get(agentId) || s(name) || 'Another agent' : null
+      // What one agent asks of another is written there as the system.
+      const read = author === 'system'
+        ? readMessage({ author, item_type: 'no-answer-notice', message_json: JSON.stringify(message) }, known)
+        : readMessage({ author, item_type: message.itemType, message_json: JSON.stringify(message) }, known)
+      messages.push(...read.map((one) => (one.from === 'user' ? one : { ...one, agentId, by })).reverse())
+      if (messages.length > limit) break
+    }
+    return { messages: messages.slice(0, limit).reverse(), more: messages.length > limit, readMark }
   } finally {
     db.close()
   }

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import type { OpenBotAvatar, OpenBotRoutine, OpenBotRun } from '@shared/contract'
+import type { OpenBotAvatar, OpenBotChannel, OpenBotModel, OpenBotRoutine, OpenBotRun, OpenBotThread } from '@shared/contract'
 import { list, parse, record, s } from '../activity/steps'
 import { avatarOf } from './avatar'
 
@@ -24,8 +24,9 @@ export type BotTurn = {
   /** What OpenBot itself noted, for providers whose files Hive does not read. */
   notes: { id: string; title: string; text: string; startedAt: number; endedAt: number | null }[]
 }
-export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; workspace: string; notifications: boolean; chatVersion: number; threadId: string; /** Places in the chat of what was not read in OpenBot. */ unread: number[]; turn: BotTurn | null }
-export type BotData = { bots: Bot[]; routines: OpenBotRoutine[] }
+export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; model: string; effort: string; workspace: string; notifications: boolean; chatVersion: number; threadId: string; /** Places in the chat of what was not read in OpenBot. */ unread: number[]; turn: BotTurn | null }
+export type BotData = { bots: Bot[]; routines: OpenBotRoutine[]; channels: OpenBotChannel[]; threads: OpenBotThread[]; models: OpenBotModel[] }
+const MAX_THREADS = 100
 
 type Row = Record<string, unknown>
 const time = (value: unknown): number => Date.parse(s(value)) || 0
@@ -126,7 +127,8 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
     // It goes up with every message of the thread, also when one only changes.
     const versions = new Map(all('select thread_id, last_event_sequence from projection_threads').map((row) => [s(row.thread_id), Number(row.last_event_sequence)]))
     // Older versions do not have it.
-    const reads = all(`select 1 from sqlite_master where name = 'projection_thread_reads'`).length
+    const tables = new Set(all(`select name from sqlite_master where type = 'table'`).map((row) => s(row.name)))
+    const reads = tables.has('projection_thread_reads')
       ? db.prepare('select max(m.ordinal) as ordinal from projection_thread_reads r join projection_thread_messages m on m.thread_id = r.thread_id and m.message_id = r.through_message_id where r.thread_id = ?')
       : null
     const later = db.prepare(`select ordinal from projection_thread_messages where thread_id = ? and ordinal > ? and author = 'assistant' and coalesce(item_type, '') not in ('commentary', 'subagents') order by ordinal`)
@@ -140,7 +142,7 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
       const agent = parse(s(row.agent_json))
       const last = latest.get(s(row.agent_id))
       return {
-        id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), avatar: avatarOf(s(agent.avatarSeed) || s(row.agent_id), agent.avatarHue, agent.avatarColor), provider: s(agent.provider), workspace: s(agent.workspacePath),
+        id: s(row.agent_id), name: s(agent.name) || 'Agent', role: firstLine(s(agent.title)), avatar: avatarOf(s(agent.avatarSeed) || s(row.agent_id), agent.avatarHue, agent.avatarColor), provider: s(agent.provider), model: s(agent.model), effort: s(agent.reasoningEffort), workspace: s(agent.workspacePath),
         notifications: agent.notifications !== false, chatVersion: versions.get(s(agent.threadId)) ?? 0, threadId: s(agent.threadId), unread: unread(s(agent.threadId)), turn: last ? readTurn(last) : null
       }
     })
@@ -156,7 +158,29 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
         lastRun: run ? readRun(run) : null
       }
     })
-    return { bots, routines }
+    const channels = tables.has('projection_channel_messages') ? all(
+      // A message may change without a new number, and then its length does.
+      `select c.channel_json, m.version, m.at from projection_channels c left join (
+         select channel_id, max(sequence) + sum(length(message_json)) as version, max(json_extract(message_json, '$.message.createdAt')) as at from projection_channel_messages group by channel_id
+       ) m on m.channel_id = c.channel_id`
+    ).flatMap((row): OpenBotChannel[] => {
+      const channel = parse(s(row.channel_json))
+      return channel.archived === true || !s(channel.id) ? [] : [{
+        id: s(channel.id), name: s(channel.name) || 'Channel', about: s(channel.title), members: list(channel.members).map((member) => s(record(member).agentId)).filter(Boolean),
+        leadId: s(channel.leadAgentId) || null, at: time(row.at), chatVersion: Number(row.version ?? 0)
+      }]
+    }).sort((a, b) => b.at - a.at) : []
+    const threads = tables.has('projection_agent_threads') ? all(
+      `select t.thread_id, t.agent_id, t.title, t.outcome, t.error, h.active_turn_id, h.updated_at, h.last_event_sequence
+       from projection_agent_threads t join projection_threads h on h.thread_id = t.thread_id where t.archived_at is null order by h.updated_at desc limit ${MAX_THREADS}`
+    ).map((row): OpenBotThread => ({
+      id: s(row.thread_id), agentId: s(row.agent_id), title: s(row.title) || 'Thread', error: s(row.error) || null, at: time(row.updated_at), chatVersion: Number(row.last_event_sequence),
+      state: s(row.active_turn_id) ? 'working' : row.outcome === 'completed' ? 'done' : row.outcome === 'failed' ? 'failed' : row.outcome === 'interrupted' ? 'stopped' : 'idle'
+    })) : []
+    const used = tables.has('agent_usage_records') ? all('select provider, model from agent_usage_records group by provider, model order by max(occurred_at) desc') : []
+    const models = [...new Map([...bots, ...used.map((row) => ({ provider: s(row.provider), model: s(row.model) }))]
+      .filter(({ provider, model }) => provider && model).map(({ provider, model }) => [`${provider} ${model}`, { provider, model }])).values()]
+    return { bots, routines, channels, threads, models }
   } finally {
     db.close()
   }
