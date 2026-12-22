@@ -54,3 +54,24 @@ it.runIf(process.platform === 'win32')('tells the Windows console what it is wit
   expect(Date.now() - started).toBeLessThan(2_500)
   expect(sent()).not.toContain('\x1b[c')
 })
+it.runIf(process.platform === 'win32')('keeps the old text above what a restored Windows terminal prints', async () => {
+  const session = new Session({ id: 't', file: process.execPath, args: ['-e', "console.log('began'); setTimeout(() => {}, 3000)"], cwd: process.cwd(), cols: 80, rows: 24, scrollback: 100, screen: 'old one\r\nold two', env: process.env as Record<string, string> }, () => {})
+  let text = ''
+  for (let i = 0; i < 300 && !text.includes('began'); i++) {
+    text = await screen(session)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  expect(text).toMatch(/old one.*old two.*began/)
+})
+// Whatever system this runs on, because the order is what keeps the text.
+it('answers the Windows console in the order it asks', async () => {
+  const { session } = start()
+  const heard: string[] = []
+  Object.assign(session, { write: (data: string) => heard.push(data) })
+  const console = session as unknown as { answerConsole(output: string): void }
+  console.answerConsole('ab\x1b[6n\x1b[')
+  console.answerConsole('ccd\x1b[c')
+  await until(() => heard.length === 3)
+  expect(heard).toEqual([expect.stringMatching(/^\x1b\[\d+;\d+R$/), '\x1b[?1;2c', '\x1b[?1;2c'])
+  Reflect.deleteProperty(session, 'write')
+})
