@@ -233,6 +233,16 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     if (active && window()?.isFocused()) void projects.refreshWorktree(active)
   }, ACTIVE_REFRESH_MS)
 
+  // Windows starts a PowerShell for it. What was found last goes out at once, and the next look has the new ones.
+  let found: ReturnType<typeof listFonts> | null = null
+  const fonts = async () => {
+    const last = found
+    const now = env.then(listFonts)
+    if (!last) return (found = now)
+    void now.then((list) => { if (list.length) found = Promise.resolve(list) })
+    return last
+  }
+
   const requireWindow = () => {
     const target = window()
     if (!target) throw new HiveError('internal', 'The window is closed.')
@@ -285,7 +295,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         else if (target.isMaximized()) target.unmaximize()
         else target.maximize()
       },
-      fonts: async () => listFonts(await env),
+      fonts,
       testNotification: async () => {
         if (!Notification.isSupported()) throw new HiveError('internal', 'This system does not show notifications.')
         notify({ title: 'Hive', body: 'Notifications work.', silent: !current().notifications.sound }, () => {})

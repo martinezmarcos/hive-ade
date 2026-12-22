@@ -58,13 +58,14 @@ export function parseWorktrees(output: string): WorktreeEntry[] {
   })
 }
 
-/** Number of changed files in `git status --porcelain -z`. A rename takes two fields. */
+/** Number of changed files in `git status --porcelain=v2 -z`. A rename takes two fields. */
 export function countStatus(output: string): number {
   const fields = output.split('\0').filter(Boolean)
   let files = 0
   for (let i = 0; i < fields.length; i++) {
+    if (fields[i]!.startsWith('# ')) continue
     files += 1
-    if (/^(R|C|.R|.C)/.test(fields[i]!)) i += 1
+    if (fields[i]!.startsWith('2 ')) i += 1
   }
   return files
 }
@@ -81,12 +82,13 @@ export function sumNumstat(output: string): { additions: number; deletions: numb
 }
 
 export async function readChanges(env: Env, cwd: string) {
-  const [head, status, diff] = await Promise.all([
-    git(env, cwd, ['rev-parse', 'HEAD']).catch(() => ''),
-    git(env, cwd, ['status', '--porcelain', '-z', '--untracked-files=all']),
+  const [status, diff] = await Promise.all([
+    // With the commit and the branch in it. This runs on a timer, and Windows takes long to start each process.
+    git(env, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
     // Fails in a repository without commits, where there is nothing to compare with.
     git(env, cwd, ['diff', '--numstat', '--no-ext-diff', 'HEAD']).catch(() => '')
   ])
   // Changes when anything the Git panel shows does: files, their size in lines, or the commit.
-  return { files: countStatus(status), ...sumNumstat(diff), signature: `${head}\n${status}\n${diff}` }
+  const name = /(?:^|\0)# branch\.head ([^\0]*)/.exec(status)?.[1] ?? null
+  return { files: countStatus(status), ...sumNumstat(diff), branch: name === '(detached)' ? null : name, signature: `${status}\n${diff}` }
 }

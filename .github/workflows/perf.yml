@@ -1,0 +1,114 @@
+name: Performance
+
+# Measures the packaged app on Windows, with Linux beside it to compare. It takes a while and sets no
+# limits, so it only runs when asked: by hand, or on a branch named `perf/…`.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['perf/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-2022, target: --win, folder: win-unpacked }
+          - { os: ubuntu-latest, target: --linux, folder: linux-unpacked }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main
+      - run: npm ci
+      # Artifacts forget which files are programs.
+      - shell: bash
+        run: |
+          mkdir apps
+          for folder in . main; do
+            [ "$folder" = main ] && (cd main && npm ci)
+            (cd "$folder" && npm run build && npx electron-builder ${{ matrix.target }} dir --publish never)
+            mv "$folder/dist/${{ matrix.folder }}" "apps/$([ "$folder" = main ] && echo main || echo branch)"
+          done
+          tar -cf app.tar apps
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ runner.os }}
+          path: app.tar
+          retention-days: 1
+
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022, ubuntu-latest]
+        part: [start, shortcuts, calls, terminals, repository, causes, leaks]
+        shard: ['0/1']
+        include:
+          - { os: windows-2025, part: controls, shard: 0/8 }
+          - { os: windows-2025, part: controls, shard: 1/8 }
+          - { os: windows-2025, part: controls, shard: 2/8 }
+          - { os: windows-2025, part: controls, shard: 3/8 }
+          - { os: windows-2025, part: controls, shard: 4/8 }
+          - { os: windows-2025, part: controls, shard: 5/8 }
+          - { os: windows-2025, part: controls, shard: 6/8 }
+          - { os: windows-2025, part: controls, shard: 7/8 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-${{ runner.os }}
+      - run: tar -xf app.tar
+      # Without them their buttons are off. Nobody is signed in.
+      - if: matrix.part == 'controls'
+        run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # No two runners are as fast, so what is on main runs on this one too, by turns.
+      - shell: bash
+        run: |
+          status=0
+          for turn in ${{ contains(fromJSON('["controls", "shortcuts", "leaks"]'), matrix.part) && 'branch-1' || 'main-1 branch-1 branch-2 main-2' }}; do
+            export HIVE_APP="apps/${turn%-*}/$PROGRAM" HIVE_PERF_OUT="dist/perf/$turn"
+            $SCREEN npx vitest run --config vitest.e2e.config.ts e2e/perf.test.ts || status=1
+          done
+          exit $status
+        env:
+          PROGRAM: ${{ runner.os == 'Linux' && 'hive-ade' || 'Hive.exe' }}
+          SCREEN: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }}
+          HIVE_PERF: '1'
+          HIVE_PERF_PARTS: ${{ matrix.part }}
+          HIVE_PERF_SHARD: ${{ matrix.shard }}
+      - id: name
+        if: always()
+        shell: bash
+        run: echo "name=perf-${{ matrix.os }}-${{ matrix.part }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: dist/perf
+          retention-days: 14

@@ -798,7 +798,8 @@ describe('parsing and files', () => {
     const z = (...blocks: string[][]) => blocks.map((b) => `${b.join('\0')}\0\0`).join('')
     expect(parseWorktrees(z(['worktree /a b', 'HEAD 1', 'branch refs/heads/feat/x'], ['worktree /c', 'HEAD 1', 'detached'], ['worktree /d', 'HEAD 1', 'prunable gone'], ['worktree /e', 'bare'])))
       .toEqual([{ path: '/a b', branch: 'feat/x' }, { path: '/c', branch: null }])
-    expect(countStatus('R  new\0old\0?? x\0 M y\0')).toBe(3)
+    const hashes = `${'a'.repeat(40)} ${'b'.repeat(40)}`
+    expect(countStatus([`# branch.oid ${'a'.repeat(40)}`, '# branch.head main', `2 R. N... 100644 100644 100644 ${hashes} R100 new`, 'old', '? x', `1 .M N... 100644 100644 100644 ${hashes} y`, ''].join('\0'))).toBe(3)
     expect(sumNumstat('3\t1\ta\n-\t-\tb.png\n2\t0\tc\n')).toEqual({ additions: 5, deletions: 1 })
   })
   it('drops spinners from agent titles', () => {

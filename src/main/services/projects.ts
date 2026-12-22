@@ -81,12 +81,9 @@ export class Projects {
     const target = found?.worktrees.find((w) => w.id === id)
     if (!found?.isGitRepo || !target) return
     const env = await this.deps.env
-    const [changes, branch] = await Promise.all([
-      readChanges(env, target.path).catch(() => null),
-      git(env, target.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then((v) => v.trim() || null, () => null)
-    ])
+    const changes = await readChanges(env, target.path).catch(() => null)
     if (changes) {
-      const { signature, ...counts } = changes
+      const { signature, branch, ...counts } = changes
       Object.assign(target, { changes: counts, branch })
       const seen = this.signatures.get(id)
       this.signatures.set(id, signature)
@@ -123,7 +120,7 @@ export class Projects {
           entries.map(async (entry, index) => {
             const described = this.describe(record, entry, index === 0)
             const changes = await readChanges(env, entry.path).then(
-              ({ signature: _signature, ...counts }) => counts,
+              ({ signature: _signature, branch: _branch, ...counts }) => counts,
               () => previous.get(described.id)?.changes ?? null
             )
             return { ...described, changes }
@@ -259,8 +256,9 @@ export class Projects {
       const exists = await git(env, cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false)
       const args = exists ? [path, branch] : ['-b', branch, path, ...(baseRef ? [baseRef] : [])]
       try {
-        // Checking out a large repository can take a while.
-        await git(env, cwd, ['worktree', 'add', ...args], { timeout: 10 * 60_000, hooks: true })
+        // Checking out a large repository can take a while. On Windows most of it is waiting for each file,
+        // which one process for each core shortens.
+        await git(env, cwd, [...(process.platform === 'win32' ? ['-c', 'checkout.workers=0'] : []), 'worktree', 'add', ...args], { timeout: 10 * 60_000, hooks: true })
       } catch (error) {
         if (error instanceof GitError && /already (checked out|used by)/.test(error.stderr)) {
           throw new HiveError('conflict', `${branch} is already checked out in another worktree.`)

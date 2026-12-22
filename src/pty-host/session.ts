@@ -12,7 +12,9 @@ const BATCH_MS = 5
 /** Stop reading the process above this many unparsed characters, and go on below the lower mark. */
 const HIGH_WATER = 1_000_000
 const LOW_WATER = 200_000
-const ASK_CURSOR = '\x1b[6n'
+const ASK_KIND = '\x1b[c'
+/** What xterm says it is. */
+const KIND_REPLY = '\x1b[?1;2c'
 const CUT_MS = 50
 const KILL_GRACE_MS = 2_000
 const ACTIVITY_EVERY_MS = 500
@@ -124,14 +126,19 @@ export class Session {
    * resize, and draws from there. Two screens could answer it, this one and the window's, which may be
    * behind or still loading. So the question never leaves this process. What programs ask, the console
    * answers by itself.
+   *
+   * It also asks what kind of terminal this is before it starts the program, and waits up to three
+   * seconds for that. It takes the answer as the end of the others, so they go in the order it asked.
    */
   private answerConsole(output: string): void {
-    const parts = (this.cut + output).split(ASK_CURSOR)
+    // With the questions in it, at the odd places.
+    const parts = (this.cut + output).split(/(\x1b\[(?:6n|c))/)
     const last = parts.pop()!
-    for (const part of parts) {
-      this.add(part)
+    for (let i = 0; i < parts.length; i += 2) {
+      this.add(parts[i]!)
       this.flush()
       this.screen.write('', () => {
+        if (parts[i + 1] === ASK_KIND) return this.write(KIND_REPLY)
         const { cursorX, cursorY } = this.screen.buffer.active
         this.write(`\x1b[${cursorY + 1};${Math.min(cursorX, this.state.cols - 1) + 1}R`)
       })
