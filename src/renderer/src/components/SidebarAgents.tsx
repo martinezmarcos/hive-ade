@@ -42,7 +42,7 @@ export function SidebarAgents() {
     onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false) }}>
     <header className="side-heading">
       <h2><button className="sidebar-agents-heading" aria-expanded={!collapsed} onClick={toggle}>
-        <Icon name={collapsed ? 'chevron' : 'down'} size={13}/><span className="sidebar-agent-name">Agents</span>
+        <span>Agents</span><Icon name={collapsed ? 'chevron' : 'down'} size={13}/><span className="spacer"/>
         {closed && <small>Not running</small>}
         {collapsed && <>
           {!!needs && <span className="sidebar-agent-status" title={needs + ' need an answer'}><StateIcon state="needs-input"/><span className="flow-sr">{needs} need an answer</span>{needs}</span>}
@@ -57,7 +57,7 @@ export function SidebarAgents() {
           aria-current={view === 'flow' && current === agent.id}
           aria-label={agent.name + ', ' + status.label} title={agent.name + ' · ' + status.label}
           onClick={() => revealOpenBot({ agentId: agent.id, routineId: null })}>
-          <OpenBotFace avatar={agent.avatar} size={20}/><span className="sidebar-agent-name">{agent.name}</span>
+          <OpenBotFace avatar={agent.avatar} size={18}/><span className="sidebar-agent-name">{agent.name}</span>
           {['needs-input', 'working', 'failed'].includes(status.state) && <StateIcon state={status.state}/>}
           {!!status.unread && <span className="sidebar-agent-unread">{status.unread}</span>}
         </button>

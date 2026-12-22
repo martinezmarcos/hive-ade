@@ -186,7 +186,7 @@ export function PaneTree({ node, ...props }: { node: PaneNode } & Props) {
       ref={ref}
       style={{
         [row ? 'gridTemplateColumns' : 'gridTemplateRows']:
-          `minmax(0,${node.ratio}fr) 5px minmax(0,${1 - node.ratio}fr)`
+          `minmax(0,${node.ratio}fr) 1px minmax(0,${1 - node.ratio}fr)`
       }}
     >
       <PaneTree key={node.children[0].id} node={node.children[0]} {...props} />
