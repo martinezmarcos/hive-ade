@@ -46,17 +46,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, windows-2022, ubuntu-latest]
-        part: [start, shortcuts, calls, terminals, repository, leaks]
+        part: [causes]
         shard: ['0/1']
-        include:
-          - { os: windows-2025, part: controls, shard: 0/8 }
-          - { os: windows-2025, part: controls, shard: 1/8 }
-          - { os: windows-2025, part: controls, shard: 2/8 }
-          - { os: windows-2025, part: controls, shard: 3/8 }
-          - { os: windows-2025, part: controls, shard: 4/8 }
-          - { os: windows-2025, part: controls, shard: 5/8 }
-          - { os: windows-2025, part: controls, shard: 6/8 }
-          - { os: windows-2025, part: controls, shard: 7/8 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

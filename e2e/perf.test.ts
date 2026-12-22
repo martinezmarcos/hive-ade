@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { cpus, release, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type CDPSession, type ElectronApplication, type Page } from 'playwright-core'
+import { spawn as openPty } from 'node-pty'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { shellCommand } from '../src/main/services/command'
 import { socketPath } from '../src/main/services/host-client'
 import { METHODS, type HiveBridge } from '../src/shared/contract/ipc'
 import { ACTION_IDS, bindingsFor, KEYBINDINGS, type ActionId } from '../src/shared/contract/keybindings'
@@ -319,7 +321,7 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
     git(repo, 'add', '.')
     git(repo, 'commit', '-q', '-m', 'First')
 
-    if (parts && !parts.some((p) => p === 'calls' || p === 'repository')) return save()
+    if (parts && !parts.some((p) => p === 'calls' || p === 'causes' || p === 'repository')) return save()
     // A repository of a real size: 3,000 files, 200 of them changed, one of them with 20,000 lines.
     for (let folder = 0; folder < 60; folder++) {
       mkdirSync(join(big, `src/module-${folder}`), { recursive: true })
@@ -678,6 +680,76 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
     await memory('Memory with 10 terminals')
     for (const { id } of await call<TerminalInfo[]>('terminals', 'list')) await call('terminals', 'close', id)
 
+  }, 600_000)
+
+  part('causes')('compares with the same without Hive', async () => {
+    await place('home')
+    const opened: number[] = []
+    for (let i = 0; i < 8; i++) {
+      const prompt = page.evaluate((mark) => new Promise<number>((done, fail) => {
+        let [down, text] = [0, '']
+        window.addEventListener('keydown', () => { down ||= performance.now() }, { capture: true, once: true })
+        const off = (window as unknown as { hiveBridge: HiveBridge }).hiveBridge.on('terminal.data', (payload) => {
+          text += (payload as { data: string }).data
+          if (!text.includes(mark)) return
+          off()
+          done(performance.now() - down)
+        })
+        setTimeout(() => fail(new Error('no prompt: ' + JSON.stringify(text.slice(0, 300)))), 20_000)
+      }), windows ? 'PS ' : '$')
+      await page.keyboard.press('Control+KeyT')
+      opened.push(await prompt)
+    }
+    scenario('Ctrl+T until the prompt', 'ms', opened, opened.map(Math.round).join(', '))
+    for (const { id } of await call<TerminalInfo[]>('terminals', 'list')) await call('terminals', 'close', id)
+
+    const { file, args } = shellCommand('', '/bin/bash', process.env as Record<string, string>)
+    const env = { ...cleanEnv(), HOME: home, USERPROFILE: home }
+    /** The same console and shell, with nothing of Hive around it. */
+    const bare = (program: string, list: string[], until: string, options: { dll: boolean; answer: boolean }) => new Promise<{ ms: number; bytes: number; start: string }>((done, fail) => {
+      const start = performance.now()
+      let [tail, bytes, first] = ['', 0, '']
+      const pty = openPty(program, list, { name: 'xterm-256color', cols: 120, rows: 40, cwd: repo, env, ...(windows ? { useConptyDll: options.dll } : {}) })
+      const limit = setTimeout(() => { pty.kill(); fail(new Error('never said ' + until + ': ' + JSON.stringify(first))) }, 60_000)
+      pty.onData((data) => {
+        bytes += data.length
+        first = (first + data).slice(0, 200)
+        if (options.answer && data.includes('\x1b[c')) pty.write('\x1b[?1;2c')
+        tail = (tail + data).slice(-4_000)
+        if (!tail.includes(until)) return
+        clearTimeout(limit)
+        done({ ms: performance.now() - start, bytes, start: first })
+        until = '\0never'
+        try { pty.kill() } catch { /* It ended. */ }
+      })
+    })
+    for (const [name, options] of [['answered', { dll: true, answer: true }], ['unanswered', { dll: true, answer: false }], ['console of the system', { dll: false, answer: true }]] as const) {
+      const times: number[] = []
+      let start = ''
+      for (let i = 0; i < 4; i++) {
+        const seen = await bare(file, args, windows ? 'PS ' : '$', options)
+        times.push(seen.ms)
+        start = seen.start
+      }
+      scenario(`Without Hive: shell until the prompt, ${name}`, 'ms', times, JSON.stringify(start.slice(0, 80)))
+      writeFileSync(join(home, 'flood.cjs'), `const line='\\x1b[32mok\\x1b[0m '+'x'.repeat(110)+'\\r\\n';let n=0;(function go(){while(n<100000){n++;if(!process.stdout.write(line))return process.stdout.once('drain',go)}process.stdout.write('flood-'+(40+2)+'\\r\\n')})()`)
+      const flood = await bare(process.execPath, [join(home, 'flood.cjs')], 'flood-42', options)
+      scenario(`Without Hive: output of 100,000 lines, ${name}`, 'ms', [flood.ms], `${(flood.bytes / 1e6).toFixed(1)} MB`)
+    }
+    const added: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const start = performance.now()
+      git(big, 'worktree', 'add', '-q', '-b', 'bare-' + i, join(root, 'bare-' + i))
+      added.push(performance.now() - start)
+    }
+    scenario('Without Hive: git worktree add, 3,000 files', 'ms', added)
+    const spawned: number[] = []
+    for (let i = 0; i < 20; i++) {
+      const start = performance.now()
+      git(big, '--version')
+      spawned.push(performance.now() - start)
+    }
+    scenario('Without Hive: git --version', 'ms', spawned)
   }, 600_000)
 
   part('repository')('works with a big repository', async () => {
