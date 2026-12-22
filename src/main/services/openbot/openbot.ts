@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotAgentState, type OpenBotRequest, type OpenBotState, type Settings } from '@shared/contract'
+import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotAgentState, type OpenBotRequest, type OpenBotRoutine, type OpenBotState, type Settings } from '@shared/contract'
 import type { Emit } from '../events'
 import { Follower } from '../activity/follow'
 import { readClaudeStep, readCodexStep, textLines, VISIBLE_LINES } from '../activity/steps'
-import { readChat } from './chat'
+import { readChat, readDelivery } from './chat'
 import { readOpenBot, type Bot, type BotData, type BotTurn } from './database'
 import { LocalScripts } from './scripts'
 
@@ -56,6 +56,14 @@ const stateOf = (turn: BotTurn | null, running: boolean): OpenBotAgentState => {
   // What was going on when OpenBot closed is not going on any more.
   if (turn.status === 'interrupted' || !running) return 'stopped'
   return turn.waiting ? 'needs-input' : 'working'
+}
+
+const RUNNING = ['queued', 'running', 'needs-attention']
+
+function unreadable(error: unknown): never {
+  if (/locked|busy/i.test(String(error))) throw new HiveError('conflict', 'OpenBot is busy. Try again in a moment.')
+  console.error('[hive] could not read a chat of OpenBot', error)
+  throw new HiveError('internal', "Hive can't read the chats of this version of OpenBot.")
 }
 
 const ABSENT: OpenBotState = { status: 'absent', agents: [], routines: [] }
@@ -165,10 +173,16 @@ export class OpenBot {
     return request
   }
 
+  private routine(agentId: string, routineId: string): OpenBotRoutine {
+    const routine = this.state.routines.find((known) => known.id === routineId && known.agentId === agentId)
+    if (!routine) throw new HiveError('not-found', 'That routine is gone from OpenBot.')
+    return routine
+  }
+
   /** Whatever the answer was, what is on screen may have changed. */
-  private async then(done: Promise<void>): Promise<void> {
+  private async then<T>(done: Promise<T>): Promise<T> {
     try {
-      await done
+      return await done
     } finally {
       await this.reading?.catch(() => {})
       await this.refresh().catch(() => {})
@@ -304,11 +318,7 @@ export class OpenBot {
     },
     chat: async (agentId, limit) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new HiveError('invalid', 'Ask for 1 to 500 messages.')
-      const chat = await readChat(join(this.deps.folder, 'openbot.db'), agentId, limit).catch((error) => {
-        if (/locked|busy/i.test(String(error))) throw new HiveError('conflict', 'OpenBot is busy. Try again in a moment.')
-        console.error('[hive] could not read a chat of OpenBot', error)
-        throw new HiveError('internal', "Hive can't read the chats of this version of OpenBot.")
-      })
+      const chat = await readChat(join(this.deps.folder, 'openbot.db'), agentId, limit).catch(unreadable)
       if (!chat) throw new HiveError('not-found', 'That agent is gone.')
       return chat
     },
@@ -331,7 +341,23 @@ export class OpenBot {
     send: async (agentId, text) => {
       if (typeof text !== 'string' || !text.trim()) throw new HiveError('invalid', 'Write a message first.')
       if (!this.state.agents.some((agent) => agent.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
-      await this.then(this.scripts.send(agentId, text.trim(), randomUUID()))
+      return this.then(this.scripts.send(agentId, text.trim(), randomUUID()))
+    },
+    delivery: async (agentId, deliveryId) => {
+      const delivery = await readDelivery(join(this.deps.folder, 'openbot.db'), String(agentId), String(deliveryId)).catch(unreadable)
+      if (!delivery) throw new HiveError('not-found', 'OpenBot does not have that message.')
+      return delivery
+    },
+    runRoutine: async (agentId, routineId) => {
+      const { lastRun } = this.routine(agentId, routineId)
+      // OpenBot would put another one in the queue.
+      if (lastRun && RUNNING.includes(lastRun.status)) throw new HiveError('conflict', 'That routine is already running.')
+      await this.then(this.scripts.runRoutine(agentId, routineId))
+    },
+    setRoutineActive: async (agentId, routineId, active) => {
+      if (typeof active !== 'boolean') throw new HiveError('invalid', 'Pause it or turn it on.')
+      this.routine(agentId, routineId)
+      await this.then(this.scripts.setRoutineActive(agentId, routineId, active))
     }
   }
 }

@@ -372,7 +372,15 @@ export type OpenBotMessage = {
   files: string[]
   /** `queued`: it waits for the agent to finish. */
   status: 'sent' | 'queued' | 'failed'
+  /** Why it failed, when OpenBot knows. */
+  error: string | null
+  /** What `openbot.send` answered for it. Null for what nobody sent. */
+  deliveryId: string | null
+  /** The run of a routine it belongs to, as it is now. At most one message carries each run. A `note` when the routine works in another chat. */
+  run: (OpenBotRun & { id: string; routineId: string; routine: string }) | null
 }
+/** `stopped`: it was interrupted, or taken out of the queue in OpenBot. */
+export type OpenBotDelivery = { status: 'queued' | 'running' | 'done' | 'failed' | 'stopped'; error: string | null }
 /** The main chat of an agent, oldest first. The chats of its channels and threads are only in OpenBot. */
 export type OpenBotChat = { messages: OpenBotMessage[]; /** There are older ones. */ more: boolean }
 export type OpenBotRun = {

@@ -41,12 +41,12 @@ describe('OpenBot', () => {
       create table projection_threads (thread_id text, agent_id text, last_event_sequence integer);
       create table projection_provider_sessions (id text, provider text, external_session_id text);
       create table projection_turns (turn_id text, thread_id text, provider_session_id text, status text, started_at text, completed_at text);
-      create table projection_deliveries (delivery_id text, turn_id text, error text);
+      create table projection_deliveries (delivery_id text, turn_id text, error text, recipient_agent_id text, status text);
       create table projection_thread_messages (thread_id text, turn_id text, author text, item_type text, ordinal integer, message_json text);
       create table projection_thread_activities (thread_id text, turn_id text, activity_type text, payload_json text);
       create table projection_agent_routines (routine_id text, agent_id text, name text, active integer, timezone text, created_at text);
       create table projection_routine_triggers (routine_id text, schedule_json text, next_run_at text);
-      create table projection_routine_runs (run_id text, routine_id text, delivery_id text, status text, error text, created_at text, updated_at text);`)
+      create table projection_routine_runs (run_id text, routine_id text, delivery_id text, status text, error text, created_at text, updated_at text, agent_id text, routine_name text);`)
   }
   const agent = (id: string, provider = 'opencode', more = {}) => {
     run('insert into projection_agents values (?, ?, 1)', id, JSON.stringify({ name: id.toUpperCase(), title: 'Helper', provider, workspacePath: `/bots/${id}`, threadId: `thread-${id}`, ...more }))
@@ -135,8 +135,8 @@ describe('OpenBot', () => {
     agent('ada')
     run(`insert into projection_agent_routines values ('r', 'ada', 'Standup', 1, 'UTC', '1')`)
     run(`insert into projection_routine_triggers values ('r', ?, ?)`, JSON.stringify({ kind: 'weekdays', time: '09:00' }), ago(-60))
-    run(`insert into projection_routine_runs values ('run', 'r', 'd', 'running', null, ?, ?)`, ago(5), ago(5))
-    run(`insert into projection_deliveries values ('d', 't1', null)`)
+    run(`insert into projection_routine_runs values ('run', 'r', 'd', 'running', null, ?, ?, 'ada', 'Standup')`, ago(5), ago(5))
+    run(`insert into projection_deliveries values ('d', 't1', null, 'ada', 'running')`)
     turn('t1', 'ada')
     const bot = start()
     expect(await bot.api.watch()).toMatchObject({
@@ -182,7 +182,7 @@ describe('OpenBot', () => {
           if (request.headers.authorization !== 'Bearer secret' || request.headers.origin) return response.writeHead(401).end()
           if (request.method === 'POST') calls.push({ method: 'POST', url: request.url!, body: JSON.parse(text) })
           response.writeHead(request.method === 'POST' ? status : 200, { 'Content-Type': 'application/json' })
-          response.end(JSON.stringify(request.url === '/v1/agents' ? [{ id: 'ada' }] : request.url!.endsWith('/pending') ? pending : { ok: true }))
+          response.end(JSON.stringify(request.url === '/v1/agents' ? [{ id: 'ada' }] : request.url!.endsWith('/pending') ? pending : request.url!.endsWith('/messages') ? { messageId: 'other', deliveries: [{ id: 'd-7', status: 'queued' }] } : { ok: true }))
         })
       })
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -244,11 +244,30 @@ describe('OpenBot', () => {
     it('sends work with a key, and says why it was refused', async () => {
       const bot = start()
       await bot.api.watch()
-      await bot.api.send('ada', ' Look at this ')
+      expect(await bot.api.send('ada', ' Look at this ')).toBe('d-7')
       expect(calls).toMatchObject([{ url: '/v1/agents/ada/messages', body: { text: 'Look at this', clientMessageId: expect.stringMatching(/.{8}/) } }])
       status = 429
       await expect(bot.api.send('ada', 'More')).rejects.toMatchObject({ code: 'conflict' })
       await expect(bot.api.send('ada', ' ')).rejects.toMatchObject({ code: 'invalid' })
+    })
+
+    it('runs, pauses and resumes a routine, but not one that runs or is not its own', async () => {
+      run(`insert into projection_agent_routines values ('r/1', 'ada', 'Standup', 1, 'UTC', '1')`)
+      const bot = start()
+      await bot.api.watch()
+      await bot.api.runRoutine('ada', 'r/1')
+      await bot.api.setRoutineActive('ada', 'r/1', false)
+      expect(calls).toEqual([
+        { method: 'POST', url: '/v1/agents/ada/routines/r%2F1/run', body: {} }, { method: 'POST', url: '/v1/agents/ada/routines/r%2F1', body: { active: false } }
+      ])
+      await expect(bot.api.runRoutine('leo', 'r/1')).rejects.toMatchObject({ code: 'not-found' })
+      status = 409
+      await expect(bot.api.runRoutine('ada', 'r/1')).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('routine') })
+      run(`insert into projection_routine_runs values ('run', 'r/1', null, 'queued', null, ?, ?, 'ada', 'Standup')`, ago(1), ago(1))
+      await bot.api.watch()
+      calls = []
+      await expect(bot.api.runRoutine('ada', 'r/1')).rejects.toMatchObject({ code: 'conflict' })
+      expect(calls).toEqual([])
     })
 
     it('never takes the token anywhere but this computer', async () => {
@@ -288,6 +307,43 @@ describe('OpenBot', () => {
     expect(await api.chat('ada', 2)).toMatchObject({ more: true, messages: [{ text: 'Hello' }, { text: 'And this' }] })
     expect(await api.chat('leo', 2)).toEqual({ more: false, messages: [] })
     await expect(api.chat('gone', 2)).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('tells which message is which delivery, and how it went', async () => {
+    create()
+    agent('ada')
+    run(`insert into projection_deliveries values ('d1', 't1', 'No credit left', 'ada', 'failed')`)
+    run(`insert into projection_deliveries values ('d2', null, null, 'ada', 'queued')`)
+    run(`insert into projection_deliveries values ('d3', 't3', null, 'ada', 'starting')`)
+    message('t1', 'ada', 'user', null, { text: 'Hi', delivery: { id: 'd1', status: 'failed' } })
+    const { api } = start()
+    expect((await api.chat('ada', 9)).messages).toMatchObject([{ deliveryId: 'd1', status: 'failed', error: 'No credit left' }])
+    expect(await Promise.all(['d1', 'd2', 'd3'].map((id) => api.delivery('ada', id)))).toEqual([
+      { status: 'failed', error: 'No credit left' }, { status: 'queued', error: null }, { status: 'running', error: null }
+    ])
+    await expect(api.delivery('leo', 'd1')).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('shows each run of a routine once, with how it is now', async () => {
+    create()
+    agent('ada')
+    const ran = (id: string, status: string, error: string | null = null) =>
+      run('insert into projection_routine_runs values (?, ?, null, ?, ?, ?, ?, ?, ?)', id, 'r', status, error, ago(9), ago(2), 'ada', 'Standup')
+    const event = (status: string, id: string) => message('', 'ada', 'system', `routine-run-event:${status}:r:${id}`, { text: status })
+    ran('here', 'succeeded')
+    ran('elsewhere', 'failed', 'No credit left')
+    message('t1', 'ada', 'user', 'routine', { text: 'Check', routine: { name: 'Standup', runId: 'here' }, turnId: 't1' })
+    event('running', 'here')
+    event('running', 'elsewhere')
+    event('succeeded', 'here')
+    event('failed', 'elsewhere')
+    event('running', 'forgotten')
+    const { messages, more } = await start().api.chat('ada', 2)
+    expect(more).toBe(false)
+    expect(messages).toMatchObject([
+      { from: 'user', by: 'Standup', run: { id: 'here', status: 'succeeded', endedAt: NOW - 120_000, error: null } },
+      { id: 'run:elsewhere', from: 'note', run: { routineId: 'r', routine: 'Standup', status: 'failed', error: 'No credit left' } }
+    ])
   })
 
   it('says when a chat has something new', async () => {

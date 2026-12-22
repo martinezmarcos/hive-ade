@@ -1,4 +1,4 @@
-import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotState } from '../contract'
+import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotRoutine, type OpenBotState } from '../contract'
 
 const MINUTE = 60_000
 const FACES: Record<string, OpenBotAgent['avatar']> = {
@@ -17,8 +17,10 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const sent = new Map<string, string>()
   const chats = new Map<string, OpenBotMessage[]>()
   let said = 0
+  /** What the user changed in each routine. */
+  const routines = new Map<string, Partial<OpenBotRoutine>>()
   const line = (from: OpenBotMessage['from'], minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
-    id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', ...rest
+    id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', error: null, deliveryId: null, run: null, ...rest
   })
   chats.set('b-ada', [
     ...Array.from({ length: 100 }, (_, i) => line(i % 2 ? 'agent' : 'user', 5000 - i * 30, i % 2 ? `Done with batch ${(i + 1) / 2}. Nothing urgent.` : `Look at batch ${i / 2 + 1}`)),
@@ -28,7 +30,11 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     line('agent', 1495, '## Fix first\n\n1. **Checkout totals**, reported 6 times. See [#412](https://example.com/412)\n2. `payments.retry()` gives up too soon\n\n```ts\nretry({ times: 1 }) // should be 3\n```\n\n| Issue | Reports |\n|---|---|\n| Totals | 6 |\n| Retry | 2 |'),
     line('user', 1490, 'Good, do that every morning'),
     line('note', 1489, 'The model changed for this chat.'),
-    line('user', 4, 'Sort the new issues and tell me what matters', { by: 'Morning triage' }),
+    line('user', 1470, 'Sort the new issues and tell me what matters', { by: 'Morning triage', run: { id: 'run-1', routineId: 'r-triage', routine: 'Morning triage', status: 'succeeded', startedAt: began - 1470 * MINUTE, endedAt: began - 1448 * MINUTE, error: null } }),
+    line('agent', 1449, 'Nothing urgent today.'),
+    line('note', 700, '', { id: 'run:run-x', run: { id: 'run-x', routineId: 'r-gone', routine: 'Weekly cleanup', status: 'failed', startedAt: began - 702 * MINUTE, endedAt: began - 700 * MINUTE, error: 'The provider reached its usage limit.' } }),
+    line('user', 600, 'Close the duplicates', { status: 'failed', error: 'The provider reached its usage limit.', deliveryId: 'd-old' }),
+    line('user', 4, 'Sort the new issues and tell me what matters', { by: 'Morning triage', run: { id: 'run-2', routineId: 'r-triage', routine: 'Morning triage', status: 'running', startedAt: began - 4 * MINUTE, endedAt: null, error: null } }),
     line('agent', 3, 'I found 23 open issues, 6 of them new. Grouping them now.', { progress: true })
   ])
   chats.set('b-mia', [line('user', 50, 'Compare three payment providers'), line('agent', 35, 'The second one is cheaper above 1,000 payments a month.')])
@@ -37,7 +43,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: chats.get(id)?.length ?? 0, requests: [], ...rest
+    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -87,14 +93,24 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
           id: 'r-links', name: 'Check broken links', agentId: 'b-sol', agentName: 'Sol', active: true, schedule: 'Every 6 hours', timezone: 'UTC',
           nextRunAt: began + 3 * 60 * MINUTE, lastRun: { status: 'failed', startedAt: began - 3 * 60 * MINUTE, endedAt: began - 3 * 60 * MINUTE + 9000, error: 'The provider reached its usage limit.' }
         },
+        {
+          id: 'r-changelog', name: 'Changelog draft', agentId: 'b-leo', agentName: 'Leo', active: true, schedule: 'Every day at 18:00', timezone: 'UTC',
+          nextRunAt: began + 5 * 60 * MINUTE, lastRun: { status: 'succeeded', startedAt: began - 19 * 60 * MINUTE, endedAt: began - 19 * 60 * MINUTE + 90_000, error: null }
+        },
         { id: 'r-digest', name: 'Friday digest', agentId: 'b-mia', agentName: 'Mia', active: false, schedule: 'Fridays at 17:00', timezone: 'UTC', nextRunAt: null, lastRun: null }
-      ]
+      ].map((routine) => ({ ...routine, ...routines.get(routine.id) }) as OpenBotRoutine)
     }
   }
-  const act = (agentId: string, change: () => void) => deps.reply(() => {
+  const routine = (agentId: string, routineId: string) => {
+    const found = state().routines.find((r) => r.id === routineId && r.agentId === agentId)
+    if (!found) throw new HiveError('not-found', 'That routine is gone from OpenBot.')
+    return found
+  }
+  const act = <T>(agentId: string, change: () => T) => deps.reply(() => {
     if (!state().agents.find((a) => a.id === agentId)?.reachable) throw new HiveError('not-found', 'Local scripts is off for this agent in OpenBot.')
-    change()
+    const done = change()
     deps.emit(state())
+    return done
   })
   return {
     watch: () => deps.reply(() => {
@@ -119,19 +135,46 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       return { messages: structuredClone(all.slice(-limit)), more: all.length > limit }
     }),
     open: () => deps.reply(() => undefined),
-    answer: (agentId) => act(agentId, () => answered.add(agentId)),
-    decide: (agentId) => act(agentId, () => answered.add(agentId)),
+    answer: (agentId) => act(agentId, () => void answered.add(agentId)),
+    decide: (agentId) => act(agentId, () => void answered.add(agentId)),
     send: (agentId, text) => act(agentId, () => {
       const busy = state().agents.find((a) => a.id === agentId)?.state === 'working'
-      const message = { ...line('user', 0, text), at: deps.now(), status: busy ? 'queued' as const : 'sent' as const }
+      const message = { ...line('user', 0, text), at: deps.now(), status: busy ? 'queued' as const : 'sent' as const, deliveryId: `d-${said}` }
       chats.set(agentId, [...(chats.get(agentId) ?? []), message])
-      if (busy) return
+      if (busy) return message.deliveryId
       sent.set(agentId, text)
       setTimeout(() => {
         chats.set(agentId, [...chats.get(agentId)!, { ...line('agent', 0, `You said: ${text}`), at: deps.now() }])
         sent.delete(agentId)
         deps.emit(state())
       }, 2500)
+      return message.deliveryId
+    }),
+    delivery: (agentId, deliveryId) => deps.reply(() => {
+      const message = chats.get(agentId)?.find((m) => m.deliveryId === deliveryId)
+      if (!message) throw new HiveError('not-found', 'OpenBot does not have that message.')
+      return { status: message.status === 'sent' ? 'done' as const : message.status, error: message.error }
+    }),
+    runRoutine: (agentId, routineId) => act(agentId, () => {
+      const { lastRun, name } = routine(agentId, routineId)
+      if (lastRun && !lastRun.endedAt) throw new HiveError('conflict', 'That routine is already running.')
+      const run = { status: 'running' as const, startedAt: deps.now(), endedAt: null, error: null }
+      const change = (now: OpenBotRoutine['lastRun']) => {
+        routines.set(routineId, { ...routines.get(routineId), lastRun: now })
+        chats.set(agentId, (chats.get(agentId) ?? []).map((m) => (m.run?.id === id ? { ...m, run: { ...m.run, ...now } } : m)))
+      }
+      const id = `run-${++said}`
+      chats.set(agentId, [...(chats.get(agentId) ?? []), { ...line('user', 0, `Do ${name}`), at: deps.now(), by: name, run: { ...run, id, routineId, routine: name } }])
+      change(run)
+      setTimeout(() => {
+        chats.set(agentId, [...chats.get(agentId)!, { ...line('agent', 0, 'All in order.'), at: deps.now() }])
+        change({ ...run, status: 'succeeded', endedAt: deps.now() })
+        deps.emit(state())
+      }, 4000)
+    }),
+    setRoutineActive: (agentId, routineId, active) => act(agentId, () => {
+      routine(agentId, routineId)
+      routines.set(routineId, { ...routines.get(routineId), active, nextRunAt: active ? deps.now() + 60 * MINUTE : null })
     })
   }
 }
