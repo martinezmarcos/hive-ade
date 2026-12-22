@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '@shared/contract'
 import { avatarOf } from './avatar'
 import { scheduleText } from './database'
-import { OpenBot, type BotNotice } from './openbot'
+import { OpenBot, parseOpenBotRead, type BotNotice, type OpenBotRead } from './openbot'
 
 const NOW = Date.parse('2026-12-18T12:00:00.000Z')
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -20,6 +20,7 @@ describe('OpenBot', () => {
   let focused: boolean
   let notices: BotNotice[]
   let settings: typeof DEFAULT_SETTINGS
+  let read: { value: OpenBotRead; set: (value: OpenBotRead) => void }
   const run = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).run(...values)
 
   beforeEach(() => {
@@ -27,6 +28,7 @@ describe('OpenBot', () => {
     running = true
     focused = false
     notices = []
+    read = { value: {}, set: (value) => (read.value = value) }
     settings = structuredClone(DEFAULT_SETTINGS)
   })
   afterEach(() => {
@@ -42,7 +44,8 @@ describe('OpenBot', () => {
       create table projection_provider_sessions (id text, provider text, external_session_id text);
       create table projection_turns (turn_id text, thread_id text, provider_session_id text, status text, started_at text, completed_at text);
       create table projection_deliveries (delivery_id text, turn_id text, error text, recipient_agent_id text, status text);
-      create table projection_thread_messages (thread_id text, turn_id text, author text, item_type text, ordinal integer, message_json text);
+      create table projection_thread_messages (thread_id text, turn_id text, author text, item_type text, ordinal integer, message_json text, message_id text);
+      create table projection_thread_reads (thread_id text, member_id text, through_message_id text);
       create table projection_thread_activities (thread_id text, turn_id text, activity_type text, payload_json text);
       create table projection_agent_routines (routine_id text, agent_id text, name text, active integer, timezone text, created_at text);
       create table projection_routine_triggers (routine_id text, schedule_json text, next_run_at text);
@@ -58,11 +61,11 @@ describe('OpenBot', () => {
   }
   let ordinal = 0
   const message = (turnId: string, of: string, author: string, type: string | null, body: object) =>
-    run('insert into projection_thread_messages values (?, ?, ?, ?, ?, ?)', `thread-${of}`, turnId, author, type, ++ordinal, JSON.stringify({ id: `m${ordinal}`, createdAt: ago(4), ...body }))
+    run('insert into projection_thread_messages values (?, ?, ?, ?, ?, ?, ?)', `thread-${of}`, turnId, author, type, ++ordinal, JSON.stringify({ id: `m${ordinal}`, createdAt: ago(4), ...body }), `m${ordinal}`)
   const activity = (turnId: string, of: string, type: string, requestId: string) =>
     run('insert into projection_thread_activities values (?, ?, ?, ?)', `thread-${of}`, turnId, type, JSON.stringify({ requestId }))
   const start = () => new OpenBot({
-    folder: root, home: root, emit: () => {}, settings: () => settings, focused: () => focused, show: (notice) => notices.push(notice),
+    read, folder: root, home: root, emit: () => {}, settings: () => settings, focused: () => focused, show: (notice) => notices.push(notice),
     launch: async () => {}, running: async () => running, now: () => NOW
   })
 
@@ -305,7 +308,7 @@ describe('OpenBot', () => {
     ])
     expect(JSON.stringify(chat)).not.toContain('hunter2')
     expect(await api.chat('ada', 2)).toMatchObject({ more: true, messages: [{ text: 'Hello' }, { text: 'And this' }] })
-    expect(await api.chat('leo', 2)).toEqual({ more: false, messages: [] })
+    expect(await api.chat('leo', 2)).toEqual({ more: false, messages: [], readMark: 0 })
     await expect(api.chat('gone', 2)).rejects.toMatchObject({ code: 'not-found' })
   })
 
@@ -344,6 +347,35 @@ describe('OpenBot', () => {
       { from: 'user', by: 'Standup', run: { id: 'here', status: 'succeeded', endedAt: NOW - 120_000, error: null } },
       { id: 'run:elsewhere', from: 'note', run: { routineId: 'r', routine: 'Standup', status: 'failed', error: 'No credit left' } }
     ])
+  })
+
+  it('counts what was read neither in OpenBot nor in Hive', async () => {
+    create()
+    agent('ada')
+    agent('leo')
+    for (const of of ['ada', 'leo']) {
+      message('t', of, 'user', null, { text: 'Hi' })
+      message('t', of, 'assistant', 'final_answer', { text: 'One' })
+    }
+    const { api } = start()
+    const unread = async () => (await api.watch()).agents.map((a) => a.unread)
+    expect(await unread()).toEqual([0, 0])
+    // Two accounts of the same person: the furthest counts.
+    run(`insert into projection_thread_reads values ('thread-ada', 'old', ?), ('thread-ada', 'new', ?)`, `m${ordinal - 3}`, `m${ordinal - 2}`)
+    expect(await unread()).toEqual([0, 0])
+    message('t', 'ada', 'assistant', 'commentary', { text: 'Looking' })
+    message('t', 'ada', 'assistant', 'final_answer', { text: 'Two' })
+    expect(await unread()).toEqual([1, 0])
+    const { readMark } = await api.chat('ada', 10)
+    message('t', 'ada', 'assistant', 'final_answer', { text: 'Three' })
+    await api.markRead('ada', readMark)
+    expect(await unread()).toEqual([1, 0])
+    await api.markRead('ada', readMark - 1)
+    expect(read.value).toEqual({ 'thread-ada': readMark })
+    await expect(api.markRead('gone', 1)).rejects.toMatchObject({ code: 'not-found' })
+    expect(parseOpenBotRead({ a: 'x' })).toEqual({})
+    run('drop table projection_thread_reads')
+    expect((await start().api.watch()).status).toBe('running')
   })
 
   it('says when a chat has something new', async () => {

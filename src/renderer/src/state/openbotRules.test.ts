@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
 import type { AgentActivity, OpenBotAgent, OpenBotRoutine, OpenBotState, Project } from '@shared/contract'
-import { groupOpenBotAgents, nextRoutineRun, openBotAgents, openBotRowId, routineTimezone, showsOpenBot } from './openbotRules'
+import { cutSidebarAgents, orderSidebarAgents, sidebarAgentState, groupOpenBotAgents, nextRoutineRun, openBotAgents, openBotRowId, routineTimezone, showsOpenBot } from './openbotRules'
 import { buildFlow, chooseFlow, flowCounts, flowRows, flowTiles } from './flow'
 
 const now = 2 * 86_400_000
 const bot = (id: string, patch: Partial<OpenBotAgent> = {}): OpenBotAgent => ({
   id, name: id, role: 'Reviewer', avatar: { shape: 'cercle', expression: 'neutre', color: '#804020' }, agent: null, provider: 'unknown', state: 'idle', since: now,
-  task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: 0, requests: [], ...patch
+  task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: 0, unread: 0, requests: [], ...patch
 })
 const project: Project = { id: 'p', name: 'Repo', path: '/repo', collapsed: false, color: null, isGitRepo: true,
   worktrees: [{ id: 'w', projectId: 'p', name: 'main', branch: 'main', path: '/repo', isPrimary: true, changes: { files: 1, additions: 5, deletions: 0 } }] }
@@ -68,4 +68,32 @@ it('labels past runs as missed, future ones as next, and prioritizes paused', ()
   expect(nextRoutineRun({ ...routine, nextRunAt: null }, now)).toEqual({ label: 'No next run', at: null })
   expect(routineTimezone('Etc/UTC', 'UTC')).toBeNull()
   expect(routineTimezone('America/Argentina/Buenos_Aires', 'UTC')).toBe('America/Argentina/Buenos_Aires')
+})
+
+it('orders sidebar agents by urgency and recency and expands to the whole list', () => {
+  const agents = [
+    bot('older', { since: now - 1 }), bot('newer'),
+    bot('working', { state: 'working' }), bot('unread', { unread: 2 }),
+    bot('question', { state: 'needs-input' }), bot('failed', { state: 'failed', since: now - 2 })
+  ]
+  const ordered = orderSidebarAgents(agents, false)
+  expect(ordered.map(a => a.id)).toEqual(['question', 'unread', 'working', 'newer', 'older', 'failed'])
+  expect(cutSidebarAgents(ordered, false, false)).toEqual(ordered.slice(0, 5))
+  expect(cutSidebarAgents(ordered, true, false)).toEqual(ordered)
+})
+
+it('shows up to eight important agents before requiring expansion', () => {
+  const agents = Array.from({ length: 20 }, (_, i) => bot(String(i), { unread: i < 7 ? 1 : 0 }))
+  expect(cutSidebarAgents(orderSidebarAgents(agents, false), false, false)).toHaveLength(7)
+  agents[7] = bot('ask', { state: 'needs-input' })
+  agents[8] = bot('ask2', { state: 'needs-input' })
+  expect(cutSidebarAgents(orderSidebarAgents(agents, false), false, false)).toHaveLength(8)
+  expect(cutSidebarAgents(orderSidebarAgents(agents, true), false, true)).toHaveLength(7)
+})
+
+it('describes state and unread independently and quiets closed agents', () => {
+  const agent = bot('a', { state: 'needs-input', unread: 3 })
+  expect(sidebarAgentState(agent, false)).toEqual({ state: 'needs-input', unread: 3, label: 'Needs an answer, 3 unread' })
+  expect(sidebarAgentState(agent, true)).toEqual({ state: 'idle', unread: 3, label: 'Quiet, 3 unread' })
+  expect(sidebarAgentState(bot('failed', { state: 'failed' }), false).label).toBe('Failed')
 })

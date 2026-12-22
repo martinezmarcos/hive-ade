@@ -109,6 +109,8 @@ export interface HiveApi {
     log(agentId: string, stepId: string): Promise<StepLine[]>
     /** The last `limit` messages, 1 to 500. It works for any agent, also while OpenBot is closed. */
     chat(agentId: string, limit: number): Promise<OpenBotChat>
+    /** Up to the `readMark` of a chat that was shown, so what came later stays unread. OpenBot keeps its own marks and does not see this one. */
+    markRead(agentId: string, readMark: number): Promise<void>
     /** Brings the app to the front, or starts it. It cannot be sent to one agent. */
     open(): Promise<void>
     /** Every question of the request by its id, with one or more labels, or what was typed. `conflict`: it is no longer pending. */

@@ -18,6 +18,7 @@ export const emptyDraft: ChatDraft = { text: '' }
 /** Then it is in OpenBot, wherever OpenBot shows it. */
 const PENDING_MS = 20_000
 let nextPendingId = 0
+const readMarks = new Map<string, Set<number>>()
 
 // The clock of the header ticks every second, and a long chat is slow to draw.
 const Message = memo(function Message({ message, routine }: { message: OpenBotMessage; routine: boolean }) {
@@ -183,6 +184,56 @@ export function OpenBotChat({ agent, state, now, draft, updateDraft }: {
       page?.removeEventListener('scroll', onScroll)
     }
   }, [])
+  useEffect(() => {
+    if (!chat) return
+    const node = history.current
+    const page = node?.closest<HTMLElement>('.flow-scroll')
+    let frame = 0
+    let seen = false
+    function check() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (!chat || document.hidden || !document.hasFocus()) return
+        const parent = scrollParent()
+        const end = bottom.current
+        if (!parent || !end) return
+        const viewport = parent.getBoundingClientRect()
+        const endRect = end.getBoundingClientRect()
+        // The actual last group can precede steps, requests and pending sends.
+        const groups = node?.querySelectorAll<HTMLElement>('[data-group]')
+        const last = groups?.[groups.length - 1]
+        if (!last) return
+        const rect = last.getBoundingClientRect()
+        if (rect.bottom > Math.max(viewport.top, 0) && rect.top < Math.min(viewport.bottom, window.innerHeight)) seen = true
+        if (!seen || !atBottom() || endRect.bottom > Math.min(viewport.bottom, window.innerHeight) + 1 ||
+            endRect.top < Math.max(viewport.top, 0)) return
+        const marks = readMarks.get(agent.id) ?? new Set<number>()
+        if (marks.has(chat.readMark)) return
+        marks.add(chat.readMark)
+        readMarks.set(agent.id, marks)
+        void hive.openbot.markRead(agent.id, chat.readMark).catch(() => {})
+      })
+    }
+    node?.addEventListener('scroll', check)
+    page?.addEventListener('scroll', check)
+    window.addEventListener('focus', check)
+    window.addEventListener('resize', check)
+    document.addEventListener('visibilitychange', check)
+    const observer = new ResizeObserver(check)
+    if (node) observer.observe(node)
+    if (content.current) observer.observe(content.current)
+    if (page) observer.observe(page)
+    check()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      node?.removeEventListener('scroll', check)
+      page?.removeEventListener('scroll', check)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('resize', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [agent.id, chat])
   useEffect(() => {
     if (chat && pending.some(item => pendingInChat(item, chat.messages))) {
       updateDraft(old => {

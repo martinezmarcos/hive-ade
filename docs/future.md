@@ -43,12 +43,12 @@ error if it failed.
 Both are in the database: `projection_channels`, `projection_channel_messages` and
 `projection_agent_threads`. Local scripts has no route to write to them, so writing stays in OpenBot.
 
-### 4. Agents in the sidebar, with unread marks
+### 4. Agents in the sidebar, with unread marks (done, next release)
 
 Agents above the projects, those that need an answer first. Few by default, with a way to see the rest and
 to fold the group. `projection_thread_reads` says how far each chat was read.
 
-- To decide: Hive cannot mark a chat as read in OpenBot, so what was read in Hive has to be kept apart.
+- Hive cannot mark a chat as read in OpenBot, so it keeps its own marks in `openbot-read.json`. What was read in either counts.
 
 ### 5. Change the model and start a new chat
 

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { z } from 'zod'
 import { HiveError, type AgentId, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotAgentState, type OpenBotRequest, type OpenBotRoutine, type OpenBotState, type Settings } from '@shared/contract'
 import type { Emit } from '../events'
+import type { JsonFile } from '../json-file'
 import { Follower } from '../activity/follow'
 import { readClaudeStep, readCodexStep, textLines, VISIBLE_LINES } from '../activity/steps'
 import { readChat, readDelivery } from './chat'
@@ -16,12 +18,18 @@ const STEPS_FOR_MS = 86_400_000
 const MAX_STEPS = 30
 const AGENTS: AgentId[] = ['claude', 'codex', 'opencode', 'antigravity']
 
+const readSchema = z.record(z.string(), z.number()).catch({})
+/** How far each chat was read in Hive, by its thread. A new chat of the same agent begins again. */
+export type OpenBotRead = z.infer<typeof readSchema>
+export const parseOpenBotRead = (raw: unknown): OpenBotRead => readSchema.parse(raw)
+
 export type BotNotice = { agentId: string; routineId: string | null; title: string; body: string; silent: boolean }
 type Deps = {
   /** Where OpenBot keeps its data. */
   folder: string
   home: string
   emit: Emit
+  read: Pick<JsonFile<OpenBotRead>, 'value' | 'set'>
   settings: () => Settings
   focused: () => boolean
   show: (notice: BotNotice) => void
@@ -198,7 +206,7 @@ export class OpenBot {
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
       reachable: requests !== undefined, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null,
-      chatVersion: bot.chatVersion
+      chatVersion: bot.chatVersion, unread: bot.unread.filter((at) => at > (this.deps.read.value[bot.threadId] ?? -1)).length
     }
   }
 
@@ -321,6 +329,16 @@ export class OpenBot {
       const chat = await readChat(join(this.deps.folder, 'openbot.db'), agentId, limit).catch(unreadable)
       if (!chat) throw new HiveError('not-found', 'That agent is gone.')
       return chat
+    },
+    markRead: async (agentId, readMark) => {
+      if (!Number.isInteger(readMark) || readMark < 0) throw new HiveError('invalid', 'That is not a place in the chat.')
+      const threadId = this.data?.bots.find((bot) => bot.id === agentId)?.threadId
+      if (!threadId) throw new HiveError('not-found', 'That agent is gone.')
+      const { read } = this.deps
+      if ((read.value[threadId] ?? -1) >= readMark) return
+      const kept = new Set(this.data!.bots.map((bot) => bot.threadId))
+      read.set({ ...Object.fromEntries(Object.entries(read.value).filter(([thread]) => kept.has(thread))), [threadId]: readMark })
+      await this.then(Promise.resolve())
     },
     open: () => this.deps.launch(),
     answer: async (agentId, requestId, answers) => {

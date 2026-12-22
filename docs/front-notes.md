@@ -197,3 +197,13 @@ Checked in a browser on the fake backend, in both themes, at 390, 900 and 1440 p
 Pending messages poll delivery while visible and retain queued status until a matching chat message arrives. Failed delivery restores the draft when the composer is empty. Identified sends can coexist, and a null delivery uses the existing single-message fallback. Run messages show state and elapsed time, and long instructions fold. Routine notes appear individually. Flow and Automations share routine actions, in-place run confirmation and the Local scripts guide. Routine state follows the OpenBot snapshot.
 
 Checked in a browser on the fake backend, in both themes, at 390 and 1440 px: two equal messages in a row, a double click on Run, pausing, and runs in the chat and in Automations. Sending, pausing, resuming and running were checked against a real OpenBot 0.92, through the main process and without the window.
+
+### OpenBot agents in the sidebar
+
+The Agents group above Projects uses the shared OpenBot watcher while the sidebar is open. Its fold is saved in window state. It shows five agents by default, extending to eight for questions and unread answers, with an expansion control for the full list. The visible order and membership stay fixed while the pointer or keyboard focus is inside the group, and update when both leave. Closed OpenBot agents keep their stored unread counts and have quiet activity states. The group has its own scroll area capped at 40% of the sidebar. A row uses the notification reveal path and shows the selected Flow agent.
+
+Flow displays unread counts on agent rows. Chat read marks are attempted once per agent and mark during the renderer lifetime, when the newest message group has been visible in a focused, visible window and the reader has reached the bottom. Errors are ignored.
+
+Typecheck, all 167 renderer tests (31 files), and the production build passed. Vitest needed the runner config loader because node_modules is read-only here.
+
+In a low window the projects keep their room first. Checked in a browser on the fake backend, in both themes, at 900×600 and 1440×900: the order, the full list, folding, opening an agent, and its count going away once read. A real OpenBot with many agents is not.

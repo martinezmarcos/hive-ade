@@ -1,5 +1,5 @@
 import { Activity } from './services/activity/activity'
-import { OpenBot } from './services/openbot/openbot'
+import { OpenBot, parseOpenBotRead } from './services/openbot/openbot'
 import { Pulls, runGh } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -197,7 +197,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     write: (id, data) => terminals.api.write(id, data)
   })
 
+  const openbotRead = new JsonFile(join(dataDir, 'openbot-read.json'), parseOpenBotRead)
   const openbot = new OpenBot({
+    read: openbotRead,
     folder: join(appData(), 'OpenBot'), home: app.getPath('home'), emit, settings: current,
     focused: () => window()?.isFocused() ?? false,
     show: ({ agentId, routineId, title, body, silent }) => {
@@ -364,6 +366,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       accountStore.flush()
       automationStore.flush()
       inboxStore.flush()
+      openbotRead.flush()
       reviewStore.flush()
       host.disconnect()
       store.flush()

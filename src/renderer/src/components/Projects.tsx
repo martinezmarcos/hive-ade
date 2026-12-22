@@ -1,3 +1,4 @@
+import { SidebarAgents } from './SidebarAgents'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useState } from 'react'
 import { AgentMark } from './AgentMark'
@@ -69,6 +70,7 @@ export function Projects({ active }: { active?: string }) {
           <span>Stats &amp; usage</span>
         </button>
       </nav>
+      <SidebarAgents />
       <header className="side-heading">
         <h2>Projects</h2>
         <Tool title="Add project folder" icon="add" onClick={() => run(addProject())} />

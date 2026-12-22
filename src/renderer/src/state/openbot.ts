@@ -49,6 +49,8 @@ export function useOpenBot(enabled = true) {
   return snapshot
 }
 
+export const useOpenBotCurrent = create<{ agentId: string | null }>(() => ({ agentId: null }))
+
 type Reveal = { agentId: string; routineId: string | null }
 export const useOpenBotReveal = create<{ target: Reveal | null }>(() => ({ target: null }))
 export function clearOpenBotReveal(target: Reveal) {
