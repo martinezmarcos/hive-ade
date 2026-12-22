@@ -3616,3 +3616,35 @@ button:disabled { box-shadow: none }
 .sidebar-agent-status { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--muted) }
 .sidebar-agent-unread { flex: none; color: var(--ink); background: var(--selected); border-radius: 8px; padding: 0 5px; font-size: .85em; font-variant-numeric: tabular-nums }
 .sidebar-agent-more { font-size: .85em; }
+
+.openbot-model { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.openbot-chat-meta .openbot-model { flex: 0 1 auto; }
+.openbot-model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.openbot-model-panel { position: fixed; inset: auto; margin: 0; width: min(320px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; color: var(--flow-text); background: var(--flow-log); border: 1px solid var(--flow-border); border-radius: 12px; padding: 14px; }
+.openbot-model-panel form, .openbot-model-panel label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.openbot-model-panel form { gap: 12px; }
+.openbot-model-panel input, .openbot-model-panel select { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--flow-border); border-radius: 6px; color: var(--flow-text); background: var(--flow-log); }
+.openbot-model-panel .form-error, .openbot-reset-confirm, .openbot-chat-head p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.openbot-reset-confirm { flex-basis: 100%; padding: 8px 0; }
+.openbot-reset-confirm p { margin-bottom: 8px; }
+.openbot-reset { display: flex; align-items: center; gap: 10px; color: var(--flow-secondary); font-size: .85em; }
+.openbot-reset::before, .openbot-reset::after { content: ''; flex: 1; border-top: 1px solid var(--flow-border); }
+.openbot-old { opacity: .72; }
+.openbot-members, .openbot-room-author { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.openbot-room-author { font-weight: 600; }
+.openbot-thread-list { margin-left: 24px; }
+.openbot-thread-list summary { cursor: pointer; color: var(--flow-secondary); padding: 5px; }
+.openbot-channel-label { margin-top: 12px; }
+.openbot-model-panel { background: var(--shell); }
+.openbot-model-panel input, .openbot-model-panel select { background: var(--shell); }
+.openbot-channel-note:not([open]) .openbot-instruction-start { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.openbot-chat-head { flex-wrap: wrap; }
+.openbot-chat-meta .openbot-reset-confirm { flex: 1 0 100%; }
+.openbot-chat-meta .openbot-reset-confirm p { margin-bottom: 8px; }
+.flow-openbot .flow-rail-item:has(.openbot-thread-list)::after { top: 10px; }
+.flow-openbot .flow-rail-item:has(.openbot-thread-list):last-child::before { bottom: calc(100% - 33px); }
+.openbot-thread-list .flow-worktree-row { min-height: 44px; }
+.openbot-chat-meta .flow-button { min-height: 28px; padding: 3px 9px; font-size: 13px; }
+.openbot-reset-confirm .flow-button { margin: 0 4px 4px 0; }
+.openbot-read-only { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.openbot-read-only .flow-button { width: auto; }

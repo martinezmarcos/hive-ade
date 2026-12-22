@@ -7,7 +7,7 @@ import type { Emit } from '../events'
 import type { JsonFile } from '../json-file'
 import { Follower } from '../activity/follow'
 import { readClaudeStep, readCodexStep, textLines, VISIBLE_LINES } from '../activity/steps'
-import { readChat, readDelivery } from './chat'
+import { readChannel, readChat, readDelivery } from './chat'
 import { readOpenBot, type Bot, type BotData, type BotTurn } from './database'
 import { LocalScripts } from './scripts'
 
@@ -74,7 +74,11 @@ function unreadable(error: unknown): never {
   throw new HiveError('internal', "Hive can't read the chats of this version of OpenBot.")
 }
 
-const ABSENT: OpenBotState = { status: 'absent', agents: [], routines: [] }
+function checkLimit(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new HiveError('invalid', 'Ask for 1 to 500 messages.')
+}
+
+const ABSENT: OpenBotState = { status: 'absent', agents: [], routines: [], channels: [], threads: [] }
 
 /** What the agents and routines of OpenBot are doing, read from its files. It never writes there: what the user sends goes through its API. */
 export class OpenBot {
@@ -93,9 +97,11 @@ export class OpenBot {
   private known: Map<string, string> | null = null
 
   private readonly scripts: LocalScripts
+  private readonly path: string
 
   constructor(private readonly deps: Deps) {
     this.scripts = new LocalScripts(deps.folder)
+    this.path = join(deps.folder, 'openbot.db')
   }
 
   private now = (): number => (this.deps.now ?? Date.now)()
@@ -123,7 +129,7 @@ export class OpenBot {
   }
 
   private async read(): Promise<OpenBotState> {
-    const path = join(this.deps.folder, 'openbot.db')
+    const { path } = this
     const stamps = await Promise.all([path, `${path}-wal`].map((file) => stat(file).then((f) => `${f.mtimeMs}:${f.size}`, () => '')))
     if (!stamps[0]) return this.set(ABSENT)
     const running = await (this.deps.running ?? (() => isRunning(this.deps.folder)))()
@@ -141,14 +147,16 @@ export class OpenBot {
       }
       this.readAt = stamp
     }
-    if (this.broken) return this.set({ status: 'unreadable', agents: [], routines: [] })
+    if (this.broken) return this.set({ status: 'unreadable', agents: [], routines: [], channels: [], threads: [] })
     if (!this.data) return this.set(ABSENT)
-    const { routines } = this.data
+    const { routines, channels, threads } = this.data
     const asks = running ? await this.asks(this.data.bots) : new Map<string, OpenBotRequest[] | null>()
     const bots = this.data.bots.map((bot) => this.withAsks(bot, asks.get(bot.id) ?? null))
     this.tell(bots, running)
     const agents = await Promise.all(bots.map((bot) => this.agent(bot, running, asks.get(bot.id))))
-    return this.set({ status: running ? 'running' : 'closed', agents, routines })
+    return this.set({ status: running ? 'running' : 'closed', agents, routines, channels,
+      // What was going on when OpenBot closed is not going on any more.
+      threads: running ? threads : threads.map((thread) => (thread.state === 'working' ? { ...thread, state: 'stopped' } : thread)) })
   }
 
   private set(next: OpenBotState): OpenBotState {
@@ -181,6 +189,10 @@ export class OpenBot {
     return request
   }
 
+  private mustKnow(agentId: string): void {
+    if (!this.state.agents.some((agent) => agent.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
+  }
+
   private routine(agentId: string, routineId: string): OpenBotRoutine {
     const routine = this.state.routines.find((known) => known.id === routineId && known.agentId === agentId)
     if (!routine) throw new HiveError('not-found', 'That routine is gone from OpenBot.')
@@ -202,7 +214,7 @@ export class OpenBot {
     const state = stateOf(turn, running)
     const read = this.watching ? await this.steps(bot, state) : { steps: [], next: [] }
     return {
-      id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider,
+      id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar, agent: AGENTS.find((id) => id === bot.provider) ?? null, provider: bot.provider, model: bot.model, effort: bot.effort,
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
       reachable: requests !== undefined, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null,
@@ -325,10 +337,35 @@ export class OpenBot {
       return textLines(note.text)
     },
     chat: async (agentId, limit) => {
-      if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new HiveError('invalid', 'Ask for 1 to 500 messages.')
-      const chat = await readChat(join(this.deps.folder, 'openbot.db'), agentId, limit).catch(unreadable)
+      checkLimit(limit)
+      const chat = await readChat(this.path, agentId, limit).catch(unreadable)
       if (!chat) throw new HiveError('not-found', 'That agent is gone.')
       return chat
+    },
+    channel: async (channelId, limit) => {
+      checkLimit(limit)
+      const chat = await readChannel(this.path, String(channelId), limit).catch(unreadable)
+      if (!chat) throw new HiveError('not-found', 'That channel is gone.')
+      return chat
+    },
+    thread: async (threadId, limit) => {
+      checkLimit(limit)
+      const thread = this.data?.threads.find((known) => known.id === threadId)
+      const chat = thread && (await readChat(this.path, thread.agentId, limit, thread.id).catch(unreadable))
+      if (!chat) throw new HiveError('not-found', 'That thread is gone.')
+      return chat
+    },
+    models: async () => this.data?.models ?? [],
+    setModel: async (agentId, choice) => {
+      const { provider, model, effort } = choice ?? {}
+      const named = (value: unknown) => typeof value === 'string' && !!value.trim() && value.length <= 200
+      if (!named(provider) || !named(model) || (effort !== null && !named(effort))) throw new HiveError('invalid', 'Choose a model.')
+      this.mustKnow(agentId)
+      await this.then(this.scripts.setModel(agentId, { provider: provider.trim(), model: model.trim(), effort: effort?.trim() ?? null }))
+    },
+    newChat: async (agentId) => {
+      this.mustKnow(agentId)
+      await this.then(this.scripts.newChat(agentId))
     },
     markRead: async (agentId, readMark) => {
       if (!Number.isInteger(readMark) || readMark < 0) throw new HiveError('invalid', 'That is not a place in the chat.')
@@ -358,11 +395,11 @@ export class OpenBot {
     },
     send: async (agentId, text) => {
       if (typeof text !== 'string' || !text.trim()) throw new HiveError('invalid', 'Write a message first.')
-      if (!this.state.agents.some((agent) => agent.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
+      this.mustKnow(agentId)
       return this.then(this.scripts.send(agentId, text.trim(), randomUUID()))
     },
     delivery: async (agentId, deliveryId) => {
-      const delivery = await readDelivery(join(this.deps.folder, 'openbot.db'), String(agentId), String(deliveryId)).catch(unreadable)
+      const delivery = await readDelivery(this.path, String(agentId), String(deliveryId)).catch(unreadable)
       if (!delivery) throw new HiveError('not-found', 'OpenBot does not have that message.')
       return delivery
     },

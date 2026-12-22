@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -109,6 +109,9 @@ export interface HiveApi {
     log(agentId: string, stepId: string): Promise<StepLine[]>
     /** The last `limit` messages, 1 to 500. It works for any agent, also while OpenBot is closed. */
     chat(agentId: string, limit: number): Promise<OpenBotChat>
+    /** The same, of a channel or a thread. Their `readMark` is of no use. */
+    channel(channelId: string, limit: number): Promise<OpenBotChat>
+    thread(threadId: string, limit: number): Promise<OpenBotChat>
     /** Up to the `readMark` of a chat that was shown, so what came later stays unread. OpenBot keeps its own marks and does not see this one. */
     markRead(agentId: string, readMark: number): Promise<void>
     /** Brings the app to the front, or starts it. It cannot be sent to one agent. */
@@ -124,6 +127,15 @@ export interface HiveApi {
     send(agentId: string, text: string): Promise<string | null>
     /** How a sent message goes, also before it is in the chat. `not-found`: OpenBot has not written it yet, or not any more. */
     delivery(agentId: string, deliveryId: string): Promise<OpenBotDelivery>
+    /** The models its agents use or have used, the most recent first. OpenBot has no list to ask for, so another may exist. */
+    models(): Promise<OpenBotModel[]>
+    /**
+     * Only for a `reachable` agent. While it works, it takes effect after that. Null keeps the effort when the model has it, and takes the usual one of the model when not.
+     * `conflict` when OpenBot refuses: its message then says which ones there are, in the language of OpenBot.
+     */
+    setModel(agentId: string, choice: OpenBotModel & { effort: string | null }): Promise<void>
+    /** The agent forgets the chat so far. The messages stay. Only for a `reachable` agent. `conflict` while it works or has messages waiting. */
+    newChat(agentId: string): Promise<void>
     /** Runs it now, also when paused. Only for a `reachable` agent. `conflict`: it already runs, or OpenBot refused. */
     runRoutine(agentId: string, routineId: string): Promise<void>
     /** Pauses it or turns it on again. Only for a `reachable` agent. */

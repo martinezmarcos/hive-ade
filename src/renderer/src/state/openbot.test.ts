@@ -6,7 +6,7 @@ import { clearOpenBotReveal, connectOpenBotReveal, makeOpenBotWatcher, useOpenBo
 import { hive } from '../api'
 import { useView } from './view'
 
-const state: OpenBotState = { status: 'running', agents: [], routines: [] }
+const state: OpenBotState = { status: 'running', agents: [], routines: [], channels: [], threads: [] }
 
 it('shares one watch and only unwatches after the last user leaves', async () => {
   const api = { watch: vi.fn(async () => state), unwatch: vi.fn(async () => {}) }

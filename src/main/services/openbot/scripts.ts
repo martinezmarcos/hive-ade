@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HiveError, type OpenBotRequest } from '@shared/contract'
+import { HiveError, type OpenBotModel, type OpenBotRequest } from '@shared/contract'
 import { list, record, s } from '../activity/steps'
 
 const TIMEOUT_MS = 5_000
@@ -8,6 +8,9 @@ const TIMEOUT_MS = 5_000
 const MAX_TEXT = 30_000
 
 const ROUTINE = { 404: 'That routine is gone from OpenBot.', 409: 'OpenBot cannot run or change this routine now.' }
+
+/** Only OpenBot knows why, so its own words are shown. */
+const OWN = Symbol('own')
 
 const strings = (value: unknown): string[] => list(value).map(s).filter(Boolean)
 
@@ -73,6 +76,14 @@ export class LocalScripts {
     return s(record(list(receipt.deliveries)[0]).id) || null
   }
 
+  async setModel(agentId: string, { provider, model, effort }: OpenBotModel & { effort: string | null }): Promise<void> {
+    await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/settings`, { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }, { 400: 'OpenBot does not know that model or effort.', 409: OWN })
+  }
+
+  async newChat(agentId: string): Promise<void> {
+    await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/context/clear`, {}, { 409: 'Wait until it ends what it does and what is in its queue.' })
+  }
+
   async runRoutine(agentId: string, routineId: string): Promise<void> {
     await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}/run`, {}, ROUTINE)
   }
@@ -81,7 +92,7 @@ export class LocalScripts {
     await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}`, { active }, ROUTINE)
   }
 
-  private async call(method: 'GET' | 'POST', path: string, body?: object, refused: Partial<Record<number, string>> = {}): Promise<unknown> {
+  private async call(method: 'GET' | 'POST', path: string, body?: object, refused: Partial<Record<number, string | typeof OWN>> = {}): Promise<unknown> {
     const read = (name: string) => readFile(join(this.folder, 'automation', name), 'utf8').then((text) => text.trim(), () => '')
     const [url, token] = await Promise.all([read('url'), read('token')])
     // The token opens every agent, so it goes to this computer and nowhere else.
@@ -93,11 +104,17 @@ export class LocalScripts {
       throw new HiveError('network', 'OpenBot did not answer.')
     })
     if (response.ok) return response.json().catch(() => null)
+    const said = refused[response.status]
+    if (said === OWN) {
+      const reason = s(record(await response.json().catch(() => null)).error).trim().slice(0, 600)
+      throw new HiveError('conflict', reason || 'OpenBot refused it.')
+    }
     void response.body?.cancel()
-    if (response.status === 409) throw new HiveError('conflict', refused[409] ?? 'That is no longer pending in OpenBot, or the agent cannot take it now.')
+    if (said) throw new HiveError(response.status === 409 ? 'conflict' : response.status === 400 ? 'invalid' : 'not-found', said)
+    if (response.status === 409) throw new HiveError('conflict', 'That is no longer pending in OpenBot, or the agent cannot take it now.')
     if (response.status === 429) throw new HiveError('conflict', 'This agent reached its limit of messages for the hour. It can be raised in OpenBot.')
     if (response.status === 403) throw new HiveError('invalid', 'Local scripts is off for this agent in OpenBot, or this can only be done in its window.')
-    if (response.status === 404 || response.status === 401) throw new HiveError('not-found', refused[response.status] ?? 'Local scripts is off for this agent in OpenBot.')
+    if (response.status === 404 || response.status === 401) throw new HiveError('not-found', 'Local scripts is off for this agent in OpenBot.')
     throw new HiveError('internal', `OpenBot refused it (${response.status}).`)
   }
 }

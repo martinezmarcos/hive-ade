@@ -74,7 +74,7 @@ describe('OpenBot', () => {
     expect((await bot.api.watch()).status).toBe('absent')
     db = new DatabaseSync(join(root, 'openbot.db'))
     db.exec('create table other (a text)')
-    expect(await bot.api.watch()).toEqual({ status: 'unreadable', agents: [], routines: [] })
+    expect(await bot.api.watch()).toEqual({ status: 'unreadable', agents: [], routines: [], channels: [], threads: [] })
   })
 
   it('follows a turn from work to a question and to its end, and tells each once', async () => {
@@ -185,7 +185,7 @@ describe('OpenBot', () => {
           if (request.headers.authorization !== 'Bearer secret' || request.headers.origin) return response.writeHead(401).end()
           if (request.method === 'POST') calls.push({ method: 'POST', url: request.url!, body: JSON.parse(text) })
           response.writeHead(request.method === 'POST' ? status : 200, { 'Content-Type': 'application/json' })
-          response.end(JSON.stringify(request.url === '/v1/agents' ? [{ id: 'ada' }] : request.url!.endsWith('/pending') ? pending : request.url!.endsWith('/messages') ? { messageId: 'other', deliveries: [{ id: 'd-7', status: 'queued' }] } : { ok: true }))
+          response.end(JSON.stringify(request.url === '/v1/agents' ? [{ id: 'ada' }] : request.url!.endsWith('/pending') ? pending : request.url!.endsWith('/settings') && status === 409 ? { error: 'Available: claude: a, b.' } : request.url!.endsWith('/messages') ? { messageId: 'other', deliveries: [{ id: 'd-7', status: 'queued' }] } : { ok: true }))
         })
       })
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -271,6 +271,22 @@ describe('OpenBot', () => {
       calls = []
       await expect(bot.api.runRoutine('ada', 'r/1')).rejects.toMatchObject({ code: 'conflict' })
       expect(calls).toEqual([])
+    })
+
+    it('changes the model and starts a new chat, and gives the reason of OpenBot when it refuses', async () => {
+      const bot = start()
+      await bot.api.watch()
+      await bot.api.setModel('ada', { provider: 'claude', model: ' opus ', effort: null })
+      await bot.api.setModel('ada', { provider: 'claude', model: 'opus', effort: 'low' })
+      await bot.api.newChat('ada')
+      expect(calls.map((call) => [call.url, call.body])).toEqual([
+        ['/v1/agents/ada/settings', { provider: 'claude', model: 'opus' }], ['/v1/agents/ada/settings', { provider: 'claude', model: 'opus', reasoningEffort: 'low' }], ['/v1/agents/ada/context/clear', {}]
+      ])
+      status = 409
+      await expect(bot.api.setModel('ada', { provider: 'claude', model: 'x', effort: null })).rejects.toMatchObject({ code: 'conflict', message: 'Available: claude: a, b.' })
+      await expect(bot.api.newChat('ada')).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('Wait') })
+      await expect(bot.api.setModel('ada', { provider: 'claude', model: ' ', effort: null })).rejects.toMatchObject({ code: 'invalid' })
+      await expect(bot.api.newChat('gone')).rejects.toMatchObject({ code: 'not-found' })
     })
 
     it('never takes the token anywhere but this computer', async () => {
@@ -376,6 +392,54 @@ describe('OpenBot', () => {
     expect(parseOpenBotRead({ a: 'x' })).toEqual({})
     run('drop table projection_thread_reads')
     expect((await start().api.watch()).status).toBe('running')
+  })
+
+  it('reads channels and threads, and lives without them', async () => {
+    create()
+    agent('ada', 'claude', { model: 'opus', reasoningEffort: 'low' })
+    agent('leo')
+    expect(await start().api.watch()).toMatchObject({ status: 'running', channels: [], threads: [], agents: [{ model: 'opus', effort: 'low' }, { model: '' }] })
+    db.exec(`create table projection_channels (channel_id text, channel_json text);
+      create table projection_channel_messages (channel_id text, message_id text, sequence integer, message_json text);
+      create table projection_agent_threads (thread_id text, agent_id text, title text, outcome text, error text, archived_at text);
+      alter table projection_threads add column active_turn_id text; alter table projection_threads add column updated_at text;
+      create table agent_usage_records (provider text, model text, occurred_at text);
+      insert into agent_usage_records values ('claude', 'haiku', '1'), ('claude', 'opus', '2'), ('codex', 'gpt', '3')`)
+    const channel = (id: string, more = {}) => run('insert into projection_channels values (?, ?)', id, JSON.stringify({ id, name: id, title: 'Ship it', members: [{ agentId: 'ada' }], leadAgentId: 'ada', ...more }))
+    channel('build')
+    channel('old', { archived: true })
+    let sequence = 0
+    const say = (author: object, body: object, superseded = false) =>
+      run('insert into projection_channel_messages values (?, ?, ?, ?)', 'build', `c${++sequence}`, sequence, JSON.stringify({ author, superseded, message: { id: `c${sequence}`, createdAt: ago(9 - sequence), ...body } }))
+    const ada = { kind: 'agent', id: 'ada', name: 'ADA' }
+    say({ kind: 'member', id: 'me', name: 'Me' }, { author: 'user', text: 'Build it' })
+    say(ada, { author: 'system', text: 'LEO: do the back' })
+    say(ada, { author: 'assistant', itemType: 'commentary', text: 'Looking' })
+    say(ada, { author: 'assistant', itemType: 'agentMessage', text: 'Wrong' }, true)
+    say(ada, { author: 'assistant', text: 'Done' })
+    run(`insert into projection_threads values ('side', 'ada', 7, 'turn', ?), ('shut', 'ada', 2, null, ?)`, ago(1), ago(2))
+    run(`insert into projection_agent_threads values ('side', 'ada', 'Try it', null, null, null), ('shut', 'ada', 'Gone', 'completed', null, '1')`)
+    message('t', 'ada', 'system', 'context-reset', { text: 'Cleared' })
+    run(`insert into projection_thread_messages values ('side', 't', 'assistant', null, 1, ?, 'x')`, JSON.stringify({ id: 'x', text: 'On the side' }))
+    const { api } = start()
+    const state = await api.watch()
+    expect(state).toMatchObject({
+      channels: [{ id: 'build', about: 'Ship it', members: ['ada'], leadId: 'ada', at: Date.parse(ago(4)) }],
+      threads: [{ id: 'side', agentId: 'ada', title: 'Try it', state: 'working', chatVersion: 7 }]
+    })
+    expect((await api.channel('build', 9)).messages.map((m) => [m.from, m.by, m.agentId, m.text, m.progress])).toEqual([
+      ['user', null, null, 'Build it', false], ['note', 'ADA', 'ada', 'LEO: do the back', false], ['agent', 'ADA', 'ada', 'Looking', true], ['agent', 'ADA', 'ada', 'Done', false]
+    ])
+    expect(await api.channel('build', 1)).toMatchObject({ more: true, messages: [{ text: 'Done' }] })
+    expect((await api.thread('side', 9)).messages).toMatchObject([{ from: 'agent', text: 'On the side' }])
+    expect((await api.chat('ada', 9)).messages).toMatchObject([{ from: 'new-chat', text: 'Cleared' }])
+    expect(await api.models()).toEqual([{ provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt' }, { provider: 'claude', model: 'haiku' }])
+    await expect(api.channel('nope', 9)).rejects.toMatchObject({ code: 'not-found' })
+    await expect(api.thread('thread-ada', 9)).rejects.toMatchObject({ code: 'not-found' })
+    run(`update projection_channel_messages set message_json = replace(message_json, 'Done', 'Done!') where sequence = 5`)
+    expect((await api.watch()).channels[0]!.chatVersion).not.toBe(state.channels[0]!.chatVersion)
+    running = false
+    expect((await start().api.watch()).threads[0]!.state).toBe('stopped')
   })
 
   it('says when a chat has something new', async () => {

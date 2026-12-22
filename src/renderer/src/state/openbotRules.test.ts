@@ -5,7 +5,7 @@ import { buildFlow, chooseFlow, flowCounts, flowRows, flowTiles } from './flow'
 
 const now = 2 * 86_400_000
 const bot = (id: string, patch: Partial<OpenBotAgent> = {}): OpenBotAgent => ({
-  id, name: id, role: 'Reviewer', avatar: { shape: 'cercle', expression: 'neutre', color: '#804020' }, agent: null, provider: 'unknown', state: 'idle', since: now,
+  id, name: id, role: 'Reviewer', avatar: { shape: 'cercle', expression: 'neutre', color: '#804020' }, agent: null, provider: 'unknown', model: '', effort: '', state: 'idle', since: now,
   task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: 0, unread: 0, requests: [], ...patch
 })
 const project: Project = { id: 'p', name: 'Repo', path: '/repo', collapsed: false, color: null, isGitRepo: true,
@@ -29,7 +29,7 @@ it('groups only visible activity and keeps the original OpenBot order', () => {
 
 it('hides absent and unreadable data but keeps closed agents', () => {
   for (const status of ['absent', 'unreadable', 'closed', 'running'] as const) {
-    const state: OpenBotState = { status, agents: [bot('a')], routines: [] }
+    const state: OpenBotState = { status, agents: [bot('a')], routines: [], channels: [], threads: [] }
     expect(showsOpenBot(state)).toBe(status !== 'absent')
     expect(openBotAgents(state)).toEqual(status === 'closed' || status === 'running' ? state.agents : [])
   }

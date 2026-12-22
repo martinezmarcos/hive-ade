@@ -336,6 +336,9 @@ export type OpenBotAgent = {
   /** Which logo it gets. Null for a provider Hive does not know; `provider` still names it. */
   agent: AgentId | null
   provider: string
+  /** As its provider names it. May be empty. */
+  model: string
+  effort: string
   state: OpenBotAgentState
   /** When it entered that state. Unix ms. */
   since: number
@@ -360,8 +363,10 @@ export type OpenBotAgent = {
 }
 export type OpenBotMessage = {
   id: string
-  /** `note`: OpenBot itself says something, such as that the agent gave no answer. */
-  from: 'user' | 'agent' | 'note'
+  /** `note`: OpenBot itself says something, such as that the agent gave no answer. `new-chat`: what is above, the agent no longer remembers. */
+  from: 'user' | 'agent' | 'note' | 'new-chat'
+  /** The agent that wrote it, in a channel or to another agent. Null in its own chat and for the user. */
+  agentId: string | null
   /** Markdown. */
   text: string
   /** Unix ms. */
@@ -383,7 +388,7 @@ export type OpenBotMessage = {
 }
 /** `stopped`: it was interrupted, or taken out of the queue in OpenBot. */
 export type OpenBotDelivery = { status: 'queued' | 'running' | 'done' | 'failed' | 'stopped'; error: string | null }
-/** The main chat of an agent, oldest first. The chats of its channels and threads are only in OpenBot. */
+/** Oldest first. */
 export type OpenBotChat = {
   messages: OpenBotMessage[]
   /** There are older ones. */
@@ -411,12 +416,40 @@ export type OpenBotRoutine = {
   nextRunAt: number | null
   lastRun: OpenBotRun | null
 }
+/** Several agents that work together. Read only: OpenBot takes no messages for it from outside. */
+export type OpenBotChannel = {
+  id: string
+  name: string
+  /** What it is for. May be empty. */
+  about: string
+  members: string[]
+  leadId: string | null
+  /** Of its last message. Unix ms, 0 without any. */
+  at: number
+  /** Changes when its chat does: read it again with `openbot.channel`. */
+  chatVersion: number
+}
+/** Work an agent does apart from its main chat. Read only. */
+export type OpenBotThread = {
+  id: string
+  agentId: string
+  title: string
+  state: 'working' | 'done' | 'failed' | 'stopped' | 'idle'
+  error: string | null
+  at: number
+  chatVersion: number
+}
+export type OpenBotModel = { provider: string; model: string }
 export type OpenBotState = {
   /** `absent`: not on this computer. `closed`: what it last wrote is shown, and no routine runs. `unreadable`: a version Hive does not understand. */
   status: 'absent' | 'closed' | 'running' | 'unreadable'
   /** In the order of OpenBot. */
   agents: OpenBotAgent[]
   routines: OpenBotRoutine[]
+  /** The last active first, without the archived ones. */
+  channels: OpenBotChannel[]
+  /** The same, at most 100. */
+  threads: OpenBotThread[]
 }
 
 /** Enough to repaint a terminal. Then apply only `terminal.data` events with `seq` above this one. */
