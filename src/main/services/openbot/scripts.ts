@@ -7,6 +7,8 @@ const TIMEOUT_MS = 5_000
 /** OpenBot takes 32 KiB with everything around the text. */
 const MAX_TEXT = 30_000
 
+const ROUTINE = { 404: 'That routine is gone from OpenBot.', 409: 'OpenBot cannot run or change this routine now.' }
+
 const strings = (value: unknown): string[] => list(value).map(s).filter(Boolean)
 
 function readRequests(raw: unknown): OpenBotRequest[] {
@@ -64,12 +66,22 @@ export class LocalScripts {
     await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/approvals/${encodeURIComponent(requestId)}/respond`, { decision })
   }
 
-  async send(agentId: string, text: string, key: string): Promise<void> {
+  /** The id of its delivery. The id of the message is of no use: the chat has another for it. */
+  async send(agentId: string, text: string, key: string): Promise<string | null> {
     if (Buffer.byteLength(JSON.stringify(text)) > MAX_TEXT) throw new HiveError('invalid', 'That message is too long for OpenBot.')
-    await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/messages`, { text, clientMessageId: key })
+    const receipt = record(await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/messages`, { text, clientMessageId: key }))
+    return s(record(list(receipt.deliveries)[0]).id) || null
   }
 
-  private async call(method: 'GET' | 'POST', path: string, body?: object): Promise<unknown> {
+  async runRoutine(agentId: string, routineId: string): Promise<void> {
+    await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}/run`, {}, ROUTINE)
+  }
+
+  async setRoutineActive(agentId: string, routineId: string, active: boolean): Promise<void> {
+    await this.call('POST', `/v1/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}`, { active }, ROUTINE)
+  }
+
+  private async call(method: 'GET' | 'POST', path: string, body?: object, refused: Partial<Record<number, string>> = {}): Promise<unknown> {
     const read = (name: string) => readFile(join(this.folder, 'automation', name), 'utf8').then((text) => text.trim(), () => '')
     const [url, token] = await Promise.all([read('url'), read('token')])
     // The token opens every agent, so it goes to this computer and nowhere else.
@@ -82,10 +94,10 @@ export class LocalScripts {
     })
     if (response.ok) return response.json().catch(() => null)
     void response.body?.cancel()
-    if (response.status === 409) throw new HiveError('conflict', 'That is no longer pending in OpenBot, or the agent cannot take it now.')
+    if (response.status === 409) throw new HiveError('conflict', refused[409] ?? 'That is no longer pending in OpenBot, or the agent cannot take it now.')
     if (response.status === 429) throw new HiveError('conflict', 'This agent reached its limit of messages for the hour. It can be raised in OpenBot.')
     if (response.status === 403) throw new HiveError('invalid', 'Local scripts is off for this agent in OpenBot, or this can only be done in its window.')
-    if (response.status === 404 || response.status === 401) throw new HiveError('not-found', 'Local scripts is off for this agent in OpenBot.')
+    if (response.status === 404 || response.status === 401) throw new HiveError('not-found', refused[response.status] ?? 'Local scripts is off for this agent in OpenBot.')
     throw new HiveError('internal', `OpenBot refused it (${response.status}).`)
   }
 }

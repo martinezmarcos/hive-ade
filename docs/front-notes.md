@@ -119,9 +119,9 @@ Tabs, pane headings, the project sidebar and palette use the terminal's managed 
 
 ## OpenBot
 
-Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate log API. Routines are read-only.
+Flow and Automations share a reference-counted OpenBot snapshot watcher with the notification preference in Settings. It subscribes before reading and serializes watch/unwatch across view changes. Absent installations have no OpenBot UI. Flow groups the visible agents under their own heading, folds quiet agents in place, and keeps an explicit selection across updates. Hive's working or waiting agents take priority for the initial choice; visible OpenBot activity can be selected before inactive Hive agents. OpenBot logs use the separate log API.
 
-Automations shows read-only schedules, missed runs, last-run results and full errors. Notification reveals select the corresponding OpenBot agent or focus its routine. Typecheck and renderer unit tests cover the selection, grouping, counts, missed runs and shared watcher lifecycle. Visual checks and live notification navigation remain to be run in the app.
+Automations shows schedules, missed runs, last-run results and full errors. Notification reveals select the corresponding OpenBot agent or focus its routine. Typecheck and renderer unit tests cover the selection, grouping, counts, missed runs and shared watcher lifecycle. Visual checks and live notification navigation remain to be run in the app.
 
 
 ### OpenBot actions
@@ -184,10 +184,16 @@ Once a review was sent, "Since last review" shows only what changed after it. Co
 
 ### OpenBot chat and Local scripts
 
-Flow's selected OpenBot agent now has a chat with a compact header, paginated history, progress groups, last-turn steps and inline requests. At wide sizes the history scrolls within the main tile. At narrow sizes the Flow page scrolls. Drafts and optimistic sends belong to each agent for the lifetime of Flow. Chat reads use the agent's chatVersion, cancel obsolete results, and keep prior messages visible during refreshes. The contract returns a bounded tail of up to 500 messages, so the earlier-message control loads progressively up to that bound. Pending sends match new user messages by timestamp and previously observed message IDs, and are dropped after 20 seconds, because send returns no message ID.
+Flow's selected OpenBot agent now has a chat with a compact header, paginated history, progress groups, last-turn steps and inline requests. At wide sizes the history scrolls within the main tile. At narrow sizes the Flow page scrolls. Drafts and optimistic sends belong to each agent for the lifetime of Flow. Chat reads use the agent's chatVersion, cancel obsolete results, and keep prior messages visible during refreshes. The contract returns a bounded tail of up to 500 messages, so the earlier-message control loads progressively up to that bound. Pending sends match their delivery IDs. Only a null delivery ID uses the timestamp and previously observed message IDs, with the old 20-second fallback.
 
 The same numbered Local scripts guide appears in the chat, the Flow setup dialog and the Send to OpenBot dialog. The setup card can be dismissed for the current renderer lifetime. Dialogs default to all agents, and a chat defaults to its own agent. The watcher reveals the composer and readiness status when access changes. Prose supports image-free Markdown tables and italics in both chat and Inbox.
 
 The card sits under the list, outside what scrolls, so it is seen with many projects. Choosing an agent in a single column brings its composer into view, and sending goes to the end of the chat.
 
 Checked in a browser on the fake backend, in both themes, at 390, 900 and 1440 px: sending, queued messages, earlier messages, and access turning on with the focus in the guide. Sending to a real OpenBot is not.
+
+### OpenBot delivery and routines
+
+Pending messages poll delivery while visible and retain queued status until a matching chat message arrives. Failed delivery restores the draft when the composer is empty. Identified sends can coexist, and a null delivery uses the existing single-message fallback. Run messages show state and elapsed time, and long instructions fold. Routine notes appear individually. Flow and Automations share routine actions, in-place run confirmation and the Local scripts guide. Routine state follows the OpenBot snapshot.
+
+Checked in a browser on the fake backend, in both themes, at 390 and 1440 px: two equal messages in a row, a double click on Run, pausing, and runs in the chat and in Automations. Sending, pausing, resuming and running were checked against a real OpenBot 0.92, through the main process and without the window.

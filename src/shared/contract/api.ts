@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -115,8 +115,17 @@ export interface HiveApi {
     answer(agentId: string, requestId: string, answers: Record<string, string[]>): Promise<void>
     /** Only for an approval that is in the current state, so nobody accepts what was not shown. */
     decide(agentId: string, requestId: string, decision: 'accept' | 'decline'): Promise<void>
-    /** Queues a message. It starts once the agent ends what it is doing. */
-    send(agentId: string, text: string): Promise<void>
+    /**
+     * Queues a message. It starts once the agent ends what it is doing.
+     * Gives the `deliveryId` its message has in the chat, or null when OpenBot did not say.
+     */
+    send(agentId: string, text: string): Promise<string | null>
+    /** How a sent message goes, also before it is in the chat. `not-found`: OpenBot has not written it yet, or not any more. */
+    delivery(agentId: string, deliveryId: string): Promise<OpenBotDelivery>
+    /** Runs it now, also when paused. Only for a `reachable` agent. `conflict`: it already runs, or OpenBot refused. */
+    runRoutine(agentId: string, routineId: string): Promise<void>
+    /** Pauses it or turns it on again. Only for a `reachable` agent. */
+    setRoutineActive(agentId: string, routineId: string, active: boolean): Promise<void>
   }
   agents: {
     list(): Promise<AgentInfo[]>

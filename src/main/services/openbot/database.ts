@@ -33,6 +33,15 @@ const firstLine = (text: string): string => text.trim().split('\n')[0]!.slice(0,
 const DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
 const RUNS: OpenBotRun['status'][] = ['queued', 'running', 'needs-attention', 'succeeded', 'failed', 'interrupted', 'cancelled']
 
+/** Null for a status Hive does not know. */
+export function readRun(row: Row): OpenBotRun | null {
+  const status = RUNS.find((known) => known === row.status)
+  return status ? {
+    status, startedAt: time(row.created_at), error: s(row.error) || null,
+    endedAt: ['queued', 'running', 'needs-attention'].includes(status) ? null : time(row.updated_at) || null
+  } : null
+}
+
 export function scheduleText(value: unknown): string {
   const schedule = record(value)
   const at = s(schedule.time)
@@ -129,15 +138,11 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
        from projection_agent_routines r left join projection_routine_triggers t on t.routine_id = r.routine_id order by r.created_at`
     ).map((row): OpenBotRoutine => {
       const run = runs.findLast((known) => known.routine_id === row.routine_id)
-      const status = RUNS.find((known) => known === run?.status)
       return {
         id: s(row.routine_id), name: s(row.name), agentId: s(row.agent_id), agentName: bots.find((bot) => bot.id === row.agent_id)?.name ?? 'Agent',
         active: row.active === 1, schedule: row.schedule_json ? scheduleText(parse(s(row.schedule_json))) : 'No schedule', timezone: s(row.timezone),
         nextRunAt: row.active === 1 ? time(row.next_run_at) || null : null,
-        lastRun: run && status ? {
-          status, startedAt: time(run.created_at), error: s(run.error) || null,
-          endedAt: ['queued', 'running', 'needs-attention'].includes(status) ? null : time(run.updated_at) || null
-        } : null
+        lastRun: run ? readRun(run) : null
       }
     })
     return { bots, routines }

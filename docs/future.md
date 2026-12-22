@@ -21,7 +21,7 @@ Hive stays with what it has: OpenBot's database, read only, and its Local script
 
 Read an agent's main chat, write to it, and the guide to turn on Local scripts.
 
-### 1. Know which message was sent
+### 1. Know which message was sent (done, 0.1.26)
 
 `POST /v1/agents/:id/messages` answers with a `messageId` and its deliveries. `scripts.ts` drops them, so
 the front guesses which message is its own by time and known ids.
@@ -31,7 +31,9 @@ the front guesses which message is its own by time and known ids.
 - `openbot.send` returns the delivery id, and the chat matches the pending message with it.
 - `GET /v1/agents/:id/deliveries/:deliveryId` tells if it is queued, running or failed.
 
-### 2. Routine runs in the chat
+### 2. Routine runs in the chat (done, 0.1.26)
+
+Also run, pause and resume them, in the chat and in Automations.
 
 The chat leaves out the `routine-run-event` messages. Show one row per run, with its last status, and its
 error if it failed.

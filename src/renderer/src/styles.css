@@ -3577,4 +3577,27 @@ button:disabled { box-shadow: none }
   .openbot-chat { min-height: min(65cqh, 480px) }
   .openbot-history { flex: 1 }
   .openbot-chat-head { flex-wrap: wrap }
+  .openbot-chat-head > div { flex-basis: 130px }
 }
+
+.openbot-run, .openbot-run-note { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; overflow-wrap: anywhere }
+.openbot-run { font-size: .867em; margin-top: 4px }
+.openbot-routine small .openbot-run { font-size: 1em }
+.openbot-run .flow-symbol { align-self: center; flex: none }
+.openbot-run-note { justify-content: center; color: var(--flow-secondary) }
+.openbot-instruction summary { white-space: pre-line; overflow-wrap: anywhere; cursor: pointer; color: var(--flow-secondary) }
+.openbot-instruction[open] summary { margin-bottom: 6px }
+.openbot-instruction[open] .openbot-instruction-start, .openbot-instruction:not([open]) .openbot-instruction-less { display: none }
+.openbot-chat-routines { flex: none; min-width: 0; max-height: 35%; overflow-y: auto; border-bottom: 1px solid var(--line); padding-bottom: 8px }
+.openbot-chat-routines > summary, .openbot-routine-guide > summary { cursor: pointer; color: var(--muted); font-size: .9em }
+.openbot-chat-routine-list { display: flex; flex-direction: column; gap: 12px; padding-top: 10px }
+.openbot-routine-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.openbot-routine-controls { min-width: 0; margin-top: 3px }
+.openbot-routine-buttons .flow-button { min-height: 32px; max-width: 100% }
+.openbot-routine-guide .openbot-guide { margin-top: 8px }
+.openbot-routine-buttons .flow-button { border: 1px solid var(--line) }
+.openbot-routine-buttons .flow-button:disabled { opacity: .55 }
+.openbot-routines .openbot-run { color: var(--muted) }
+.openbot-routines .openbot-run.failed { color: var(--red) }
+.openbot-routines .openbot-routine-buttons .flow-primary { background: var(--selected) }
+.openbot-routine-buttons .flow-button[aria-disabled=true] { opacity: .55; cursor: default }

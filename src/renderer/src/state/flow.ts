@@ -99,6 +99,8 @@ export function activityTimeLabel(a: AgentActivity | OpenBotAgent, now: number) 
   const minutes = Math.floor(ms / 60_000)
   const hours = Math.floor(minutes / 60)
   const label = stateLabel(a)
+  // It has not worked for so long that nobody knows since when.
+  if (!a.since) return label
   if (working(a)) {
     const remainder = minutes % 60
     const elapsed = hours ? hours + ' h' + (remainder ? ' ' + remainder + ' min' : '') : stepDuration(ms)
