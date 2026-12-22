@@ -207,3 +207,11 @@ Flow displays unread counts on agent rows. Chat read marks are attempted once pe
 Typecheck, all 167 renderer tests (31 files), and the production build passed. Vitest needed the runner config loader because node_modules is read-only here.
 
 In a low window the projects keep their room first. Checked in a browser on the fake backend, in both themes, at 900×600 and 1440×900: the order, the full list, folding, opening an agent, and its count going away once read. A real OpenBot with many agents is not.
+
+### OpenBot models, new chats, channels and threads
+
+The agent header uses the snapshot's model and provider mark. The model popover groups known models by provider, accepts another ID for the current provider, and sends the selected effort (null keeps the effort when the model has it). It retains the full refusal and waits for the snapshot to show changes. New chat uses an in-place confirmation and is disabled during active turns, requests or known queued messages.
+
+Agent chats, channels and threads share the history component, including bounded pagination, scroll anchoring, progress grouping and new-message navigation. Selection keys include the room kind, and obsolete reads are discarded when changing rooms or versions. Reset messages have their own separator and earlier messages are drawn at 72% opacity. Channel messages identify agent runs, and threads are folded beneath their owner. Channel and thread views have a read-only footer and only agent histories mark messages read.
+
+Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: a channel, a thread and its owner, a refused and an accepted model, the focus after Escape, a new chat, and both controls while the agent works.

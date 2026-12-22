@@ -1,13 +1,15 @@
-import type { OpenBotDelivery, OpenBotMessage, OpenBotRun, OpenBotRoutine, OpenBotState } from '@shared/contract'
+import type { OpenBotAgent, OpenBotModel, OpenBotDelivery, OpenBotMessage, OpenBotRun, OpenBotRoutine, OpenBotState, OpenBotThread } from '@shared/contract'
 
-export type ChatGroup = { day: string; progress: boolean; messages: OpenBotMessage[] }
+export type ChatGroup = { day: string; progress: boolean; separator: boolean; messages: OpenBotMessage[] }
 export function groupChat(messages: OpenBotMessage[]): ChatGroup[] {
   const groups: ChatGroup[] = []
   for (const message of messages) {
     const day = new Date(message.at).toLocaleDateString()
     const last = groups.at(-1)
-    if (message.progress && !message.run && last?.progress && last.day === day) last.messages.push(message)
-    else groups.push({ day, progress: message.progress && !message.run, messages: [message] })
+    const separator = message.from === 'new-chat'
+    const progress = !separator && message.progress && !message.run
+    if (progress && last?.progress && last.day === day && last.messages[0]?.agentId === message.agentId) last.messages.push(message)
+    else groups.push({ day, progress, separator, messages: [message] })
   }
   return groups
 }
@@ -63,4 +65,33 @@ export function guideMode(status: OpenBotState['status'] | undefined, reachable:
   if (status === 'running') return 'permissions'
   if (status === 'closed') return 'open'
   return 'unavailable'
+}
+
+export function modelGroups(models: OpenBotModel[], agent: OpenBotAgent) {
+  const groups = new Map<string, string[]>([[agent.provider, agent.model ? [agent.model] : []]])
+  for (const { provider, model } of models) {
+    const list = groups.get(provider) ?? []
+    if (!list.includes(model)) list.push(model)
+    groups.set(provider, list)
+  }
+  return groups
+}
+
+export function newChatReason(agent: OpenBotAgent, pending: PendingMessage[], queued = false) {
+  if (agent.state === 'working') return 'Wait for the agent to finish'
+  if (agent.state === 'needs-input') return 'Answer the agent first'
+  if (queued || pending.some(item => item.sending || !['done', 'failed', 'stopped'].includes(item.delivery?.status ?? ''))) return 'Wait for queued messages'
+  return ''
+}
+
+export const threadLabels: Record<OpenBotThread['state'], string> = { working: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped', idle: 'Idle' }
+
+export function roomRowId(kind: 'channel' | 'thread', id: string) {
+  return 'openbot-' + kind + ':' + id
+}
+
+export function roomAge(at: number, now: number) {
+  if (!at) return 'No messages yet'
+  const minutes = Math.max(0, Math.floor((now - at) / 60000))
+  return minutes < 1 ? 'Just now' : minutes < 60 ? minutes + ' min ago' : minutes < 1440 ? Math.floor(minutes / 60) + ' h ago' : Math.floor(minutes / 1440) + ' d ago'
 }

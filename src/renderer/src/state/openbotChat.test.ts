@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
-import type { OpenBotMessage, OpenBotRoutine, OpenBotRun } from '@shared/contract'
-import { canRunRoutine, dayLabel, groupChat, guideMode, pendingInChat, runLabel } from './openbotChat'
+import type { OpenBotAgent, OpenBotMessage, OpenBotRoutine, OpenBotRun } from '@shared/contract'
+import { canRunRoutine, dayLabel, groupChat, guideMode, pendingInChat, runLabel, modelGroups, newChatReason, roomRowId, roomAge } from './openbotChat'
 
 const message = (id: string, patch: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
-  id, from: 'agent', text: 'Hello', at: new Date(2026, 0, 1, 12).getTime(),
+  id, agentId: null, from: 'agent', text: 'Hello', at: new Date(2026, 0, 1, 12).getTime(),
   by: null, progress: false, status: 'sent', files: [], error: null, deliveryId: null, run: null, ...patch
 })
 
@@ -59,4 +59,37 @@ it('allows a reachable paused routine to run unless a run is active', () => {
   for (const status of ['queued', 'running', 'needs-attention'] as const) {
     expect(canRunRoutine({ ...routine, lastRun: { status, startedAt: 0, endedAt: null, error: null } }, true)).toBe(false)
   }
+})
+
+it('keeps resets separate and folds progress only within one agent', () => {
+  const groups = groupChat([
+    message('a', { agentId: 'a', progress: true }),
+    message('b', { agentId: 'b', progress: true }),
+    message('c', { agentId: 'b', progress: true }),
+    message('reset', { from: 'new-chat', progress: true }),
+    message('d', { agentId: 'b', progress: true })
+  ])
+  expect(groups.map(group => group.messages.map(m => m.id))).toEqual([['a'], ['b', 'c'], ['reset'], ['d']])
+  expect(groups[2]).toMatchObject({ separator: true, progress: false })
+})
+
+it('groups known models with the current provider first, including the current model', () => {
+  const agent = { provider: 'claude', model: 'custom' } as OpenBotAgent
+  expect([...modelGroups([{ provider: 'codex', model: 'gpt' }, { provider: 'claude', model: 'sonnet' }, { provider: 'claude', model: 'custom' }], agent)])
+    .toEqual([['claude', ['custom', 'sonnet']], ['codex', ['gpt']]])
+})
+
+it('blocks new chats during active turns, requests or queued sends', () => {
+  const agent = { state: 'idle' } as OpenBotAgent
+  expect(newChatReason(agent, [])).toBe('')
+  expect(newChatReason({ ...agent, state: 'working' }, [])).toBeTruthy()
+  expect(newChatReason({ ...agent, state: 'needs-input' }, [])).toBeTruthy()
+  expect(newChatReason(agent, [], true)).toBeTruthy()
+  expect(newChatReason(agent, [{ id: 1, text: 'Hello', at: 0, known: [], sending: true }])).toBeTruthy()
+})
+
+it('distinguishes rooms with the same ID and labels an empty channel', () => {
+  expect(roomRowId('channel', 'same')).not.toBe(roomRowId('thread', 'same'))
+  expect(roomAge(0, 120000)).toBe('No messages yet')
+  expect(roomAge(60000, 120000)).toBe('1 min ago')
 })

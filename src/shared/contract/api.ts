@@ -130,7 +130,7 @@ export interface HiveApi {
     /** The models its agents use or have used, the most recent first. OpenBot has no list to ask for, so another may exist. */
     models(): Promise<OpenBotModel[]>
     /**
-     * Only for a `reachable` agent. While it works, it takes effect after that. Null keeps the effort, or takes the usual one of the model.
+     * Only for a `reachable` agent. While it works, it takes effect after that. Null keeps the effort when the model has it, and takes the usual one of the model when not.
      * `conflict` when OpenBot refuses: its message then says which ones there are, in the language of OpenBot.
      */
     setModel(agentId: string, choice: OpenBotModel & { effort: string | null }): Promise<void>

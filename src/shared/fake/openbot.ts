@@ -1,4 +1,4 @@
-import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotModel, type OpenBotRoutine, type OpenBotState } from '../contract'
+import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotRoutine, type OpenBotState } from '../contract'
 
 const MINUTE = 60_000
 const FACES: Record<string, OpenBotAgent['avatar']> = {
@@ -16,7 +16,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const answered = new Set<string>()
   const sent = new Map<string, string>()
   const chats = new Map<string, OpenBotMessage[]>()
-  const models = new Map<string, OpenBotModel & { effort: string }>()
+  const models = new Map<string, Pick<OpenBotAgent, 'agent' | 'provider' | 'model' | 'effort'>>()
   let said = 0
   const unread = new Map([['b-mia', 1], ['b-sol', 2]])
   /** What the user changed in each routine. */
@@ -77,7 +77,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
           next: titles.slice(at + 1)
         }),
         agent('b-rex', 'Rex', 'Reviewer', {
-          agent: 'codex', provider: 'codex', state: answered.has('b-rex') ? 'working' : 'needs-input', since: began - 2 * MINUTE, task: 'Review the checkout branch', reachable: true,
+          agent: 'codex', provider: 'codex', model: 'gpt-6-luna', state: answered.has('b-rex') ? 'working' : 'needs-input', since: began - 2 * MINUTE, task: 'Review the checkout branch', reachable: true,
           requests: answered.has('b-rex') ? [] : [{
             kind: 'question', id: 'q-rex', questions: [
               { id: 'where', title: 'Comments', text: 'Should I leave comments on the pull request, or only tell you?', detail: null, multiple: false, options: [{ label: 'On the pull request', description: 'Everyone sees them.' }, { label: 'Only tell me', description: 'They stay in this chat.' }] },
@@ -89,7 +89,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
           question: answered.has('b-rex') ? null : 'Should I leave comments on the pull request, or only tell you?'
         }),
         agent('b-mia', 'Mia', 'Research', {
-          agent: 'opencode', provider: 'opencode', state: 'done', since: began - 35 * MINUTE, task: 'Compare three payment providers', steps: [step('mia-0', 'Compare the fees', began - 50 * MINUTE, 600)]
+          agent: 'opencode', provider: 'opencode', model: 'opencode/a-model-with-a-long-name-free', state: 'done', since: began - 35 * MINUTE, task: 'Compare three payment providers', steps: [step('mia-0', 'Compare the fees', began - 50 * MINUTE, 600)]
         }),
         agent('b-sol', 'Sol', '', { agent: null, provider: 'grok', state: 'failed', since: began - 3 * 60 * MINUTE, task: 'Draft the release post', failure: 'The provider reached its usage limit.' }),
         agent('b-ivy', 'Ivy', 'Releases', {
@@ -169,7 +169,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
     ]),
     setModel: (agentId, { provider, model, effort }) => act(agentId, () => {
       if (/\s|^x/.test(model)) throw new HiveError('conflict', `The model "${model}" is not available. Available models: claude-sonnet-5-5, claude-opus-5-6, claude-haiku-5-5, …`)
-      models.set(agentId, { provider, model, effort: effort ?? 'medium' })
+      models.set(agentId, { agent: (['claude', 'codex', 'opencode', 'antigravity'] as const).find((id) => id === provider) ?? null, provider, model, effort: effort ?? 'medium' })
     }),
     newChat: (agentId) => act(agentId, () => {
       if (state().agents.find((a) => a.id === agentId)?.state === 'working') throw new HiveError('conflict', 'Wait until it ends what it does and what is in its queue.')
