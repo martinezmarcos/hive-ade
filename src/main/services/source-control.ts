@@ -142,7 +142,7 @@ export const cleanMessage = (text: string): string =>
   text.trim().replace(/^```\w*\n([\s\S]*?)\n?```$/, '$1').replace(/^"([^"\n]*)"$/, '$1').trim()
 
 export class SourceControl {
-  /** Where Git keeps each checkout, by its folder. It does not move. */
+  /** Where Git keeps each checkout, by its folder. */
   private readonly folders = new Map<string, string>()
 
   constructor(private readonly deps: Deps) {}
@@ -167,7 +167,9 @@ export class SourceControl {
 
   private async operation(worktreeId: string): Promise<GitStatus['operation']> {
     const { path } = this.deps.locate(worktreeId)
-    const folder = this.folders.get(path) ?? resolve(path, (await this.run(worktreeId, ['rev-parse', '--git-dir'])).trim())
+    const known = this.folders.get(path)
+    // A worktree can be removed and made again in the same place.
+    const folder = known && (await access(join(known, 'HEAD')).then(() => true, () => false)) ? known : resolve(path, (await this.run(worktreeId, ['rev-parse', '--git-dir'])).trim())
     this.folders.set(path, folder)
     const marks = [
       ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert']

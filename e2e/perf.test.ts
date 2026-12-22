@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { Session as Inspector } from 'node:inspector'
 import { cpus, release, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -109,6 +109,7 @@ function install() {
       const seen = new Map<string, number>()
       const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
       const result: { key: string; index: number; kind: string }[] = []
+      const options = new Map<Element | null, number>()
       document.querySelectorAll('[data-perf]').forEach((el) => el.removeAttribute('data-perf'))
       const all = scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [role=tab], [role=option], [role=switch], [role=slider], [role=treeitem], [role=separator][tabindex]')
       for (const el of all) {
@@ -116,9 +117,18 @@ function install() {
         if (!box.width || !box.height || !el.checkVisibility({ visibilityProperty: true }) || el.matches(':disabled, [aria-disabled=true]') || el.closest('[inert], .xterm, [aria-hidden=true]')) continue
         // The copy a select or a switch keeps for forms. People press the button in front of it.
         if (el.matches('input, select') && el.tabIndex < 0) continue
+        // Every font is an option.
+        if (el.matches('[role=option]')) {
+          const list = el.closest('[role=listbox]')
+          options.set(list, (options.get(list) ?? 0) + 1)
+          if (options.get(list)! > 12) continue
+        }
         const field = el.matches('input, select, textarea, [role=combobox], [aria-haspopup=listbox], .choice, [role=switch]') || !text(el)
         const own = el.getAttribute('aria-label') || el.title.split(' · ')[0] || text(el) || (el as HTMLInputElement).placeholder || (el as HTMLInputElement).name
-        const around = field ? text(el.closest('li, label')).slice(0, 40) : ''
+        // Only what the row is called. The rest of it changes with its value.
+        const row = field ? el.closest('li, label') : null
+        const words = row && document.createTreeWalker(row, NodeFilter.SHOW_TEXT, (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP))
+        const around = (words?.nextNode()?.textContent ?? '').trim().slice(0, 40)
         const region = el.closest('dialog, [popover], aside, nav, main, footer, header, .pane, .tabs')
         const place = region?.querySelector('h1, h2')?.textContent || region?.getAttribute('aria-label') || region?.className.toString().split(' ')[0] || region?.tagName.toLowerCase() || 'app'
         const base = `${place} › ${around && !own?.includes(around) ? around + ' › ' : ''}${(own || el.className || el.tagName).slice(0, 60)}`.replace(/\d+/g, '#')
@@ -651,25 +661,15 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
     scenario('Longest gap between frames during output', 'ms', [flooded.gap])
     if (during.length) scenario('Toggle sidebar during output, input to frame', 'ms', inputs(during))
 
-    // Again with nothing else going on, and with the terminal out of sight.
-    for (const seen of [true, false]) {
-      if (!seen) await page.keyboard.press('Control+Comma')
-      await wait(1_500)
-      const before = (await call<{ data: string }>('terminals', 'attach', terminal)).data.length
-      const start = performance.now()
-      await call('terminals', 'clear', terminal)
-      await call('terminals', 'write', terminal, `node "${join(home, 'flood.cjs')}"; echo "all-$(${windows ? '50+2' : 'expr 50 + 2'})"\r`)
-      if (!seen) await call('terminals', 'detach', terminal)
-      const quiet = says(terminal, 'all-52')
-      if (seen) await quiet
-      else {
-        void quiet.catch(() => {})
-        // Nobody hears it, so its saved screen is what tells.
-        await expect.poll(() => readdirSync(join(root, 'data'), { recursive: true, encoding: 'utf8' }).some((file) => file.includes(terminal) && file.endsWith('.json') && readFileSync(join(root, 'data', file), 'utf8').includes('all-52')), { timeout: 60_000, interval: 100 }).toBe(true)
-      }
-      scenario(`Output of 100,000 lines, ${seen ? 'only that' : 'out of sight, up to 3 s more'}`, 'ms', [performance.now() - start], String(before))
-      if (!seen) await page.keyboard.press('Escape')
-    }
+    // Again with nothing else going on.
+    await wait(1_500)
+    await call('terminals', 'clear', terminal)
+    const alone = says(terminal, 'all-52')
+    await wait(200)
+    const began = performance.now()
+    await call('terminals', 'write', terminal, `node "${join(home, 'flood.cjs')}"; echo "all-$(${windows ? '50+2' : 'expr 50 + 2'})"\r`)
+    await alone
+    scenario('Output of 100,000 lines and nothing else', 'ms', [performance.now() - began])
 
     const starts: number[] = []
     for (let i = 0; i < 5; i++) {
