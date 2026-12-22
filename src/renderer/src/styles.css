@@ -335,12 +335,14 @@ p {
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 44px;
-  padding: 0 8px;
+  flex: none;
+  min-height: 32px;
+  margin-top: 8px;
+  padding: 0 2px 0 10px;
 }
 .side-heading h2 {
   flex: 1;
-  font-size: 1em;
+  font-size: 0.91em;
   font-weight: 600;
 }
 .project-list {
@@ -348,7 +350,10 @@ p {
   min-height: 0;
 }
 .project-group {
-  margin: 3px 0 10px;
+  margin-bottom: 2px;
+}
+.project-group:has(> .fold.open) {
+  margin-bottom: 8px;
 }
 .project-row,
 .tree-row {
@@ -396,7 +401,7 @@ p {
   background: var(--wash);
 }
 .tree-group {
-  margin: 4px 0 1px 7px;
+  margin: 2px 0 0 7px;
   border: 1px solid transparent;
   border-radius: 6px;
   padding: 2px 4px 5px;
@@ -428,7 +433,7 @@ p {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 2px 4px 22px;
+  padding: 0 4px 4px 24px;
   color: var(--faint);
   font-size: 0.86em;
 }
@@ -570,7 +575,6 @@ p {
   display: flex;
   padding: 0;
 }
-.pane-area:has(> .split) { padding: 5px }
 .split {
   display: grid;
   flex: 1;
@@ -583,10 +587,6 @@ p {
   overflow: hidden;
   position: relative;
   background: var(--smoked-surface);
-}
-.split > .pane {
-  border: 1px solid var(--line);
-  border-radius: var(--pane-radius);
 }
 .pane.focused {
   opacity: 1;
@@ -655,8 +655,20 @@ p {
 .terminal-host .xterm {
   height: 100%;
 }
+/* The card already frames the panes, so a split only draws the line between them.
+   The handle is wider than its track, to be easy to grab. */
 .split > .divider {
-  border-radius: 3px;
+  z-index: 2;
+  --split-line: linear-gradient(var(--line), var(--line)) center no-repeat;
+}
+.split > .divider.vertical {
+  margin: 0 -2px;
+  background: var(--split-line) / 1px 100%;
+}
+.split > .divider.horizontal {
+  width: 100%;
+  margin: -2px 0;
+  background: var(--split-line) / 100% 1px;
 }
 .split > .divider:is(:hover, :focus-visible) {
   background: var(--accent-ink);
@@ -3385,7 +3397,7 @@ button.link {
 .flow-tile { box-shadow: inset 0 1px 0 var(--line) }
 .view:not(.flow, .stats), .workspace > .empty, .home { background-color: var(--panel-surface) }
 .pane { background: rgb(from var(--shell) r g b / max(var(--smoke, 1), var(--panel-alpha), var(--term-alpha))) }
-.pane:not(.focused) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) calc((1 - var(--inactive)) * 30%), transparent) }
+.split > .pane.focused > .pane-heading { background: color-mix(in srgb, var(--ink) calc((1 - var(--inactive)) * 30%), transparent) }
 .pane, .view, .flow-main, .flow-extras, .flow-side > .flow-tile { animation: none }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1 }
 button:disabled, [aria-disabled=true] { opacity: 1; cursor: default }
@@ -3604,18 +3616,19 @@ button:disabled { box-shadow: none }
 
 /* In a low window the projects keep their room and the agents scroll. */
 .sidebar-agents { display: flex; flex-direction: column; max-height: max(44px, min(40%, 100% - 400px)); min-height: 0; flex: none }
-.sidebar-agents .side-heading { flex: none; padding: 0 5px }
-.sidebar-agents-heading { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 3px; text-align: left; min-height: 36px }
+.sidebar-agents-heading { display: flex; align-items: center; gap: 6px; width: calc(100% + 6px); min-width: 0; margin-left: -6px; padding: 0 6px; justify-content: flex-start; text-align: left; min-height: 26px }
 .sidebar-agents .side-heading h2 { min-width: 0; }
 .sidebar-agents-heading small { color: var(--muted); font-size: .8em; white-space: nowrap; }
 .sidebar-agent-list { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto }
 .sidebar-agent-list > .scroll-viewport { min-height: 0; flex: 0 1 auto }
 .sidebar-agent-row { transition: none; }
+/* Agents share the icon and text columns of the views above them. */
+.sidebar-agent-list .session-link { gap: 8px; padding: 0 9px; font-size: 1em; height: calc(var(--row-height) - 2px) }
 .sidebar-agent-row .openbot-face { flex: none }
 .sidebar-agent-name { flex: 1; min-width: 0 }
 .sidebar-agent-status { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--muted) }
 .sidebar-agent-unread { flex: none; color: var(--ink); background: var(--selected); border-radius: 8px; padding: 0 5px; font-size: .85em; font-variant-numeric: tabular-nums }
-.sidebar-agent-more { font-size: .85em; }
+.sidebar-agent-list .sidebar-agent-more { padding-left: 35px; font-size: .91em }
 
 .openbot-model { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .openbot-chat-meta .openbot-model { flex: 0 1 auto; }
