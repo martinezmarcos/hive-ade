@@ -236,13 +236,13 @@ export function App() {
           <Suspense fallback={<main className="view empty quiet" role="status">Loading…</main>}>
             {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : view === 'flow' ? <Flow /> : view === 'stats' ? <Stats /> : <Workspace w={w} light={light} />}
           </Suspense>
-          <div className="side-divider" inert={!inspecting}>
-            {side(false)}
-          </div>
-          <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
-            <Inspector view={ui.rightSidebar.view} w={w} />
-          </Slide>
         </div>
+        <div className="side-divider" inert={!inspecting}>
+          {side(false)}
+        </div>
+        <Slide className="right-slot" open={inspecting} width={ui.rightSidebar.width}>
+          <Inspector view={ui.rightSidebar.view} w={w} />
+        </Slide>
       </div>
       <footer className="status">
         <button

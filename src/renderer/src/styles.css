@@ -21,6 +21,9 @@ body,
   --modal-l: 14%;
   --line-opacity: 12%;
   --line: color-mix(in srgb, var(--ink) var(--line-opacity), transparent);
+  --frame-radius: 11px;
+  --pane-radius: 8px;
+  --frame-gap: 8px;
   /* Small ink veils keep text readable over the adaptive smoke. */
   --wash: rgb(0 0 0 / 5%);
   --hover: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -145,7 +148,7 @@ p {
   flex: none;
   display: flex;
   align-items: center;
-  padding: 0 8px 0 6px;
+  padding: 0 var(--frame-gap);
   gap: 5px;
 }
 /* Only empty parts move the window. A button inside a dragging area never gets its click. */
@@ -228,7 +231,7 @@ p {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 0 8px 0 6px;
+  padding: 0 var(--frame-gap);
 }
 .slide {
   flex: none;
@@ -263,7 +266,7 @@ p {
   transition: none;
 }
 .side-divider {
-  width: 5px;
+  width: var(--frame-gap);
   flex: none;
   overflow: hidden;
   transition: width var(--t) var(--ease);
@@ -275,12 +278,16 @@ p {
   display: flex;
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  overflow: hidden;
   background: transparent;
-  box-shadow: 0 1px 4px #0002;
 }
+.card,
+.projects,
+.inspector {
+  border: 1px solid var(--line);
+  border-radius: var(--frame-radius);
+  overflow: hidden;
+}
+.side-divider > .divider { width: 100%; border-radius: 4px }
 .divider {
   appearance: none;
   display: block;
@@ -322,7 +329,7 @@ p {
   flex: 1;
 }
 .projects {
-  padding: 0 5px 0 2px;
+  padding: 5px;
 }
 .side-heading {
   display: flex;
@@ -563,6 +570,7 @@ p {
   display: flex;
   padding: 0;
 }
+.pane-area:has(> .split) { padding: 5px }
 .split {
   display: grid;
   flex: 1;
@@ -575,6 +583,10 @@ p {
   overflow: hidden;
   position: relative;
   background: var(--smoked-surface);
+}
+.split > .pane {
+  border: 1px solid var(--line);
+  border-radius: var(--pane-radius);
 }
 .pane.focused {
   opacity: 1;
@@ -644,14 +656,13 @@ p {
   height: 100%;
 }
 .split > .divider {
-  background: var(--line);
+  border-radius: 3px;
 }
-.split > .divider:hover {
+.split > .divider:is(:hover, :focus-visible) {
   background: var(--accent-ink);
 }
 .inspector {
   background: transparent;
-  border-left: 1px solid var(--line);
 }
 .inspect-message {
   display: flex;
@@ -670,8 +681,12 @@ p {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 27px;
-  padding: 0 14px 0 8px;
+  flex: none;
+  height: 30px;
+  margin: var(--frame-gap);
+  padding: 0 10px 0 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--pane-radius);
   color: var(--muted);
   font-size: 0.83em;
   white-space: nowrap;
@@ -1969,7 +1984,8 @@ mark {
   display: grid;
   gap: 3px;
   flex: none;
-  padding: 8px 6px 0;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--line);
 }
 .side-nav button {
   width: 100%;
@@ -2723,7 +2739,7 @@ button.link {
   }
 }
 
-.project-footer { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-top: 1px solid var(--line); margin-top: 5px }
+.project-footer { display: flex; align-items: center; gap: 4px; padding: 5px 2px 0; border-top: 1px solid var(--line); margin-top: 5px }
 .project-footer .add-project { flex: 1; margin: 0; border: 0; border-radius: 6px }
 .settings { container-type: inline-size }
 .settings-search { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0 }
@@ -3359,7 +3375,6 @@ button.link {
 .flow-load-error, .flow-scroll > .flow-muted, .flow-dashboard > .flow-muted,
 .stats .view-head, .stats-card, .stats-agent, .stats .view-column > :not(.stats-metrics, .stats-wide) {
   background-color: var(--smoked-surface);
-  box-shadow: inset 0 1px 0 var(--line);
 }
 .stats-card, .stats-agent, .stats .view-column > :not(.stats-metrics, .stats-wide) {
   background: var(--panel-surface); border: 1px solid var(--line); border-radius: 8px;
@@ -3384,11 +3399,6 @@ button:disabled { box-shadow: none }
 .app .error { background: var(--shell) }
 .app .flow-worktree-row[aria-current=true], .app .flow-agent-switch button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--line) }
 .app .code .cm-selectionBackground { outline: 1px solid var(--line) }
-
-.titlebar, .status, .projects, .inspector, .pane, .view:not(.flow, .stats), .home {
-  box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
-}
-.pane:not(.focused) { box-shadow: inset 0 1px 0 var(--line), inset 0 0 0 1px color-mix(in srgb, var(--ink) calc((1 - var(--inactive)) * 30%), transparent) }
 
 /* The glider owns selection for tabs, inspector navigation and the picker.
    Other selected controls carry the same veil directly. */
