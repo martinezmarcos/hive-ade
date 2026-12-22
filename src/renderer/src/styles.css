@@ -3601,3 +3601,18 @@ button:disabled { box-shadow: none }
 .openbot-routines .openbot-run.failed { color: var(--red) }
 .openbot-routines .openbot-routine-buttons .flow-primary { background: var(--selected) }
 .openbot-routine-buttons .flow-button[aria-disabled=true] { opacity: .55; cursor: default }
+
+/* In a low window the projects keep their room and the agents scroll. */
+.sidebar-agents { display: flex; flex-direction: column; max-height: max(44px, min(40%, 100% - 400px)); min-height: 0; flex: none }
+.sidebar-agents .side-heading { flex: none; padding: 0 5px }
+.sidebar-agents-heading { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 3px; text-align: left; min-height: 36px }
+.sidebar-agents .side-heading h2 { min-width: 0; }
+.sidebar-agents-heading small { color: var(--muted); font-size: .8em; white-space: nowrap; }
+.sidebar-agent-list { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto }
+.sidebar-agent-list > .scroll-viewport { min-height: 0; flex: 0 1 auto }
+.sidebar-agent-row { transition: none; }
+.sidebar-agent-row .openbot-face { flex: none }
+.sidebar-agent-name { flex: 1; min-width: 0 }
+.sidebar-agent-status { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--muted) }
+.sidebar-agent-unread { flex: none; color: var(--ink); background: var(--selected); border-radius: 8px; padding: 0 5px; font-size: .85em; font-variant-numeric: tabular-nums }
+.sidebar-agent-more { font-size: .85em; }

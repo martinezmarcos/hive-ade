@@ -8,7 +8,7 @@ import { FlowQuestion, FlowStep, StateIcon } from './FlowActivity'
 import { Icon } from './Icons'
 import { OpenBotFace } from './OpenBotFace'
 import { groupOpenBotAgents, openBotAgents, openBotRowId, showsOpenBot } from '../state/openbotRules'
-import { clearOpenBotReveal, useOpenBotReveal } from '../state/openbot'
+import { clearOpenBotReveal, useOpenBotReveal, useOpenBotCurrent } from '../state/openbot'
 import { OpenBotRequests, SendToOpenBot } from './OpenBotActions'
 import { worktreeDraft } from '../state/openbotActions'
 import { OpenBotChat, emptyDraft, type ChatDraft } from './OpenBotChat'
@@ -55,6 +55,7 @@ const Worktrees = memo(function Worktrees({ groups, selected, userRowId, choose,
       <button className="flow-worktree-row" aria-current={selectedBot?.id === bot.id ? 'true' : undefined} onClick={() => chooseBot(bot)}>
         <StateIcon state={activityState(bot)}/>
         <span className="flow-row-label"><strong title={bot.name}>{bot.name}</strong><small className={'flow-tone ' + activityState(bot)} title={detail}>{detail}</small></span>
+        {!!bot.unread && <small className="sidebar-agent-unread" aria-label={bot.unread + ' unread'}>{bot.unread}</small>}
         <OpenBotFace avatar={bot.avatar}/>
       </button>
     </li>
@@ -200,6 +201,10 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
   const row = rows.find(r => r.id === resolved?.rowId)
   const agent = row?.agents.find(a => a.id === resolved?.agentId)
   const bot = bots.find(a => openBotRowId(a.id) === resolved?.rowId)
+  useEffect(() => {
+    useOpenBotCurrent.setState({ agentId: bot?.id ?? null })
+    return () => useOpenBotCurrent.setState({ agentId: null })
+  }, [bot?.id])
   const tiles = flowTiles(row, agent, rows, pulls, bot, bots, showsOpenBot(openbot))
   useEffect(() => {
     function tick() { if (!document.hidden) setNow(Date.now()) }
