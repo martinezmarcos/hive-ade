@@ -196,4 +196,4 @@ Checked in a browser on the fake backend, in both themes, at 390, 900 and 1440 p
 
 Pending messages poll delivery while visible and retain queued status until a matching chat message arrives. Failed delivery restores the draft when the composer is empty. Identified sends can coexist, and a null delivery uses the existing single-message fallback. Run messages show state and elapsed time, and long instructions fold. Routine notes appear individually. Flow and Automations share routine actions, in-place run confirmation and the Local scripts guide. Routine state follows the OpenBot snapshot.
 
-Checked in a browser on the fake backend, in both themes, at 390 and 1440 px: two equal messages in a row, a double click on Run, pausing, and runs in the chat and in Automations. Running a routine of a real OpenBot is not.
+Checked in a browser on the fake backend, in both themes, at 390 and 1440 px: two equal messages in a row, a double click on Run, pausing, and runs in the chat and in Automations. Sending, pausing, resuming and running were checked against a real OpenBot 0.92, through the main process and without the window.
