@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -107,6 +107,8 @@ export interface HiveApi {
     unwatch(): Promise<void>
     /** All the output of one step. Rejects with `not-found` when it is no longer kept. */
     log(agentId: string, stepId: string): Promise<StepLine[]>
+    /** The last `limit` messages, 1 to 500. It works for any agent, also while OpenBot is closed. */
+    chat(agentId: string, limit: number): Promise<OpenBotChat>
     /** Brings the app to the front, or starts it. It cannot be sent to one agent. */
     open(): Promise<void>
     /** Every question of the request by its id, with one or more labels, or what was typed. `conflict`: it is no longer pending. */

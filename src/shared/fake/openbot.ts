@@ -1,4 +1,4 @@
-import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotState } from '../contract'
+import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotState } from '../contract'
 
 const MINUTE = 60_000
 const FACES: Record<string, OpenBotAgent['avatar']> = {
@@ -15,12 +15,29 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   /** What the user answered or sent, by agent. */
   const answered = new Set<string>()
   const sent = new Map<string, string>()
+  const chats = new Map<string, OpenBotMessage[]>()
+  let said = 0
+  const line = (from: OpenBotMessage['from'], minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
+    id: `m-${++said}`, from, text, at: began - minutesAgo * MINUTE, by: null, progress: false, files: [], status: 'sent', ...rest
+  })
+  chats.set('b-ada', [
+    ...Array.from({ length: 40 }, (_, i) => line(i % 2 ? 'agent' : 'user', 3000 - i * 20, i % 2 ? `Done with batch ${(i + 1) / 2}. Nothing urgent.` : `Look at batch ${i / 2 + 1}`)),
+    line('user', 1500, 'Which issues should we fix first? The list is in the file.', { files: ['issues.csv'] }),
+    line('agent', 1499, 'Reading the list.', { progress: true }),
+    line('agent', 1498, 'Checking which ones have a duplicate.', { progress: true }),
+    line('agent', 1495, '## Fix first\n\n1. **Checkout totals**, reported 6 times. See [#412](https://example.com/412)\n2. `payments.retry()` gives up too soon\n\n```ts\nretry({ times: 1 }) // should be 3\n```\n\n| Issue | Reports |\n|---|---|\n| Totals | 6 |\n| Retry | 2 |'),
+    line('user', 1490, 'Good, do that every morning'),
+    line('note', 1489, 'The model changed for this chat.'),
+    line('user', 4, 'Sort the new issues and tell me what matters', { by: 'Morning triage' }),
+    line('agent', 3, 'I found 23 open issues, 6 of them new. Grouping them now.', { progress: true })
+  ])
+  chats.set('b-mia', [line('user', 50, 'Compare three payment providers'), line('agent', 35, 'The second one is cheaper above 1,000 payments a month.')])
 
   const step = (id: string, title: string, from: number, seconds: number, lines: string[] = [], status: AgentStep['status'] = 'done'): AgentStep => ({
     id, title, status, startedAt: from, endedAt: status === 'working' ? null : from + seconds * 1000, lines: lines.map((text) => ({ kind: 'text', text })), more: false
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
-    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, requests: [], ...rest
+    id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, chatVersion: chats.get(id)?.length ?? 0, requests: [], ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -96,9 +113,25 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
       if (!found) throw new HiveError('not-found', 'That step is gone.')
       return found.lines
     }),
+    chat: (agentId, limit) => deps.reply(() => {
+      if (!state().agents.some((a) => a.id === agentId)) throw new HiveError('not-found', 'That agent is gone.')
+      const all = chats.get(agentId) ?? []
+      return { messages: structuredClone(all.slice(-limit)), more: all.length > limit }
+    }),
     open: () => deps.reply(() => undefined),
     answer: (agentId) => act(agentId, () => answered.add(agentId)),
     decide: (agentId) => act(agentId, () => answered.add(agentId)),
-    send: (agentId, text) => act(agentId, () => sent.set(agentId, text))
+    send: (agentId, text) => act(agentId, () => {
+      const busy = state().agents.find((a) => a.id === agentId)?.state === 'working'
+      const message = { ...line('user', 0, text), at: deps.now(), status: busy ? 'queued' as const : 'sent' as const }
+      chats.set(agentId, [...(chats.get(agentId) ?? []), message])
+      if (busy) return
+      sent.set(agentId, text)
+      setTimeout(() => {
+        chats.set(agentId, [...chats.get(agentId)!, { ...line('agent', 0, `You said: ${text}`), at: deps.now() }])
+        sent.delete(agentId)
+        deps.emit(state())
+      }, 2500)
+    })
   }
 }
