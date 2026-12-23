@@ -184,7 +184,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
 
   return {
     system: {
-      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true, paintsWallpaper: false })),
+      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true, paintsWallpaper: false, blursWindows: false })),
       pickFolder: () => reply(() => `/home/dev/code/picked-${nextId++}`),
       openExternal: () => reply(() => undefined),
       readClipboard: () => reply(() => 'echo pasted'),

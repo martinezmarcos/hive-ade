@@ -22,7 +22,7 @@ const GPU_START_MS = 500
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow({ api, transparentWindow: transparent, paintsWallpaper, moved, refresh, shuttingDown }: Backend): void {
+function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, moved, refresh, shuttingDown }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -41,6 +41,7 @@ function createWindow({ api, transparentWindow: transparent, paintsWallpaper, mo
     }
   })
   window = created
+  setMaterial(created)
   const disconnect = connectWindow(ipcMain, created, api)
 
   // The window only ever shows our own page.

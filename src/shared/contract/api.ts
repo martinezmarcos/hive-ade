@@ -274,6 +274,8 @@ export type SystemInfo = {
   transparentWindow: boolean
   /** The window is opaque because the system cannot blur behind it. The page may paint the wallpaper itself. */
   paintsWallpaper: boolean
+  /** The system can blur the windows behind this one, when `appearance.glassShows` asks. It stops while Hive has no focus. */
+  blursWindows: boolean
 }
 
 /** In CSS px. `x` and `y` are from the corner of the display, and negative when the window goes past it. */

@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import type { Settings, SystemInfo } from '@shared/contract'
 import { contrastRatio, luminance, mixRgb, rgbFromHex, type RGB } from './color'
 import { glassPalette, shellRgb, rgbHex } from './glass'
-import { seesThrough, useWallpaper, type WallpaperMeasure } from './wallpaper'
+import { behind, seesThrough, useWallpaper, type WallpaperMeasure } from './wallpaper'
 
 export function textOnAccent(accent: string) {
   return luminance(rgbFromHex(accent)) > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff'
@@ -48,8 +48,8 @@ export function useAppearance(s: Settings, system: SystemInfo | null | undefined
   const a = s.appearance,
     t = s.terminal,
     light = a.theme === 'light' || (a.theme === 'system' && systemLight)
-  const wallpaper = useWallpaper()
-  const { alpha, shell, solid, smoke, modal, ink, background, contrastBackground, states } = appearanceGlass(s, light, seesThrough(system), wallpaper)
+  const wallpaper = behind(s, system, useWallpaper())
+  const { alpha, shell, solid, smoke, modal, ink, background, contrastBackground, states } = appearanceGlass(s, light, seesThrough(s, system), wallpaper)
   return {
     light,
     solid,

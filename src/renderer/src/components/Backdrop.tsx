@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { WindowPlacement } from '@shared/contract'
 import { hive } from '../api'
 import { usePicture } from '../state/wallpaper'
@@ -29,7 +29,17 @@ async function paint(canvas: HTMLCanvasElement, picture: Uint8Array, ratio: numb
 }
 
 /** Stays still on the display while the window moves over it, as if the window were glass. */
-export function Backdrop() {
+export function Backdrop({ onlyUnfocused }: { /** Windows blurs what is behind only for the window in use. */ onlyUnfocused: boolean }) {
+  const [focused, setFocused] = useState(() => document.hasFocus())
+  useEffect(() => {
+    const change = () => setFocused(document.hasFocus())
+    window.addEventListener('focus', change)
+    window.addEventListener('blur', change)
+    return () => {
+      window.removeEventListener('focus', change)
+      window.removeEventListener('blur', change)
+    }
+  }, [])
   const ref = useRef<HTMLCanvasElement>(null)
   const picture = usePicture()
   useEffect(() => {
@@ -54,5 +64,5 @@ export function Backdrop() {
     hive.system.placement().then((placement) => { if (live && !moved) place(placement) }, () => {})
     return () => { live = false; off() }
   }, [picture])
-  return <canvas ref={ref} className="backdrop" aria-hidden="true" />
+  return <canvas ref={ref} className="backdrop" data-hidden={onlyUnfocused && focused} aria-hidden="true" />
 }

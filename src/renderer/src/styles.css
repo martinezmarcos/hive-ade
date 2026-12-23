@@ -20,6 +20,11 @@ body,
   pointer-events: none;
   will-change: transform;
 }
+/* Only leaves slowly. Windows drops its blur at once, and grey would show. */
+.backdrop[data-hidden=true] {
+  opacity: 0;
+  transition: opacity 0.24s;
+}
 .app {
   --ink: #f5f6f7;
   --muted: #eceef0;

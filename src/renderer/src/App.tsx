@@ -29,7 +29,7 @@ import { connectUpdates } from './state/updates'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
-import { connectWallpaper } from './state/wallpaper'
+import { connectWallpaper, showsWindows } from './state/wallpaper'
 import { connectOpenBotReveal } from './state/openbot'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
@@ -182,7 +182,7 @@ export function App() {
   const inspecting = ui.rightSidebar.open && view === 'work'
   return (
     <>
-    {system.paintsWallpaper && !solid && <Backdrop />}
+    {system.paintsWallpaper && !solid && <Backdrop onlyUnfocused={showsWindows(settings, system)} />}
     <div
       className={'app ' + (light ? 'light' : 'dark')}
       data-glass={!solid}
