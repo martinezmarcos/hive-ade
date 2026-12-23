@@ -459,7 +459,31 @@ export type OpenBotRoutine = {
   nextRunAt: number | null
   lastRun: OpenBotRun | null
 }
-/** Several agents that work together. Read only: OpenBot takes no messages for it from outside. */
+/** `waiting`: for the tasks under it. `paused` also when OpenBot closed in the middle. */
+export type OpenBotTaskState = 'queued' | 'working' | 'waiting' | 'paused' | 'done' | 'failed' | 'cancelled'
+/** Work of a channel. The lead splits what the user asked into tasks for the others. */
+export type OpenBotTask = {
+  id: string
+  /** The task it is a part of. Null for what the user asked. */
+  parentId: string | null
+  /** Who has to do it. It may not be a member any more. */
+  agentId: string
+  /** The first line of `text`. */
+  title: string
+  text: string
+  /** What it has to give back. May be empty. */
+  expected: string
+  state: OpenBotTaskState
+  error: string | null
+  /** Tasks of the same channel that have to end before it begins. */
+  after: string[]
+  /** Of its last try. Null before it. Unix ms. */
+  startedAt: number | null
+  endedAt: number | null
+  /** How many times it was given to somebody. More than 1 was tried again. */
+  tries: number
+}
+/** Several agents that work together. Read only: OpenBot takes no messages for it from outside, only for each agent. */
 export type OpenBotChannel = {
   id: string
   name: string
@@ -467,6 +491,12 @@ export type OpenBotChannel = {
   about: string
   members: string[]
   leadId: string | null
+  /** Members at work for it now. */
+  working: string[]
+  /** Its last tasks, oldest first. A parent comes before its parts. */
+  tasks: OpenBotTask[]
+  /** Answers in it that were read neither in OpenBot nor in Hive. 0 when that is not known. */
+  unread: number
   /** Of its last message. Unix ms, 0 without any. */
   at: number
   /** Changes when its chat does: read it again with `openbot.channel`. */

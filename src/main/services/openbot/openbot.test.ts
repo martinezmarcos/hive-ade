@@ -434,12 +434,62 @@ describe('OpenBot', () => {
     expect((await api.thread('side', 9)).messages).toMatchObject([{ from: 'agent', text: 'On the side' }])
     expect((await api.chat('ada', 9)).messages).toMatchObject([{ from: 'new-chat', text: 'Cleared' }])
     expect(await api.models()).toEqual([{ provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt' }, { provider: 'claude', model: 'haiku' }])
+    // A version without tasks still has its channels.
+    expect(state.channels[0]).toMatchObject({ tasks: [], working: [], unread: 0 })
     await expect(api.channel('nope', 9)).rejects.toMatchObject({ code: 'not-found' })
     await expect(api.thread('thread-ada', 9)).rejects.toMatchObject({ code: 'not-found' })
     run(`update projection_channel_messages set message_json = replace(message_json, 'Done', 'Done!') where sequence = 5`)
     expect((await api.watch()).channels[0]!.chatVersion).not.toBe(state.channels[0]!.chatVersion)
     running = false
     expect((await start().api.watch()).threads[0]!.state).toBe('stopped')
+  })
+
+  it('reads who does what in a channel, and what was not read', async () => {
+    create()
+    agent('ada')
+    agent('leo')
+    db.exec(`create table projection_channels (channel_id text, channel_json text);
+      create table projection_channel_messages (channel_id text, message_id text, sequence integer, message_json text);
+      create table projection_channel_reads (channel_id text, member_id text, through_sequence integer);
+      create table projection_channel_tasks (task_id text, channel_id text, task_json text);
+      create table projection_channel_assignments (assignment_id text, channel_id text, task_id text, delivery_id text, assignment_json text)`)
+    run('insert into projection_channels values (?, ?)', 'build', JSON.stringify({ id: 'build', name: 'Build', members: [{ agentId: 'ada' }, { agentId: 'leo' }], leadAgentId: 'ada' }))
+    const say = (sequence: number, kind: string, body: object) =>
+      run('insert into projection_channel_messages values (?, ?, ?, ?)', 'build', `c${sequence}`, sequence, JSON.stringify({ author: { kind, id: 'leo' }, message: { id: `c${sequence}`, createdAt: ago(9), author: 'assistant', text: 'x', ...body } }))
+    say(1, 'agent', {})
+    say(2, 'agent', { itemType: 'commentary' })
+    say(3, 'member', { author: 'user' })
+    say(4, 'agent', {})
+    say(5, 'agent', { itemType: 'agentMessage' })
+    const task = (id: string, parentTaskId: string | null, ownerAgentId: string, taskState: string, more = {}) =>
+      run('insert into projection_channel_tasks values (?, ?, ?)', id, 'build', JSON.stringify({ id, parentTaskId, ownerAgentId, state: taskState, instruction: `Do ${id}\n\nAll of it`, expectedResult: 'A list', error: null, dependencies: [], ...more }))
+    task('lost', 'gone', 'leo', 'completed')
+    task('root', null, 'ada', 'waiting', { dependencies: ['back', 'front'] })
+    task('back', 'root', 'leo', 'running')
+    task('front', 'root', 'leo', 'queued', { dependencies: ['back'] })
+    task('new', 'root', 'leo', 'a-state-of-tomorrow')
+    turn('t-back', 'leo')
+    run(`insert into projection_deliveries (delivery_id, turn_id) values ('d-back', 't-back')`)
+    const give = (id: string, agentId: string, assignmentState: string, delivery: string | null) =>
+      run('insert into projection_channel_assignments values (?, ?, ?, ?, ?)', id, 'build', 'back', delivery, JSON.stringify({ agentId, state: assignmentState }))
+    give('a1', 'ada', 'failed', null)
+    give('a2', 'leo', 'running', 'd-back')
+
+    const { api } = start()
+    const channel = (await api.watch()).channels[0]!
+    expect(channel).toMatchObject({ working: ['leo'], unread: 0 })
+    expect(channel.tasks.map((t) => [t.id, t.parentId, t.agentId, t.state, t.after, t.tries])).toEqual([
+      ['root', null, 'ada', 'waiting', [], 0], ['back', 'root', 'leo', 'working', [], 2], ['front', 'root', 'leo', 'queued', ['back'], 0], ['new', 'root', 'leo', 'waiting', [], 0]
+    ])
+    expect(channel.tasks[1]).toMatchObject({ title: 'Do back', text: 'Do back\n\nAll of it', expected: 'A list', startedAt: Date.parse(ago(5)), endedAt: null })
+
+    // Never opened says nothing. After that, only answers count, and each account has its own mark.
+    run(`insert into projection_channel_reads values ('build', 'me', 1), ('build', 'local', 0)`)
+    expect((await api.watch()).channels[0]!.unread).toBe(2)
+    await api.markRead('build', 4)
+    expect((await api.watch()).channels[0]!.unread).toBe(1)
+    running = false
+    expect((await start().api.watch()).channels[0]).toMatchObject({ working: [], tasks: [{ state: 'waiting' }, { state: 'paused' }, {}, {}] })
   })
 
   it('says when a chat has something new', async () => {
