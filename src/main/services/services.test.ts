@@ -391,9 +391,10 @@ stty -echo
 say() { printf '\\033]7501;state=%s\\033\\\\' "$1"; }
 say idle
 while read -r line; do
+  # Before it is noted, because the test goes on as soon as it is.
+  [ "$line" = paste-on ] && printf '\\033[?2004h'
   printf '%s\\n' "$line" >> ${opencode}.got
   case "$line" in
-    paste-on) printf '\\033[?2004h';;
     *201~) say working;;
     free) say idle;;
     ask) say blocked;;
