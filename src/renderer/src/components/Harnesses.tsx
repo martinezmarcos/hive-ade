@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { useData } from '../state/data'
-import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors } from '../state/harnessRules'
+import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, modelName, modelOptions, USUAL_MODELS } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
 import { selected } from '../state/projects'
@@ -34,6 +34,9 @@ export function Harnesses() {
   const [asking, setAsking] = useState(false)
   const [memberOpen, setMemberOpen] = useState<number | null>(null)
   const [validateMembers, setValidateMembers] = useState(false)
+  const [models, setModels] = useState(USUAL_MODELS)
+  // The aliases stay when it cannot say, and they work.
+  useEffect(() => { hive.harnesses.models().then(setModels, () => {}) }, [])
   const form = useRef<HTMLFormElement>(null)
   const focus = (selector: string) => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(selector)?.focus())
   const closeMember = () => {
@@ -135,9 +138,9 @@ export function Harnesses() {
             <label>Instructions<textarea rows={12} required maxLength={MAX_INSTRUCTIONS} value={draft.instructions} onChange={e => set({ instructions: e.target.value })} />
               {draft.instructions.length >= MAX_INSTRUCTIONS * 0.9 && <small className="view-note">{draft.instructions.length} / {MAX_INSTRUCTIONS}</small>}
             </label>
-            <label>Model<input list="harness-models" placeholder="The usual one" value={draft.model ?? ''} onChange={e => set({ model: e.target.value || null })} />
-              <datalist id="harness-models">{['opus', 'sonnet', 'haiku', 'fable'].map(model => <option key={model} value={model} />)}</datalist>
-            </label>
+            <fieldset><legend>Model</legend>
+              <Choice label="Model" value={draft.model ?? ''} options={modelOptions(models, draft.model, 'The usual one')} onChange={model => set({ model: model || null })} />
+            </fieldset>
             <fieldset><legend>Can edit files</legend>
               <Toggle label="Can edit files" on={draft.canEdit} onChange={canEdit => set({ canEdit })} />
               {!draft.canEdit && <p className="view-note">It can still run commands, and those can write files.</p>}
@@ -146,7 +149,7 @@ export function Harnesses() {
               <p className="view-note">{draft.members.length ? 'The lead talks with you, calls the others when it helps, and can do everything itself.' : 'Alone for now. With members, this harness leads them, and can still do everything itself.'}</p>
               {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
               {!!draft.members.length && <div className="harness-tree">
-              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model || 'Your model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
+              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Your model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
               {draft.members.map((member, index) => {
                 const errors = validateMembers ? memberErrors(draft.members, index) : null
                 const expanded = memberOpen === index
@@ -156,7 +159,7 @@ export function Harnesses() {
                     <span className="harness-member-text"><strong>{member.name || 'New member'}</strong>{!expanded && <small>{member.description}</small>}
                       {!expanded && errors && Object.values(errors).some(Boolean) && <small className="form-error">Needs attention</small>}
                     </span>
-                    <span className="harness-tags"><span>{member.model || 'Lead’s model'}</span>{(!draft.canEdit || !member.canEdit) && <span>Read only</span>}</span>
+                    <span className="harness-tags"><span>{member.model ? modelName(models, member.model) : 'Lead’s model'}</span>{(!draft.canEdit || !member.canEdit) && <span>Read only</span>}</span>
                     <Icon name="down" size={13} />
                   </button>
                   {expanded && <div className="harness-member-edit" data-member-edit={index}>
@@ -173,11 +176,10 @@ export function Harnesses() {
                       {member.instructions.length >= MAX_MEMBER_INSTRUCTIONS * 0.9 && <small className="view-note">{member.instructions.length} / {MAX_MEMBER_INSTRUCTIONS}</small>}
                       {errors?.instructions && <small id={`member-${index}-instructions-error`} className="form-error">{errors.instructions}</small>}
                     </label>
-                    <div className="harness-member-pair"><label>Model<input list="harness-models" placeholder="The lead’s" value={member.model ?? ''} aria-invalid={!!errors?.model} aria-describedby={errors?.model ? `member-${index}-model-error` : undefined}
-                      onChange={e => updateMember(index, { model: e.target.value || null })} />
-                      {errors?.model && <small id={`member-${index}-model-error`} className="form-error">{errors.model}</small>}
-                    </label>
-                    <div className="harness-member-permissions"><span>Can edit files</span>
+                    <div className="harness-member-pair"><div className="harness-member-field"><span>Model</span>
+                      <Choice label="Model" value={member.model ?? ''} options={modelOptions(models, member.model, 'The lead’s')} onChange={model => updateMember(index, { model: model || null })} />
+                    </div>
+                    <div className="harness-member-field"><span>Can edit files</span>
                       <Toggle label="Can edit files" on={member.canEdit} onChange={canEdit => updateMember(index, { canEdit })} />
                     </div></div>
                     <div className="harness-member-actions"><button type="button" onClick={closeMember}>Close</button>
@@ -195,7 +197,7 @@ export function Harnesses() {
                 </>)}><Icon name="add" size={14} />Add member</button>
               {draft.members.length >= MAX_MEMBERS && <p className="view-note">A team can have up to {MAX_MEMBERS} members.</p>}
             </fieldset>
-            <label>Checks<textarea className="harness-commands" rows={4} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
+            <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
               <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.{!!checkCount(draft.checks) && draft.canEdit && draft.members.some(m => m.canEdit) && ' They also run when a member that edits is done.'}</small>
             </label>
             {!!checkCount(draft.checks) && <fieldset><legend>Retries</legend>

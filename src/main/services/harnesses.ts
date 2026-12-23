@@ -136,6 +136,7 @@ type Deps = {
   emit: Emit
   hasProject: (id: string) => boolean
   inUse: (id: string) => boolean
+  models: HiveApi['harnesses']['models']
 }
 
 /** Roles for Claude Code. It stays the user's own CLI: a harness is only how it is started. */
@@ -211,6 +212,7 @@ export class Harnesses {
       if (!this.find(id)) throw new HiveError('not-found', 'That harness no longer exists.')
       if (this.deps.inUse(id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
       this.set(this.deps.store.value.filter((h) => h.id !== id))
-    }
+    },
+    models: () => this.deps.models()
   }
 }

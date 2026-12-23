@@ -1,4 +1,4 @@
-import { MAX_MEMBER_INSTRUCTIONS, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput } from '@shared/contract'
+import { MAX_MEMBER_INSTRUCTIONS, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel } from '@shared/contract'
 
 export function fittingHarnesses(harnesses: Harness[], projectId: string | undefined, claudeAvailable: boolean) {
   return projectId && claudeAvailable ? harnesses.filter(h => h.projectId === null || h.projectId === projectId) : []
@@ -10,6 +10,19 @@ export function harnessDraft(source?: HarnessInput | Harness, duplicate = false)
   }
   return { name: duplicate ? name + ' copy' : name, description, projectId, instructions, model, canEdit, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
 }
+
+/** Aliases that every Claude Code takes, for when it does not say which models it has. */
+export const USUAL_MODELS: HarnessModel[] = [
+  { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }, { id: 'fable', name: 'Fable' }
+]
+export const modelName = (models: HarnessModel[], id: string) => models.find(m => m.id === id)?.name ?? id
+
+/** One that was saved and is no longer offered stays, so opening a harness never changes it. */
+export const modelOptions = (models: HarnessModel[], chosen: string | null, none: string) => [
+  { value: '', label: none },
+  ...models.map(m => ({ value: m.id, label: m.name })),
+  ...(chosen && !models.some(m => m.id === chosen) ? [{ value: chosen, label: chosen }] : [])
+]
 
 export const draftChanged = (initial: HarnessInput, draft: HarnessInput) =>
   JSON.stringify(harnessDraft(initial)) !== JSON.stringify(harnessDraft(draft))
@@ -48,7 +61,6 @@ export function memberErrors(members: HarnessMember[], index: number) {
   return {
     name: !member.name.trim() ? 'Enter a name.' : !name ? 'Use a name with letters or numbers.' : member.name.trim().length > 40 ? 'Use up to 40 characters.' : members.some((other, i) => i < index && callName(other.name) === name) ? 'This name is already used.' : undefined,
     description: !member.description.trim() ? 'Say when to call it.' : member.description.trim().length > 200 ? 'Use up to 200 characters.' : undefined,
-    instructions: !member.instructions.trim() ? 'Enter instructions.' : member.instructions.trim().length > MAX_MEMBER_INSTRUCTIONS ? `Use up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined,
-    model: member.model !== null && !/^[\w@][\w.:@/\[\]-]{0,99}$/.test(member.model.trim()) ? 'Enter a valid model name.' : undefined
+    instructions: !member.instructions.trim() ? 'Enter instructions.' : member.instructions.trim().length > MAX_MEMBER_INSTRUCTIONS ? `Use up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
   }
 }

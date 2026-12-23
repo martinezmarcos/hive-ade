@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, Harness, HarnessInput, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, Harness, HarnessInput, HarnessModel, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -243,6 +243,8 @@ export interface HiveApi {
     save(id: string | null, input: HarnessInput): Promise<Harness>
     /** Rejects with `conflict` while an open terminal works with it. */
     remove(id: string): Promise<void>
+    /** Asks Claude Code, in about a second. Rejects when it is not installed or does not say; its aliases work anyway. */
+    models(): Promise<HarnessModel[]>
   }
   updates: {
     get(): Promise<UpdateState>

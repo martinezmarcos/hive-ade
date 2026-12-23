@@ -717,7 +717,11 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         reply(() => {
           if ([...terminals.values()].some((t) => t.info.harness?.id === id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
           setHarnesses(harnesses.filter((h) => h.id !== id))
-        })
+        }),
+      models: () => reply(() => [
+        { id: 'opus', name: 'Opus 5.6' }, { id: 'sonnet', name: 'Sonnet 5.6' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'haiku', name: 'Haiku 5.5' },
+        { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' }
+      ])
     },
     updates: {
       get: () => reply(() => update),

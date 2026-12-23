@@ -238,6 +238,8 @@ Harness drafts copy members independently of presets and saved harnesses. The fo
 
 Team rows show their member names and launch menus include the lead in the team count. Team presets precede the single-agent presets. Member edit preferences are retained when the lead is read-only; the form explains the effective restriction.
 
+The model of the lead and of each member is chosen in the same select as the rest of the app. `harnesses.models()` asks the installed Claude Code what it offers to the active account; until it answers, or when it cannot, the aliases that always work are there. A saved model that is no longer offered stays as an option.
+
 The form draws the team as a tree, with the lead on top, after the settings of the lead itself. Lists and presets show the same people as labels.
 
 Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a team from its preset, adding, validating and removing a member with the focus where it belongs, saving and opening it. Not checked: reduced motion.

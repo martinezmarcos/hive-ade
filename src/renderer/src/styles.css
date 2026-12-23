@@ -2454,6 +2454,9 @@ button.link {
     color: var(--faint);
   }
 }
+/* As the thumb of ScrollArea. `scrollbar-width` would bring the arrows of the system. */
+:is(.choice-list, .harness-form textarea)::-webkit-scrollbar { width: 6px }
+:is(.choice-list, .harness-form textarea)::-webkit-scrollbar-thumb { border-radius: 4px; background: color-mix(in srgb, var(--ink) 30%, transparent) }
 .choice-list {
   margin: 0;
   padding: 4px;
@@ -2462,7 +2465,6 @@ button.link {
   max-width: calc(100vw - 12px);
   overflow-wrap: anywhere;
   overflow-y: auto;
-  scrollbar-width: thin;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--shell);
@@ -3757,10 +3759,10 @@ button:disabled { box-shadow: none }
 .harness-member-edit label { display: block; margin-bottom: 12px; font-weight: 550; }
 .harness-member-edit label > * { margin-top: 6px; font-weight: 400; }
 .harness-member-edit .form-error { display: block; padding: 0; }
-.harness-member-pair { display: flex; flex-wrap: wrap; gap: 0 24px; }
-.harness-member-pair > label { flex: 1 1 180px; }
-.harness-member-permissions { font-weight: 550; margin-bottom: 12px; }
-.harness-member-permissions > span { display: block; margin-bottom: 13px; }
+.harness-member-pair { display: flex; flex-wrap: wrap; gap: 0 32px; }
+.harness-member-field { min-width: 0; margin-bottom: 12px; }
+.harness-member-field > span { display: block; margin-bottom: 6px; font-weight: 550; }
+.harness-member-field > .toggle { margin-top: 6px; }
 .harness-member-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-form :is(.harness-add-member, .harness-member-actions button) { border: 1px solid var(--line); padding: 5px 10px; }
 .harness-add-member { margin-top: 9px; }

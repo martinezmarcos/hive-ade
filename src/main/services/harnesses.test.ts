@@ -25,7 +25,7 @@ const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'S
 const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
-  hasProject: (id) => id === 'p-1' || id === 'p-2', inUse: () => inUse
+  hasProject: (id) => id === 'p-1' || id === 'p-2', inUse: () => inUse, models: async () => []
 })
 
 describe('harnesses', () => {
