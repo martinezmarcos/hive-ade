@@ -2,17 +2,26 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { HiveError, MAX_INSTRUCTIONS, type Harness, type HiveApi } from '@shared/contract'
+import { HiveError, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
 import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
 import type { Env } from './shell-env'
 
+// It becomes an argument, where a leading dash would be a flag.
+const model = z.string().trim().regex(/^[\w@][\w.:@/[\]-]{0,99}$/).nullable()
+/** How the lead calls a member. */
+const callName = (name: string): string => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const member = z.object({
+  name: z.string().trim().min(1).max(40).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(200),
+  instructions: z.string().trim().min(1).max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
+})
 const input = z.object({
   name: z.string().trim().min(1).max(60), description: z.string().trim().max(200), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
-  // It becomes an argument, where a leading dash would be a flag.
-  model: z.string().trim().regex(/^[\w@][\w.:@/[\]-]{0,99}$/).nullable(),
-  canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(4000), retries: z.number().int().min(0).max(5)
+  model,
+  canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(4000), retries: z.number().int().min(0).max(5),
+  // Saved before there were teams, it has none.
+  members: z.array(member).max(MAX_MEMBERS).refine((all) => new Set(all.map((one) => callName(one.name))).size === all.length, 'Two members have the same name.').default([])
 })
 const harness = input.extend({ id: z.string().min(1).max(200) })
 /** Drops broken entries one by one, so a single bad record never takes the rest with it. */
@@ -47,6 +56,26 @@ if [ "$1" = start ]; then
   # A conversation that goes on keeps what was not checked yet.
   [ -f "$state.files" ] || files > "$state.files"
   exit 0
+fi
+
+if [ "$1" = member ]; then
+  # Only a pass is remembered: what a member could not fix is for the turn of the lead to face.
+  tries=0
+  if printf '%s' "$input" | grep -q '"stop_hook_active": *true'; then tries=$(cat "$state.member" 2>/dev/null || echo 0); fi
+  now=$(files)
+  if [ -n "$now" ] && [ "$now" = "$(cat "$state.files" 2>/dev/null)" ]; then exit 0; fi
+  say working running
+  output=$(sh -ec "$HIVE_HARNESS_CHECKS" 2>&1 </dev/null)
+  code=$?
+  say working
+  if [ $code -eq 0 ]; then files > "$state.files"; exit 0; fi
+  if [ "$tries" -ge "$HIVE_HARNESS_RETRIES" ]; then echo 0 > "$state.member"; exit 0; fi
+  echo $((tries+1)) > "$state.member"
+  {
+    echo "The checks of this team failed with exit code $code. Fix the cause, without weakening the checks. If you cannot, say why."
+    printf '%s\\n' "$output" | tail -c 6000
+  } >&2
+  exit 2
 fi
 
 # They may be in the middle of a change. The turn after them is checked.
@@ -84,7 +113,21 @@ say working
 exit 2
 `
 
+/** The same for every team, so that instructions only have to say what each one is for. */
+const leading = (members: HarnessMember[]): string => `You lead a team. Its members, that you call with the Agent tool:
+${members.map((one) => `- ${callName(one.name)}${one.canEdit ? ' (edits files)' : ''}: ${one.description}`).join('\n')}
+
+How the team works:
+- You are in charge, and you can do everything yourself. Do small things alone: each call costs time and tokens.
+- A member does not see this conversation. Give it the goal, the files, the limits and what to give back. Give a reviewer the request and the diff, not your opinion of them.
+- Those that only read can work at the same time. Only one edits at a time, you included, and nobody reviews files while they change.
+- When a member already knows the work, go on with it instead of calling a new one.
+- Check what they say before you rely on it. After two rounds of fixes, stop and tell the user what is left.`
+const ENDING = 'You are a member of a team. Its lead reads only your last message: up to 30 lines with what you did or found, the files, what you ran, and what is still open.'
+
 const quote = (path: string): string => `'${path.replaceAll('\\', '/').replaceAll("'", "'\\''")}'`
+
+const EDITING = ['Edit', 'Write', 'NotebookEdit']
 
 type Deps = {
   store: JsonFile<Harness[]>
@@ -111,19 +154,27 @@ export class Harnesses {
     const found = this.find(id)
     // Without it, one that must not edit would come back able to.
     if (!found) throw new HiveError('not-found', 'The harness of this terminal no longer exists.')
-    const { name, instructions, model, canEdit, checks, retries } = found
+    const { name, instructions, model, canEdit, checks, retries, members } = found
     const about = [
       `The user started you in Hive with a role of their own, "${name}". Its instructions:`,
       instructions,
+      ...(members.length ? [leading(members)] : []),
       ...(checks ? [`When you end a turn that changed files, Hive runs these commands and gives you back what fails, so there is no need to run them all yourself before that:\n${checks}`] : [])
     ].join('\n\n')
+    const editors = canEdit ? members.filter((one) => one.canEdit).map((one) => callName(one.name)) : []
+    const team = Object.fromEntries(members.map((one) => [callName(one.name), {
+      description: one.description, prompt: `${one.instructions}\n\n${ENDING}`, ...(one.model && { model: one.model }),
+      // They do not call others: only the lead knows who is at work.
+      disallowedTools: ['Agent', 'Task', ...(one.canEdit ? [] : EDITING)]
+    }]))
     return {
-      args: ['--append-system-prompt', about, ...(model ? ['--model', model] : [])],
+      args: [...(members.length ? ['--agents', JSON.stringify(team)] : []), '--append-system-prompt', about, ...(model ? ['--model', model] : [])],
       env: checks ? { HIVE_HARNESS_STATE: join(this.deps.dir, terminalId), HIVE_HARNESS_CHECKS: checks.replaceAll('\r\n', '\n'), HIVE_HARNESS_RETRIES: String(retries) } : {},
       settings: {
         start: checks ? `sh ${quote(this.script)} start` : null, stop: checks ? `sh ${quote(this.script)} stop` : null,
         // A rule and not a flag: it also holds with full access.
-        deny: canEdit ? [] : ['Edit', 'Write', 'NotebookEdit']
+        deny: canEdit ? [] : EDITING,
+        members: checks && editors.length ? { stop: `sh ${quote(this.script)} member`, names: editors } : null
       }
     }
   }
@@ -142,7 +193,10 @@ export class Harnesses {
     save: async (id, value) => {
       const parsed = input.safeParse(value)
       if (!parsed.success) {
-        const field = parsed.error.issues[0]?.path[0]
+        const [issue] = parsed.error.issues
+        const [field, , part] = issue?.path ?? []
+        if (field === 'members') throw new HiveError('invalid', issue!.code === 'too_big' && !part ? `A team can have up to ${MAX_MEMBERS} members.` : issue!.code === 'custom' && !part ? issue!.message
+          : part === 'model' ? 'That is not the name of a model.' : part === 'instructions' && issue!.code === 'too_big' ? `The instructions of a member can have up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : 'Give each member a name, what it is for, and instructions.')
         throw new HiveError('invalid', field === 'model' ? 'That is not the name of a model.' : field === 'instructions' && value?.instructions?.trim() ? `The instructions can have up to ${MAX_INSTRUCTIONS} characters.` : 'Give it a name and instructions.')
       }
       const { projectId } = parsed.data

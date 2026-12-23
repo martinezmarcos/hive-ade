@@ -223,3 +223,13 @@ The Harnesses view follows the Automations layout and watches the harness snapsh
 The Review send picker creates agents through `ReviewTarget`, which has no harnessId. Please add optional harnessId to its new-agent target if harnesses should be available there. The existing closed-tab fallback can recreate a terminal after the backend no longer knows its ID. `ClosedTab.terminals` does not carry a harnessId, so please extend the contract if that fallback should preserve a harness too. Continuations use the existing continueFrom path.
 
 Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: creating one from a preset, discarding, opening it, and its checks running and passing. The end-to-end test does it in the real app with a stand-in for Claude Code.
+
+### Harness teams
+
+Harness drafts copy members independently of presets and saved harnesses. The form edits one member in place at a time, with focus on the name of a new member. Escape closes the open member before the existing discard flow. Removing a member edits the draft only. Copies take the five member fields from another saved harness, without its own team or checks. Member name validation follows the runtime's normalized call names, so case, accents and punctuation cannot produce colliding members. Save reveals the first invalid member and focuses its first invalid field.
+
+Team rows show their member names and launch menus include the lead in the team count. Team presets precede the single-agent presets. Member edit preferences are retained when the lead is read-only; the form explains the effective restriction.
+
+The form draws the team as a tree, with the lead on top, after the settings of the lead itself. Lists and presets show the same people as labels.
+
+Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a team from its preset, adding, validating and removing a member with the focus where it belongs, saving and opening it. Not checked: reduced motion.

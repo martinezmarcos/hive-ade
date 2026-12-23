@@ -210,6 +210,19 @@ export type TerminalInfo = {
 /** `failed`: it used every retry and they still do not pass. */
 export type HarnessChecks = 'running' | 'passed' | 'failed'
 
+/** Somebody a harness can give work to. It starts without the conversation, and gives back one answer. */
+export type HarnessMember = {
+  /** Unique in its team. */
+  name: string
+  /** What it is for: the lead reads it to decide whom to call. */
+  description: string
+  /** Up to `MAX_MEMBER_INSTRUCTIONS`. */
+  instructions: string
+  /** Null is the model of the lead. */
+  model: string | null
+  /** As in `HarnessInput`. When the harness itself cannot edit, neither can its members. */
+  canEdit: boolean
+}
 export type HarnessInput = {
   name: string
   /** One line for lists. */
@@ -226,6 +239,8 @@ export type HarnessInput = {
   checks: string
   /** How many times it is sent back to fix what fails, 0 to 5. 0 only tells the user. */
   retries: number
+  /** With any, the harness leads a team: it can do everything itself and calls them when it helps. Up to `MAX_MEMBERS`. */
+  members: HarnessMember[]
 }
 export type Harness = HarnessInput & { id: string }
 

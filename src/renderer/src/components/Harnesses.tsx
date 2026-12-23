@@ -1,8 +1,8 @@
-import { useState } from 'react'
-import { HARNESS_PRESETS, MAX_INSTRUCTIONS, type Harness, type HarnessInput } from '@shared/contract'
+import { useRef, useState } from 'react'
+import { HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { useData } from '../state/data'
-import { checkCount, draftChanged, harnessDraft } from '../state/harnessRules'
+import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, teamLeadLabel } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
 import { selected } from '../state/projects'
@@ -12,11 +12,18 @@ import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
 import { LoadNote } from './LoadNote'
-import { Menu } from './Menu'
+import { Menu, openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
 
 type Editing = { id: string | null; initial: HarnessInput }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/** Who leads and who is led, at a glance. */
+function TeamLine({ team }: { team: HarnessInput }) {
+  return <span className="harness-team-line" role="img" aria-label={teamLeadLabel(team)}>
+    <span className="lead">Lead</span>{team.members.map((m, i) => <span key={i}>{m.name}</span>)}
+  </span>
+}
 
 export function Harnesses() {
   const { harnesses, loaded, failure } = useHarnesses()
@@ -29,10 +36,33 @@ export function Harnesses() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(false)
+  const [memberOpen, setMemberOpen] = useState<number | null>(null)
+  const [validateMembers, setValidateMembers] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  const focus = (selector: string) => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(selector)?.focus())
+  const closeMember = () => {
+    focus(`[data-member-row="${memberOpen}"]`)
+    setMemberOpen(null)
+  }
+  const addMember = (member: HarnessMember) => {
+    const index = draft.members.length
+    set({ members: [...draft.members, member] })
+    setMemberOpen(index)
+    focus(`[data-member-name="${index}"]`)
+  }
+  const removeMember = (index: number) => {
+    set({ members: draft.members.filter((_, i) => i !== index) })
+    setMemberOpen(null)
+    focus(draft.members.length > 1 ? `[data-member-row="${Math.min(index, draft.members.length - 2)}"]` : '[data-add-member]')
+  }
+  const updateMember = (index: number, patch: Partial<HarnessMember>) =>
+    set({ members: draft.members.map((member, i) => i === index ? { ...member, ...patch } : member) })
   const begin = (id: string | null, initial: HarnessInput) => {
     setError('')
     setEditing({ id, initial })
-    setDraft(initial)
+    setDraft(harnessDraft(initial))
+    setMemberOpen(null)
+    setValidateMembers(false)
   }
   const back = async () => {
     if (busy || asking) return
@@ -66,7 +96,8 @@ export function Harnesses() {
     if ((editing || presets) && !e.defaultPrevented && !document.querySelector('dialog[open], :popover-open:not([role=tooltip])') && e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      void back()
+      if (memberOpen !== null) closeMember()
+      else void back()
     }
   }}>
     <header className="view-head">
@@ -78,8 +109,15 @@ export function Harnesses() {
     <ScrollArea className="view-scroll">
       <div className="view-column">
         {!loaded ? <LoadNote failure={failure} loading="Loading harnesses…" /> : editing ? (
-          <form className="editor-form harness-form" aria-busy={busy} onSubmit={e => {
+          <form ref={form} className="editor-form harness-form" aria-busy={busy} onSubmit={e => {
             e.preventDefault()
+            setValidateMembers(true)
+            const invalid = draft.members.findIndex((_, i) => Object.values(memberErrors(draft.members, i)).some(Boolean))
+            if (invalid !== -1) {
+              setMemberOpen(invalid)
+              focus(`[data-member-edit="${invalid}"] [aria-invalid="true"]`)
+              return
+            }
             void perform(async () => {
               await hive.harnesses.save(editing.id, draft)
               setEditing(null)
@@ -105,8 +143,61 @@ export function Harnesses() {
               <Toggle label="Can edit files" on={draft.canEdit} onChange={canEdit => set({ canEdit })} />
               {!draft.canEdit && <p className="view-note">It can still run commands, and those can write files.</p>}
             </fieldset>
+            <fieldset className="harness-team"><legend>Team</legend>
+              <p className="view-note">{draft.members.length ? 'The lead talks with you, calls the others when it helps, and can do everything itself.' : 'Alone for now. With members, this harness leads them, and can still do everything itself.'}</p>
+              {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
+              {!!draft.members.length && <div className="harness-tree">
+              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model || 'Your model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
+              {draft.members.map((member, index) => {
+                const errors = validateMembers ? memberErrors(draft.members, index) : null
+                const expanded = memberOpen === index
+                return <div className="harness-member" key={index}>
+                  <button type="button" className="harness-member-row" data-member-row={index} aria-expanded={expanded}
+                    onClick={() => setMemberOpen(expanded ? null : index)}>
+                    <span className="harness-member-text"><strong>{member.name || 'New member'}</strong>{!expanded && <small>{member.description}</small>}
+                      {!expanded && errors && Object.values(errors).some(Boolean) && <small className="form-error">Needs attention</small>}
+                    </span>
+                    <span className="harness-tags"><span>{member.model || 'Lead’s model'}</span>{(!draft.canEdit || !member.canEdit) && <span>Read only</span>}</span>
+                    <Icon name="down" size={13} />
+                  </button>
+                  {expanded && <div className="harness-member-edit" data-member-edit={index}>
+                    <label>Name<input data-member-name={index} value={member.name} aria-invalid={!!errors?.name} aria-describedby={errors?.name ? `member-${index}-name-error` : undefined}
+                      onChange={e => updateMember(index, { name: e.target.value })} />
+                      {errors?.name && <small id={`member-${index}-name-error`} className="form-error">{errors.name}</small>}
+                    </label>
+                    <label>When to call it<input value={member.description} aria-invalid={!!errors?.description} aria-describedby={errors?.description ? `member-${index}-description-error` : undefined}
+                      onChange={e => updateMember(index, { description: e.target.value })} />
+                      {errors?.description && <small id={`member-${index}-description-error`} className="form-error">{errors.description}</small>}
+                    </label>
+                    <label>Instructions<textarea rows={6} maxLength={MAX_MEMBER_INSTRUCTIONS} value={member.instructions}
+                      aria-invalid={!!errors?.instructions} aria-describedby={errors?.instructions ? `member-${index}-instructions-error` : undefined} onChange={e => updateMember(index, { instructions: e.target.value })} />
+                      {member.instructions.length >= MAX_MEMBER_INSTRUCTIONS * 0.9 && <small className="view-note">{member.instructions.length} / {MAX_MEMBER_INSTRUCTIONS}</small>}
+                      {errors?.instructions && <small id={`member-${index}-instructions-error`} className="form-error">{errors.instructions}</small>}
+                    </label>
+                    <div className="harness-member-pair"><label>Model<input list="harness-models" placeholder="The lead’s" value={member.model ?? ''} aria-invalid={!!errors?.model} aria-describedby={errors?.model ? `member-${index}-model-error` : undefined}
+                      onChange={e => updateMember(index, { model: e.target.value || null })} />
+                      {errors?.model && <small id={`member-${index}-model-error`} className="form-error">{errors.model}</small>}
+                    </label>
+                    <div className="harness-member-permissions"><span>Can edit files</span>
+                      <Toggle label="Can edit files" on={member.canEdit} onChange={canEdit => updateMember(index, { canEdit })} />
+                    </div></div>
+                    <div className="harness-member-actions"><button type="button" onClick={closeMember}>Close</button>
+                      <button type="button" className="harness-member-remove" onClick={() => removeMember(index)}>Remove {member.name.trim() || 'member'}</button></div>
+                  </div>}
+                </div>
+              })}
+              </div>}
+              <button type="button" data-add-member className="harness-add-member" disabled={draft.members.length >= MAX_MEMBERS || busy}
+                title={draft.members.length >= MAX_MEMBERS ? `A team can have up to ${MAX_MEMBERS} members.` : undefined}
+                onClick={e => openMenu(e, <>
+                  <button type="button" onClick={() => addMember(copyMember())}>Start empty</button>
+                  {harnesses.filter(h => h.id !== editing.id).map(h => <button type="button" key={h.id} disabled={!!copyMemberError(h)}
+                    title={copyMemberError(h)} onClick={() => addMember(copyMember(h))}>{h.name}</button>)}
+                </>)}><Icon name="add" size={14} />Add member</button>
+              {draft.members.length >= MAX_MEMBERS && <p className="view-note">A team can have up to {MAX_MEMBERS} members.</p>}
+            </fieldset>
             <label>Checks<textarea className="harness-commands" rows={4} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
-              <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.</small>
+              <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.{!!checkCount(draft.checks) && draft.canEdit && draft.members.some(m => m.canEdit) && ' They also run when a member that edits is done.'}</small>
             </label>
             {!!checkCount(draft.checks) && <fieldset><legend>Retries</legend>
               <Choice label="Retries" value={String(draft.retries)} options={Array.from({ length: 6 }, (_, i) => ({ value: String(i), label: String(i) }))} onChange={value => set({ retries: Number(value) })} />
@@ -118,13 +209,16 @@ export function Harnesses() {
               <button type="button" disabled={busy} onClick={() => void back()}>Cancel</button></footer>
           </form>
         ) : choosing ? <>
-          <h2 className="view-section">Start from a preset</h2>
-          <div className="templates harness-presets">
-            {HARNESS_PRESETS.map(p => <button key={p.id} onClick={() => begin(null, harnessDraft(p.input))}>
-              <strong>{p.input.name}</strong><span>{p.input.description}</span>
-            </button>)}
-            <button onClick={() => begin(null, harnessDraft())}><strong>Start empty</strong></button>
-          </div>
+          {[true, false].map(team => <section key={String(team)} aria-label={team ? 'Team presets' : 'Presets for one agent'}>
+            <h2 className="view-section">{team ? 'Teams' : 'One agent'}</h2>
+            <div className="templates harness-presets">
+              {HARNESS_PRESETS.filter(p => !!p.input.members.length === team).map(p => <button key={p.id} onClick={() => begin(null, harnessDraft(p.input))}>
+                <strong>{p.input.name}</strong><span>{p.input.description}</span>
+                {team && <TeamLine team={p.input} />}
+              </button>)}
+              {!team && <button onClick={() => begin(null, harnessDraft())}><strong>Start empty</strong></button>}
+            </div>
+          </section>)}
         </> : <>
           <ul className="connections harness-list">
             {harnesses.map(h => <li key={h.id}>
@@ -132,8 +226,9 @@ export function Harnesses() {
                 <AgentMark agent="claude" />
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
-                  <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
-                    {!h.canEdit && ' · Read only'} · {checkCount(h.checks)} {checkCount(h.checks) === 1 ? 'check' : 'checks'}</small>
+                                    <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
+                    {!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
+                  {!!h.members.length && <TeamLine team={h} />}
                 </button>
                 <button disabled={busy || !available.some(a => a.id === h.id)} title="Open in active worktree" onClick={() => void perform(async () => {
                   await addTerminal(worktree!.id, 'claude', { harnessId: h.id })

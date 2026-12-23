@@ -49,13 +49,18 @@ const CLAUDE_HOOKS = {
   StopFailure: [report('done')]
 }
 /** What a harness adds. Its `stop` says the turn is done in place of the usual hook, because the turn may go on. */
-export type HarnessSettings = { start: string | null; stop: string | null; deny: string[] }
+export type HarnessSettings = {
+  start: string | null; stop: string | null; deny: string[]
+  /** When one of these subagents ends, before its answer reaches the lead. */
+  members: { stop: string; names: string[] } | null
+}
 const command = (line: string, timeout: number) => ({ hooks: [{ type: 'command', timeout, command: line }] })
 const claudeSettings = (harness?: HarnessSettings): string => JSON.stringify({
   hooks: {
     ...CLAUDE_HOOKS,
     ...(harness?.start && { SessionStart: [...CLAUDE_HOOKS.SessionStart, command(harness.start, 60)] }),
-    ...(harness?.stop && { Stop: [command(harness.stop, CHECKS_TIMEOUT_S)] })
+    ...(harness?.stop && { Stop: [command(harness.stop, CHECKS_TIMEOUT_S)] }),
+    ...(harness?.members && { SubagentStop: [{ matcher: harness.members.names.join('|'), ...command(harness.members.stop, CHECKS_TIMEOUT_S) }] })
   },
   ...(harness?.deny.length && { permissions: { deny: harness.deny } })
 })

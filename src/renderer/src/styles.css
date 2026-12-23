@@ -3689,3 +3689,46 @@ button:disabled { box-shadow: none }
 .harness-view .view-column { padding-inline: clamp(12px, 4vw, 24px); }
 .harness-list .automation-name small { overflow-wrap: anywhere; }
 .harness-status { white-space: nowrap; }
+
+.harness-team > .view-note { padding: 0 0 8px; }
+:is(.harness-team-line, .harness-tags, .harness-presets .harness-team-line, .automation-name .harness-team-line) { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px; font-size: .87em; font-weight: 400; color: var(--muted); }
+.harness-team-line { margin-top: 6px; }
+.harness-team-line > span, .harness-tags > span { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; overflow-wrap: break-word; }
+.harness-team-line > .lead, .harness-tags > .lead { background: color-mix(in srgb, var(--ink) 14%, transparent); border-color: transparent; color: var(--ink); }
+/* The text of a preset takes the room that is left; these do not. */
+.harness-presets .harness-team-line, .harness-presets .harness-team-line > span { flex: none; }
+/* The line from the lead to each member. */
+.harness-tree { --rail: 17px; border: 1px solid var(--line); border-radius: 9px; overflow: clip; }
+.harness-lead { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; padding: 10px 12px 10px 34px; }
+.harness-lead > strong { flex: 1 1 100px; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+.harness-lead > i { position: absolute; left: calc(var(--rail) - 4px); top: 15px; width: 9px; height: 9px; border: 2px solid currentColor; border-radius: 50%; }
+.harness-lead::after { content: ''; position: absolute; left: var(--rail); top: 27px; bottom: 0; border-left: 1px solid var(--muted); opacity: .5; }
+.harness-member { position: relative; }
+.harness-member::before { content: ''; position: absolute; z-index: 1; left: var(--rail); top: 0; width: 13px; height: 20px; border: solid var(--muted); border-width: 0 0 1px 1px; border-bottom-left-radius: 8px; opacity: .5; pointer-events: none; }
+.harness-member:not(:last-child)::after { content: ''; position: absolute; z-index: 1; left: var(--rail); top: 0; bottom: 0; border-left: 1px solid var(--muted); opacity: .5; pointer-events: none; }
+.editor-form .harness-member-row { width: 100%; display: flex; align-items: flex-start; justify-content: flex-start; gap: 4px 10px; height: auto; padding: 9px 12px 9px 38px; border: 0; border-radius: 0; text-align: left; }
+.harness-member-row:focus-visible { outline-offset: -2px; }
+.harness-member-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.harness-member-text > * { display: block; }
+.harness-member-text > strong { font-weight: 550; }
+.harness-member-text > small { margin-top: 2px; color: var(--muted); }
+.harness-member-text > .form-error { color: var(--red); padding: 0; }
+.harness-member-row .harness-tags { flex: none; max-width: 45%; justify-content: flex-end; }
+.harness-member-row > svg { flex: none; margin-top: 4px; transition: transform .15s ease-out; }
+.harness-member-row[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.harness-member-edit { padding: 4px 12px 14px 38px; animation: harness-member-in .15s ease-out; }
+@keyframes harness-member-in { from { opacity: 0; transform: translateY(-4px); } }
+.app[data-reduced="true"] :is(.harness-member-edit, .harness-member-row > svg) { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .harness-member-edit, .harness-member-row > svg { animation: none; transition: none; } }
+.harness-member-edit label { display: block; margin-bottom: 12px; font-weight: 550; }
+.harness-member-edit label > * { margin-top: 6px; font-weight: 400; }
+.harness-member-edit .form-error { display: block; padding: 0; }
+.harness-member-pair { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.harness-member-pair > label { flex: 1 1 180px; }
+.harness-member-permissions { font-weight: 550; margin-bottom: 12px; }
+.harness-member-permissions > span { display: block; margin-bottom: 13px; }
+.harness-member-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.editor-form :is(.harness-add-member, .harness-member-actions button) { border: 1px solid var(--line); padding: 5px 10px; }
+.harness-add-member { margin-top: 9px; }
+.editor-form .harness-member-remove { border-color: transparent; color: var(--red); }
+@media (max-width: 620px) { .harness-member-row { flex-wrap: wrap; } .harness-member-text { flex-basis: calc(100% - 30px); } .harness-member-row .harness-tags { order: 3; max-width: 100%; } }

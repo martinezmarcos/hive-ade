@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { HARNESS_PRESETS } from '@shared/contract'
-import { checkCount, checksLabel, draftChanged, fittingHarnesses, harnessDraft } from './harnessRules'
+import { HARNESS_PRESETS, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
+import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
 const local = { ...global, id: 'local', projectId: 'a' }
@@ -32,5 +32,51 @@ describe('harness rules', () => {
     expect(checksLabel('running')).toBe('Running checks')
     expect(checksLabel('passed')).toBe('Checks passed')
     expect(checksLabel('failed')).toBe('Checks failed')
+  })
+})
+
+describe('team rules', () => {
+  const preset = HARNESS_PRESETS[0]!.input
+
+  it('copies every member independently and includes changes in draft comparison', () => {
+    const draft = harnessDraft(preset)
+    const saved = harnessDraft(draft)
+    const duplicate = harnessDraft(saved, true)
+    duplicate.members[0]!.name = 'Different'
+    expect(saved.members[0]!.name).toBe('Builder')
+    draft.members[0]!.instructions = 'New instructions'
+    expect(preset.members[0]!.instructions).not.toBe('New instructions')
+    expect(draftChanged(saved, draft)).toBe(true)
+    expect(harnessDraft().members).toEqual([])
+  })
+
+  it('labels teams with the lead included in the count', () => {
+    expect(teamSizeLabel(preset)).toBe('Team of 4')
+    expect(teamLeadLabel(preset)).toBe('Leads Builder, Reviewer and Tester')
+    expect(teamLeadLabel(harnessDraft())).toBeUndefined()
+    expect(teamSizeLabel(harnessDraft())).toBeUndefined()
+  })
+
+  it('copies only member fields and refuses long source instructions', () => {
+    const source = { ...preset, instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS) }
+    expect(copyMember(source)).toEqual({
+      name: source.name, instructions: source.instructions, description: source.description,
+      model: source.model, canEdit: source.canEdit
+    })
+    expect(copyMemberError(source)).toBeUndefined()
+    expect(copyMemberError({ ...source, instructions: source.instructions + 'x' })).toContain(String(MAX_MEMBER_INSTRUCTIONS))
+  })
+
+  it('reports required fields and names that collide when called', () => {
+    const empty = copyMember()
+    expect(memberErrors([empty], 0)).toMatchObject({
+      name: 'Enter a name.', description: 'Say when to call it.', instructions: 'Enter instructions.'
+    })
+    const member = { ...preset.members[0]!, name: 'Build é!' }
+    const other = { ...member, name: 'build-e' }
+    expect(memberErrors([member, other], 0).name).toBeUndefined()
+    expect(memberErrors([member, other], 1).name).toBe('This name is already used.')
+    expect(Object.values(memberErrors([member], 0)).some(Boolean)).toBe(false)
+    expect(memberErrors([{ ...member, instructions: ' '.repeat(10) }], 0).instructions).toBeTruthy()
   })
 })

@@ -59,7 +59,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     automations = { ...automations, ...patch }
     emit('automations.changed', automations)
   }
-  let harnesses: Harness[] = [{ ...HARNESS_PRESETS[0]!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }]
+  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }]
   const setHarnesses = (next: Harness[]) => {
     harnesses = next
     emit('harnesses.changed', harnesses)
