@@ -215,3 +215,11 @@ The agent header uses the snapshot's model and provider mark. The model popover 
 Agent chats, channels and threads share the history component, including bounded pagination, scroll anchoring, progress grouping and new-message navigation. Selection keys include the room kind, and obsolete reads are discarded when changing rooms or versions. Reset messages have their own separator and earlier messages are drawn at 72% opacity. Channel messages identify agent runs, and threads are folded beneath their owner. Channel and thread views have a read-only footer and only agent histories mark messages read.
 
 Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: a channel, a thread and its owner, a refused and an accepted model, the focus after Escape, a new chat, and both controls while the agent works.
+
+## Harnesses
+
+The Harnesses view follows the Automations layout and watches the harness snapshot. Presets, duplicates and new empty drafts are unsaved until Create. The list opens a compatible harness in the selected worktree with the active Claude account. Tab, Home, palette and split menus offer compatible harnesses with the same account choices as Claude Code. A terminal keeps the harness name from its snapshot, and its check state has a labeled indicator in the pane, tab and project sidebar. Escape and the form's back and cancel buttons ask before discarding a changed draft.
+
+The Review send picker creates agents through `ReviewTarget`, which has no harnessId. Please add optional harnessId to its new-agent target if harnesses should be available there. The existing closed-tab fallback can recreate a terminal after the backend no longer knows its ID. `ClosedTab.terminals` does not carry a harnessId, so please extend the contract if that fallback should preserve a harness too. Continuations use the existing continueFrom path.
+
+Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: creating one from a preset, discarding, opening it, and its checks running and passing. The end-to-end test does it in the real app with a stand-in for Claude Code.

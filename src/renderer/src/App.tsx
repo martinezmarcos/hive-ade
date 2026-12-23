@@ -21,6 +21,7 @@ import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts } from './state/layout'
 import { selected } from './state/projects'
 import { connectAccounts } from './state/accounts'
+import { connectHarnesses } from './state/harnesses'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { connectUpdates } from './state/updates'
@@ -32,6 +33,7 @@ import { connectOpenBotReveal } from './state/openbot'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
 
+const Harnesses = lazy(() => import('./components/Harnesses').then(m => ({ default: m.Harnesses })))
 const Automations = lazy(() => import('./components/Automations').then(m => ({ default: m.Automations })))
 
 const Flow = lazy(() => import('./components/Flow').then(m => ({ default: m.Flow })))
@@ -115,6 +117,7 @@ export function App() {
   useEffect(connectInbox, [])
   useEffect(connectPulls, [])
   useEffect(connectAutomations, [])
+  useEffect(connectHarnesses, [])
   useEffect(connectUpdates, [])
   useEffect(connectAccounts, [])
   useEffect(connectOpenBotReveal, [])
@@ -234,7 +237,7 @@ export function App() {
         </div>
         <div className="card">
           <Suspense fallback={<main className="view empty quiet" role="status">Loading…</main>}>
-            {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : view === 'flow' ? <Flow /> : view === 'stats' ? <Stats /> : <Workspace w={w} light={light} />}
+            {view === 'settings' ? <SettingsView restart={() => run(restart())} /> : view === 'inbox' ? <Inbox /> : view === 'harnesses' ? <Harnesses /> : view === 'automations' ? <Automations /> : view === 'accounts' ? <Accounts /> : view === 'flow' ? <Flow /> : view === 'stats' ? <Stats /> : <Workspace w={w} light={light} />}
           </Suspense>
         </div>
         <div className="side-divider" inert={!inspecting}>

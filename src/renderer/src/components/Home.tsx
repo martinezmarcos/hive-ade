@@ -1,3 +1,4 @@
+import { useHarnesses } from '../state/harnesses'
 import { useState } from 'react'
 import type { Worktree } from '@shared/contract'
 import { action } from '../state/actions'
@@ -19,6 +20,7 @@ const KEYS = [
 /** What a worktree shows when nothing is open in it. */
 export function Home({ w }: { w?: Worktree }) {
   useData((s) => s.agents)
+  useHarnesses(s => s.harnesses)
   useAccounts((s) => s.accounts)
   const project = useData((s) => s.projects.find((p) => p.id === w?.projectId))
   const [query, setQuery] = useState('')

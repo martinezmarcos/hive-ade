@@ -1,3 +1,4 @@
+import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { LoadNote } from './LoadNote'
 import type { LoadFailure } from '../state/snapshot'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -24,7 +25,7 @@ export const openPalette = (mode: Mode) => usePalette.setState({ mode })
 const close = () => usePalette.setState({ mode: null })
 
 const COMMANDS: ActionId[] = [
-  'app.settings', 'inbox.open', 'automations.open', 'accounts.open', 'stats.open',
+  'app.settings', 'inbox.open', 'automations.open', 'harnesses.open', 'accounts.open', 'stats.open',
   'worktree.create', 'worktree.rename', 'tab.reopen', 'tab.rename', 'terminal.splitRight', 'terminal.splitDown',
   'review.open', 'sidebar.explorer', 'sidebar.search', 'sidebar.git', 'sidebar.left', 'sidebar.right', 'explorer.toggleHidden',
   'zoom.in', 'zoom.out', 'zoom.reset'
@@ -92,6 +93,14 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
         run: start(a, account?.id)
       }))
     }),
+    ...harnessesFor(worktreeId, useHarnesses.getState().harnesses, data()).flatMap(h => {
+      const choices = accountChoices(accounts, 'claude')
+      return (choices.length ? choices : [undefined]).map(account => ({
+        id: 'harness:' + h.id + ':' + (account?.id ?? ''), label: 'New ' + h.name, group: 'Harnesses',
+        detail: account?.label, icon: <AgentMark agent="claude" />,
+        run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(account ? { accountId: account.id } : {}) })) }
+      }))
+    }),
     ...settings.general.quickCommands.map((entry, index) => ({
       id: `quick:${index}:${entry.id}`,
       label: entry.name,
@@ -107,6 +116,7 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
 }
 
 function Everything({ filesOnly }: { filesOnly: boolean }) {
+  useHarnesses(s => s.harnesses)
   const [query, setQuery] = useState('')
   const { terminals, projects, agents } = useData()
   const w = selected()

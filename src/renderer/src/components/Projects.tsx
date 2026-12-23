@@ -1,3 +1,5 @@
+import { checksLabel } from '../state/harnessRules'
+import { HarnessStatus } from './HarnessStatus'
 import { SidebarAgents } from './SidebarAgents'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useState } from 'react'
@@ -57,6 +59,9 @@ export function Projects({ active }: { active?: string }) {
         <button aria-current={view === 'automations'} title={hint('automations.open')} onClick={() => showView('automations')}>
           <Icon name="clock" />
           <span>Automations</span>
+        </button>
+        <button aria-current={view === 'harnesses'} title={hint('harnesses.open')} onClick={() => showView('harnesses')}>
+          <Icon name="harness" /><span>Harnesses</span>
         </button>
         <button aria-current={view === 'accounts'} title={hint('accounts.open')} onClick={() => showView('accounts')}>
           <Icon name="user" />
@@ -185,12 +190,13 @@ export function Projects({ active }: { active?: string }) {
                           key={t.id}
                           className={'session-link ' + (t.agent?.state ?? '')}
                           aria-current={t.id === activeTerminal}
-                          title={identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (t.agent?.state ?? identity.name))}
+                          title={(t.harness ? t.harness.name + ' · Claude Code · ' : '') + identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (checksLabel(t.checks) ?? t.agent?.state ?? identity.name))}
                           onClick={() => run(showSession(w.id, t.id))}
                         >
-                          <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />
+                          {t.checks !== 'running' && <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />}
                           <AgentMark agent={identity.agent} size={14} />
-                          <span>{identity.title}</span>
+                          <span>{t.harness?.name ?? identity.title}</span>
+                          <HarnessStatus checks={t.checks} compact />
                           {t.agent && (
                             <time
                               dateTime={new Date(t.agent.since).toISOString()}
