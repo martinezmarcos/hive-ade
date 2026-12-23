@@ -69,12 +69,12 @@ describe.skipIf(windows)('the checks of a harness', () => {
     const harnesses = create()
     const { id } = await harnesses.api.save(null, { ...INPUT, checks, retries })
     const { env, settings } = harnesses.launch(id, 't-1')
-    const hook = (command: string, again: boolean) => spawnSync('sh', ['-c', command], {
-      cwd: dir, encoding: 'utf8', input: JSON.stringify({ session_id: 'abcdefgh-1', stop_hook_active: again }),
+    const hook = (command: string, again: boolean, tasks: object[] = []) => spawnSync('sh', ['-c', command], {
+      cwd: dir, encoding: 'utf8', input: JSON.stringify({ session_id: 'abcdefgh-1', stop_hook_active: again, background_tasks: tasks }),
       env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: project, HIVE_SIGNAL_FILE: join(dir, 'signal') }
     })
     expect(hook(settings.start!, false).status).toBe(0)
-    return { harnesses, stop: (again = false) => hook(settings.stop!, again), start: () => hook(settings.start!, false) }
+    return { harnesses, stop: (again = false, tasks: object[] = []) => hook(settings.stop!, again, tasks), start: () => hook(settings.start!, false) }
   }
   beforeEach(() => {
     project = join(dir, 'shop')
@@ -108,6 +108,14 @@ describe.skipIf(windows)('the checks of a harness', () => {
     // An answer about it afterwards is not another change.
     expect(stop().status).toBe(0)
     expect(signal()).toBe('done abcdefgh-1')
+  })
+
+  it('wait for the subagents, that may be in the middle of a change', async () => {
+    const { stop } = await started('test "$(cat a.txt)" = good')
+    writeFileSync(join(project, 'a.txt'), 'half')
+    expect(stop(false, [{ id: 'a', type: 'subagent', status: 'running' }]).status).toBe(0)
+    expect(signal()).toBe('working abcdefgh-1')
+    expect(stop().status).toBe(2)
   })
 
   it('see new files, and pass once it is right', async () => {

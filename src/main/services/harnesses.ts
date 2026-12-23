@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { HiveError, MAX_INSTRUCTIONS, type Harness, type HiveApi } from '@shared/contract'
-import type { HarnessSettings } from './agent-signals'
+import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
 import type { Env } from './shell-env'
@@ -48,6 +48,9 @@ if [ "$1" = start ]; then
   [ -f "$state.files" ] || files > "$state.files"
   exit 0
 fi
+
+# They may be in the middle of a change. The turn after them is checked.
+if printf '%s' "$input" | grep -q '${SUBAGENTS_RUNNING}'; then say working; exit 0; fi
 
 tries=0
 if printf '%s' "$input" | grep -q '"stop_hook_active": *true'; then tries=$(cat "$state.tries" 2>/dev/null || echo 0); fi
