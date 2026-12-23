@@ -44,3 +44,15 @@ it.skipIf(process.platform === 'win32')('reads the picture, tells when it is ano
   await vi.waitFor(() => expect(emit).toHaveBeenCalledTimes(2))
   expect(await wallpaper.read()).toBeNull()
 })
+
+it('reads the copy that Windows keeps, and tells when it is another one', async () => {
+  const themes = join(home, 'Themes')
+  mkdirSync(themes)
+  writeFileSync(join(themes, 'TranscodedWallpaper'), 'one')
+  wallpaper = new Wallpaper({ home, emit, themes })
+  await wallpaper.start()
+  expect(Buffer.from((await wallpaper.read())!).toString()).toBe('one')
+  writeFileSync(join(themes, 'TranscodedWallpaper'), 'another')
+  await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('wallpaper.changed', null))
+  expect(Buffer.from((await wallpaper.read())!).toString()).toBe('another')
+})

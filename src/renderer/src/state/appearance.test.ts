@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { accentStrength, surfaceAlpha, textOnAccent, updateBaseAlpha } from './appearance'
 import { contrastRatio, luminance, mixRgb, rgbFromHex, type RGB } from './color'
 import { glassPalette, shellRgb, rgbHex } from './glass'
-import { connectWallpaper, getWallpaper, measureCells, UNKNOWN_WALLPAPER } from './wallpaper'
+import { connectWallpaper, getWallpaper, measureCells, seesThrough, UNKNOWN_WALLPAPER } from './wallpaper'
 import { terminalTheme } from '../terminal/theme'
 import type { HiveApi } from '@shared/contract'
 
@@ -140,4 +140,18 @@ it('keeps state marks more colorful while adjusting state text for contrast', ()
       expect(chroma(state.mark), state.name).toBeGreaterThan(30)
     }
   }
+})
+
+it('is glass in an opaque window only with a wallpaper it could measure', async () => {
+  const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true } as const
+  const show = async (known: boolean) => {
+    const api = { on: () => () => {}, system: { wallpaper: async () => new Uint8Array([1]) } } as unknown as HiveApi
+    const disconnect = connectWallpaper(api, async () => (known ? { darkest: 0, brightest: .5 } : UNKNOWN_WALLPAPER))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    disconnect()
+    return seesThrough(system)
+  }
+  expect(await show(false)).toBe(false)
+  expect(await show(true)).toBe(true)
+  expect(seesThrough({ ...system, paintsWallpaper: false })).toBe(false)
 })

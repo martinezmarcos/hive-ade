@@ -8,7 +8,7 @@ import { data, report, run } from '../state/data'
 import { orderedOutput } from './stream'
 import { terminalTheme } from './theme'
 import { appearanceGlass } from '../state/appearance'
-import { getWallpaper } from '../state/wallpaper'
+import { getWallpaper, seesThrough } from '../state/wallpaper'
 import { rgbHex, worstSurface } from '../state/glass'
 import { patchWebgl } from './webgl'
 import { createMessageBoxes } from './messageBoxes'
@@ -76,7 +76,7 @@ export function mountTerminal(id: string, host: HTMLDivElement, frame: HTMLDivEl
   function configure(s: Settings, light: boolean) {
     const t = s.terminal
     const wallpaper = getWallpaper()
-    const glass = appearanceGlass(s, light, data().system?.transparentWindow ?? true, wallpaper)
+    const glass = appearanceGlass(s, light, seesThrough(data().system), wallpaper)
     const opacity = Math.max(glass.smoke, s.appearance.panelOpacity, t.backgroundOpacity)
     const total = glass.alpha + (1 - glass.alpha) * opacity
     const reference = worstSurface(glass.shell, wallpaper, total, light)

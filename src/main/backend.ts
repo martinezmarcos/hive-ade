@@ -4,8 +4,8 @@ import { Pulls, runGh } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
-import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
-import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi } from '@shared/contract'
+import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, screen, shell, type BrowserWindow } from 'electron'
+import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi, type WindowPlacement } from '@shared/contract'
 import { Accounts, parseAccounts } from './services/accounts/accounts'
 import { AgentSignals } from './services/agent-signals'
 import { Attention } from './services/attention'
@@ -34,7 +34,7 @@ import { parseScan, parseStats, Stats } from './services/stats/stats'
 
 const ACTIVE_REFRESH_MS = 3_000
 
-export type Backend = { api: HiveApi; transparentWindow: boolean; refresh: () => void; shuttingDown: () => void; dispose: () => void }
+export type Backend = { api: HiveApi; transparentWindow: boolean; paintsWallpaper: boolean; moved: () => void; refresh: () => void; shuttingDown: () => void; dispose: () => void }
 
 /** Windows gives no path for a user whose folder is missing, and Electron throws. Hive has to open anyway. */
 function appData(): string {
@@ -45,6 +45,12 @@ function appData(): string {
   }
 }
 
+function placementOf(window: BrowserWindow): WindowPlacement {
+  const { x, y } = window.getContentBounds()
+  const { bounds } = screen.getDisplayMatching(window.getBounds())
+  return { x: x - bounds.x, y: y - bounds.y, displayWidth: bounds.width, displayHeight: bounds.height }
+}
+
 export async function createBackend(window: () => BrowserWindow | null): Promise<Backend> {
   const dataDir = app.getPath('userData')
   const settings = new JsonFile(join(dataDir, 'settings.json'), parseSettings)
@@ -53,8 +59,10 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const env = readShellEnv()
   const current = () => settings.value
   // The window is created once with this, so a change applies on the next start.
-  // Windows would draw the desktop behind it without any blur, and break resizing.
-  const transparentWindow = current().appearance.material === 'glass' && process.platform !== 'win32'
+  // Windows would draw the desktop behind it without any blur, and break resizing. Its own materials turn
+  // into flat grey when the user has transparency effects off, so there the page paints the wallpaper.
+  const paintsWallpaper = process.platform === 'win32'
+  const transparentWindow = current().appearance.material === 'glass' && !paintsWallpaper
 
   const host = new HostClient({
     dataDir,
@@ -223,8 +231,11 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   })
   openbot.start()
 
-  const wallpaper = new Wallpaper({ home: app.getPath('home'), emit })
-  if (transparentWindow) void wallpaper.start()
+  const wallpaper = new Wallpaper({
+    home: app.getPath('home'), emit,
+    ...(paintsWallpaper ? { themes: join(appData(), 'Microsoft', 'Windows', 'Themes') } : {})
+  })
+  if (transparentWindow || paintsWallpaper) void wallpaper.start()
 
   const pulls = new Pulls({ projects: () => projects.list(), gh: runGh(env), git: sourceControl, baseOf: async (id) => (await review.api.get(id)).base, emit })
 
@@ -278,13 +289,15 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         platform: process.platform as 'linux' | 'darwin' | 'win32',
         appVersion: app.getVersion(),
         home: app.getPath('home'),
-        transparentWindow
+        transparentWindow,
+        paintsWallpaper
       }),
       pickFolder: async () => {
         const result = await dialog.showOpenDialog(requireWindow(), { properties: ['openDirectory', 'createDirectory'] })
         return result.canceled ? null : (result.filePaths[0] ?? null)
       },
       wallpaper: () => wallpaper.read(),
+      placement: async () => placementOf(requireWindow()),
       openExternal: async (url) => {
         const protocol = URL.canParse(url) ? new URL(url).protocol : ''
         if (protocol !== 'http:' && protocol !== 'https:') throw new HiveError('invalid', 'Only web links can be opened.')
@@ -359,6 +372,11 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   return {
     api,
     transparentWindow,
+    paintsWallpaper,
+    moved: () => {
+      const target = window()
+      if (target && !target.isMinimized()) emit('window.moved', placementOf(target))
+    },
     refresh: () => void projects.refresh(),
     shuttingDown: () => terminals.hold(),
     dispose: () => {

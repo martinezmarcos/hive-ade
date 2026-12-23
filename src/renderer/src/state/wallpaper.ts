@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { HiveApi } from '@shared/contract'
+import type { HiveApi, SystemInfo } from '@shared/contract'
 import { luminance, rgbHue, type RGB } from './color'
 
 export type WallpaperMeasure = { darkest: number; brightest: number; hue?: number }
@@ -48,15 +48,22 @@ async function measureWallpaper(bytes: Uint8Array | null): Promise<WallpaperMeas
 }
 
 let measure = UNKNOWN_WALLPAPER
+/** Only one that could be measured, since text over any other has no known contrast. */
+let picture: Uint8Array | null = null
 const listeners = new Set<() => void>()
 export function connectWallpaper(hive: HiveApi, decode = measureWallpaper) {
   let generation = 0, live = true
   async function read() {
     const current = ++generation
     let next = UNKNOWN_WALLPAPER
-    try { next = await decode(await hive.system.wallpaper()) } catch { /* Unavailable wallpaper is the worst case. */ }
+    let bytes: Uint8Array | null = null
+    try {
+      bytes = await hive.system.wallpaper()
+      next = await decode(bytes)
+    } catch { /* Unavailable wallpaper is the worst case. */ }
     if (live && generation === current) {
       measure = next
+      picture = next === UNKNOWN_WALLPAPER ? null : bytes
       listeners.forEach(listener => listener())
     }
   }
@@ -66,4 +73,8 @@ export function connectWallpaper(hive: HiveApi, decode = measureWallpaper) {
 }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 export const getWallpaper = () => measure
+export const usePicture = () => useSyncExternalStore(subscribe, () => picture)
+/** Whether something shows through the surfaces. Without a picture to paint, an opaque window has only its flat color. */
+export const seesThrough = (system: SystemInfo | null | undefined) =>
+  !system || system.transparentWindow || (system.paintsWallpaper && picture !== null)
 export const useWallpaper = () => useSyncExternalStore(subscribe, getWallpaper)

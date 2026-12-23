@@ -6,6 +6,8 @@ let running: string | undefined
 
 export function Appearance({ restart }: { restart: () => void }) {
   const material = useData((s) => s.settings.appearance.material)
+  // An opaque window that paints the wallpaper changes at once.
+  const live = useData((s) => s.system?.paintsWallpaper ?? false)
   running ??= material
   return (
     <>
@@ -15,9 +17,9 @@ export function Appearance({ restart }: { restart: () => void }) {
         field="material"
         label="Window material"
         options={['glass', 'solid']}
-        help="Changes after a restart."
+        help={live ? 'Glass shows your wallpaper, blurred.' : 'Changes after a restart.'}
       >
-        {material !== running && <button onClick={restart}>Restart Hive</button>}
+        {!live && material !== running && <button onClick={restart}>Restart Hive</button>}
       </Field>
       <Field section="appearance" field="accent" label="Accent color" />
       <Field section="appearance" field="tintHue" label="Tint hue" range={[0, 360, 1, '°']} />

@@ -1,8 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { Settings } from '@shared/contract'
+import type { Settings, SystemInfo } from '@shared/contract'
 import { contrastRatio, luminance, mixRgb, rgbFromHex, type RGB } from './color'
 import { glassPalette, shellRgb, rgbHex } from './glass'
-import { useWallpaper, type WallpaperMeasure } from './wallpaper'
+import { seesThrough, useWallpaper, type WallpaperMeasure } from './wallpaper'
 
 export function textOnAccent(accent: string) {
   return luminance(rgbFromHex(accent)) > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff'
@@ -37,7 +37,7 @@ export function appearanceGlass(s: Settings, light: boolean, transparent: boolea
   return { alpha, shell, solid, ...glassPalette(light, alpha, shell, wallpaper) }
 }
 
-export function useAppearance(s: Settings, transparent: boolean) {
+export function useAppearance(s: Settings, system: SystemInfo | null | undefined) {
   const [systemLight, setLight] = useState(() => matchMedia('(prefers-color-scheme: light)').matches)
   useEffect(() => {
     const query = matchMedia('(prefers-color-scheme: light)'),
@@ -49,9 +49,10 @@ export function useAppearance(s: Settings, transparent: boolean) {
     t = s.terminal,
     light = a.theme === 'light' || (a.theme === 'system' && systemLight)
   const wallpaper = useWallpaper()
-  const { alpha, shell, solid, smoke, modal, ink, background, contrastBackground, states } = appearanceGlass(s, light, transparent, wallpaper)
+  const { alpha, shell, solid, smoke, modal, ink, background, contrastBackground, states } = appearanceGlass(s, light, seesThrough(system), wallpaper)
   return {
     light,
+    solid,
     style: {
       '--hue': a.tintHue,
       '--sat': a.tintSaturation + '%',
