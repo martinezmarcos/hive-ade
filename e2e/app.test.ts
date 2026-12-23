@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
+import type { SystemInfo } from '../src/shared/contract/api'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { AgentActivity, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
@@ -107,6 +108,12 @@ afterAll(async () => {
   // It stays for a while, and Windows deletes no folder that a process is in.
   if (windows) stopHost()
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+})
+
+// Its library is packed file by file, and without it the blur only stops quietly.
+it.runIf(windows)('can keep the blur of Windows without focus', async () => {
+  const system = await call<SystemInfo>('system', 'info')
+  expect(system.keepsBlur).toBe(system.blursWindows)
 })
 
 it('opens a project and sees its changes', async () => {

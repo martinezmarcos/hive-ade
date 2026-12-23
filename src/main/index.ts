@@ -22,7 +22,7 @@ const GPU_START_MS = 500
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, moved, refresh, shuttingDown }: Backend): void {
+function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, unfocused, moved, refresh, shuttingDown }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -50,6 +50,7 @@ function createWindow({ api, transparentWindow: transparent, paintsWallpaper, se
   // Branches and changes may have moved while the user was elsewhere.
   created.on('focus', refresh)
   if (paintsWallpaper) {
+    created.on('blur', () => unfocused(created))
     created.on('move', moved)
     created.on('resize', moved)
     created.on('restore', moved)

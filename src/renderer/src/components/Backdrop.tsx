@@ -29,7 +29,7 @@ async function paint(canvas: HTMLCanvasElement, picture: Uint8Array, ratio: numb
 }
 
 /** Stays still on the display while the window moves over it, as if the window were glass. */
-export function Backdrop({ onlyUnfocused }: { /** Windows blurs what is behind only for the window in use. */ onlyUnfocused: boolean }) {
+export function Backdrop({ covered }: { /** When the blur of the system takes its place. */ covered: 'always' | 'focused' | 'never' }) {
   const [focused, setFocused] = useState(() => document.hasFocus())
   useEffect(() => {
     const change = () => setFocused(document.hasFocus())
@@ -64,5 +64,5 @@ export function Backdrop({ onlyUnfocused }: { /** Windows blurs what is behind o
     hive.system.placement().then((placement) => { if (live && !moved) place(placement) }, () => {})
     return () => { live = false; off() }
   }, [picture])
-  return <canvas ref={ref} className="backdrop" data-hidden={onlyUnfocused && focused} aria-hidden="true" />
+  return <canvas ref={ref} className="backdrop" data-hidden={covered === 'always' || (covered === 'focused' && focused)} aria-hidden="true" />
 }
