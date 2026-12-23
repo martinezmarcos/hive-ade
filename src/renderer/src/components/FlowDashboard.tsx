@@ -13,7 +13,9 @@ import { OpenBotRequests, SendToOpenBot } from './OpenBotActions'
 import { worktreeDraft } from '../state/openbotActions'
 import { OpenBotChat, emptyDraft, type ChatDraft } from './OpenBotChat'
 import { OpenBotRoom } from './OpenBotRoom'
-import { roomAge, roomRowId, threadLabels } from '../state/openbotChat'
+import { OpenBotGroup, GroupPicture } from './OpenBotGroup'
+import { groupSummary, orderGroups } from '../state/openbotGroups'
+import { roomRowId, threadLabels } from '../state/openbotChat'
 import { OpenBotGuideCard } from './OpenBotGuide'
 
 function rowDetail(row: FlowRow) {
@@ -53,7 +55,9 @@ const Worktrees = memo(function Worktrees({ groups, selected, userRowId, choose,
   useEffect(() => { if (selectedQuiet) setBotExpanded(true) }, [selectedQuiet, selectedBot?.id, selectedThread?.id])
   const counts = flowCounts(rows, bots)
   const renderBot = (bot: OpenBotAgent) => {
-    const detail = [stateLabel(bot), bot.task].filter(Boolean).join(' · ')
+    // Whatever it waits for matters more than where it works.
+    const workingGroups = openbot?.status === 'running' && bot.state === 'working' ? openbot.channels.filter(g => g.working.includes(bot.id)) : []
+    const detail = workingGroups.length ? 'Working · in ' + workingGroups.map(g => g.name).join(', ') : [stateLabel(bot), bot.task].filter(Boolean).join(' · ')
     const threads = openbot?.threads.filter(thread => thread.agentId === bot.id) ?? []
     return <li key={bot.id} className="flow-rail-item">
       <button className="flow-worktree-row" aria-current={selectedBot?.id === bot.id ? 'true' : undefined} onClick={() => chooseBot(bot)}>
@@ -94,14 +98,15 @@ const Worktrees = memo(function Worktrees({ groups, selected, userRowId, choose,
         ? <p className="flow-muted flow-openbot-note">Hive can't read this version of OpenBot</p>
         : <section className={'flow-project flow-openbot' + (bots.length ? '' : ' empty-bot')}>
           <h3><i aria-hidden="true"/>OpenBot {openbot?.status === 'closed' && <small className="flow-muted">Not running</small>}</h3>
+          {!!openbot?.channels.length && <><h3 className="openbot-channel-label">Groups</h3><ul className="flow-rail">{orderGroups(openbot.channels, openbot.status === 'closed').map(group => <li key={group.id} className="flow-rail-item"><button className="flow-worktree-row" aria-current={roomId === roomRowId('channel', group.id) ? 'true' : undefined} onClick={() => chooseRoom(roomRowId('channel', group.id))}>
+            <StateIcon state={openbot.status !== 'closed' && group.working.length ? 'working' : 'idle'}/><span className="flow-row-label"><strong title={group.name}>{group.name}</strong><small title={groupSummary(group, openbot.status === 'closed')}>{groupSummary(group, openbot.status === 'closed')}</small></span>
+            {!!group.unread && <span className="sidebar-agent-unread">{group.unread}</span>}<GroupPicture group={group} agents={bots}/>
+          </button></li>)}</ul>{!!bots.length && <h3 className="openbot-channel-label">Agents</h3>}</>}
           {(botGroups.active.length > 0 || botGroups.quiet.length > 0) && <ul className="flow-rail">
             {botGroups.active.map(renderBot)}
             {!!botGroups.quiet.length && <li className="flow-rail-item"><button className="flow-quiet-button" aria-expanded={botExpanded} onClick={() => setBotExpanded(old => !old)}><Icon name={botExpanded ? 'up' : 'down'} size={15}/>{botGroups.quiet.length} quiet</button></li>}
             {botExpanded && botGroups.quiet.map(renderBot)}
           </ul>}
-          {!!openbot?.channels.length && <><h3 className="openbot-channel-label">Channels</h3><ul className="flow-rail">{openbot.channels.map(channel => <li key={channel.id} className="flow-rail-item"><button className="flow-worktree-row" aria-current={roomId === roomRowId('channel', channel.id) ? 'true' : undefined} onClick={() => chooseRoom(roomRowId('channel', channel.id))}>
-            <StateIcon state="idle"/><span className="flow-row-label"><strong title={channel.name}>{channel.name}</strong><small>{roomAge(channel.at, now)}</small></span>
-          </button></li>)}</ul></>}
         </section>)}
     </div>
     {/* Outside what scrolls: whoever does not know about it would not look for it. */}
@@ -200,10 +205,11 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
   useEffect(() => {
     if (!reveal || reveal.routineId !== null || !openbotReady) return
     const bot = bots.find(a => a.id === reveal.agentId)
-    if (bot) {
-      const id = openBotRowId(bot.id)
+    const group = openbot?.channels.find(g => g.id === reveal.groupId)
+    if (bot || group) {
+      const id = group ? roomRowId('channel', group.id) : openBotRowId(bot!.id)
       if (resolved?.rowId !== id || userRowId !== id) {
-        setChoice({ rowId: id, agentId: bot.id })
+        setChoice({ rowId: id, agentId: bot?.id ?? null })
         setUserRowId(id)
         return
       }
@@ -212,14 +218,14 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
       heading?.focus({ preventScroll: true })
       clearOpenBotReveal(reveal)
     } else if (openbot?.status === 'absent' || openbot?.status === 'unreadable') clearOpenBotReveal(reveal)
-  }, [reveal, bots, openbotReady, openbot?.status, resolved?.rowId, userRowId])
+  }, [reveal, bots, openbotReady, openbot, resolved?.rowId, userRowId])
   const row = rows.find(r => r.id === resolved?.rowId)
   const agent = row?.agents.find(a => a.id === resolved?.agentId)
   const bot = bots.find(a => openBotRowId(a.id) === resolved?.rowId)
   useEffect(() => {
-    useOpenBotCurrent.setState({ agentId: bot?.id ?? null })
-    return () => useOpenBotCurrent.setState({ agentId: null })
-  }, [bot?.id])
+    useOpenBotCurrent.setState({ agentId: bot?.id ?? null, groupId: room && 'members' in room ? room.id : null })
+    return () => useOpenBotCurrent.setState({ agentId: null, groupId: null })
+  }, [bot?.id, room?.id])
   const tiles = flowTiles(row, agent, rows, pulls, bot, bots, showsOpenBot(openbot))
   const chooseRoom = useCallback((id: string) => {
     if (reveal && reveal.routineId === null) clearOpenBotReveal(reveal)
@@ -259,7 +265,7 @@ export function FlowDashboard({ groups, pulls, activityReady, openbot, openbotRe
   return <div className="flow-scroll"><div className={'flow-dashboard' + (side ? ' has-side' : '') + (calm ? ' is-calm' : '')}>
     {tiles.worktrees && <Worktrees groups={groups} selected={row} userRowId={userRowId} choose={choose} openbot={openbot} bots={bots} selectedBot={bot} chooseBot={chooseBot} now={minute} roomId={room ? resolved?.rowId : undefined} chooseRoom={chooseRoom}/>}
     {(tiles.main || room) && <div className="flow-middle">
-      {room && openbot && <OpenBotRoom key={resolved?.rowId} room={room} state={openbot} now={now} chooseBot={chooseBot}/>}
+      {room && openbot && ('members' in room ? <OpenBotGroup key={resolved?.rowId} group={room} state={openbot} chooseBot={chooseBot}/> : <OpenBotRoom key={resolved?.rowId} room={room} state={openbot} now={now} chooseBot={chooseBot}/>)}
       {row && <MainTile row={row} agent={agent} choose={choose} now={now}/>}
       {bot && openbot && <OpenBotChat key={bot.id} agent={bot} state={openbot} now={now} draft={drafts[bot.id] ?? emptyDraft} updateDraft={change => setDrafts(old => ({ ...old, [bot.id]: change(old[bot.id] ?? emptyDraft) }))}/>}
       {(tiles.next || tiles.subagents) && <div className="flow-extras" key={resolved?.rowId + '/' + selectedAgent?.id}>

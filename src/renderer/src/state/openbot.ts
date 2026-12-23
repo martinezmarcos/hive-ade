@@ -49,9 +49,9 @@ export function useOpenBot(enabled = true) {
   return snapshot
 }
 
-export const useOpenBotCurrent = create<{ agentId: string | null }>(() => ({ agentId: null }))
+export const useOpenBotCurrent = create<{ agentId: string | null; groupId: string | null }>(() => ({ agentId: null, groupId: null }))
 
-type Reveal = { agentId: string; routineId: string | null }
+type Reveal = { agentId: string; routineId: string | null; groupId?: never } | { groupId: string; agentId?: never; routineId: null }
 export const useOpenBotReveal = create<{ target: Reveal | null }>(() => ({ target: null }))
 export function clearOpenBotReveal(target: Reveal) {
   if (useOpenBotReveal.getState().target === target) useOpenBotReveal.setState({ target: null })

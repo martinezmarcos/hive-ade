@@ -223,3 +223,11 @@ The Harnesses view follows the Automations layout and watches the harness snapsh
 The Review send picker creates agents through `ReviewTarget`, which has no harnessId. Please add optional harnessId to its new-agent target if harnesses should be available there. The existing closed-tab fallback can recreate a terminal after the backend no longer knows its ID. `ClosedTab.terminals` does not carry a harnessId, so please extend the contract if that fallback should preserve a harness too. Continuations use the existing continueFrom path.
 
 Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: creating one from a preset, discarding, opening it, and its checks running and passing. The end-to-end test does it in the real app with a stand-in for Claude Code.
+
+### OpenBot Groups
+
+Groups appear below agents in the sidebar and above agents in Flow's OpenBot list. Sidebar ordering prioritizes unread and working groups, then recency, and holds the visible list steady during pointer and keyboard interaction. The existing reveal path accepts a group ID alongside its existing agent and routine targets. Group chat uses the shared history and read-mark rules; threads remain read only without read marks.
+
+The selected Chat, Tasks or Team view is remembered per group for the renderer lifetime. The initial view is Tasks for active groups or a failed task in the newest request. Task totals count descendants of the newest request, including nested subtasks. Requests and task details use stable IDs and native disclosure controls. Working task durations update locally. Team names and assignments use agent IDs, with missing agents labeled Removed agent. The Message lead action selects the lead's own conversation.
+
+Checked in a browser on the fake backend: dark and light, 1600, 1400 and 390 px, a task opened with the keyboard that stays open and focused through snapshots, an empty group, reading the chat, and the way to the lead's composer. Not checked: 20 members and 60 tasks on screen, and a real group while it works.
