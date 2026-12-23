@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { useData } from '../state/data'
-import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, teamLeadLabel } from '../state/harnessRules'
+import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
 import { selected } from '../state/projects'
@@ -10,20 +10,15 @@ import { showView } from '../state/view'
 import { AgentMark } from './AgentMark'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
+import { HarnessGuide } from './HarnessGuide'
 import { Icon } from './Icons'
 import { LoadNote } from './LoadNote'
 import { Menu, openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
+import { TeamLine } from './TeamLine'
 
 type Editing = { id: string | null; initial: HarnessInput }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-
-/** Who leads and who is led, at a glance. */
-function TeamLine({ team }: { team: HarnessInput }) {
-  return <span className="harness-team-line" role="img" aria-label={teamLeadLabel(team)}>
-    <span className="lead">Lead</span>{team.members.map((m, i) => <span key={i}>{m.name}</span>)}
-  </span>
-}
 
 export function Harnesses() {
   const { harnesses, loaded, failure } = useHarnesses()
@@ -33,6 +28,7 @@ export function Harnesses() {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [draft, setDraft] = useState<HarnessInput>(harnessDraft)
   const [presets, setPresets] = useState(false)
+  const [guide, setGuide] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(false)
@@ -59,6 +55,7 @@ export function Harnesses() {
     set({ members: draft.members.map((member, i) => i === index ? { ...member, ...patch } : member) })
   const begin = (id: string | null, initial: HarnessInput) => {
     setError('')
+    setGuide(false)
     setEditing({ id, initial })
     setDraft(harnessDraft(initial))
     setMemberOpen(null)
@@ -74,6 +71,7 @@ export function Harnesses() {
     }
     setEditing(null)
     setPresets(false)
+    setGuide(false)
     setError('')
   }
   const perform = async (task: () => Promise<void>) => {
@@ -101,10 +99,11 @@ export function Harnesses() {
     }
   }}>
     <header className="view-head">
-      {(editing || presets) && <button className="back" onClick={() => void back()} disabled={busy}><Icon name="back" size={15} />Harnesses</button>}
-      <h1 title={editing?.initial.name}>{editing ? editing.id ? editing.initial.name : 'New harness' : presets ? 'New harness' : 'Harnesses'}</h1>
+      {(editing || presets || guide) && <button className="back" onClick={() => void back()} disabled={busy}><Icon name="back" size={15} />Harnesses</button>}
+      <h1 title={editing?.initial.name}>{editing ? editing.id ? editing.initial.name : 'New harness' : guide ? 'Set up a harness' : presets ? 'New harness' : 'Harnesses'}</h1>
       <span className="spacer" />
-      {!editing && !choosing && <button onClick={() => { setPresets(true); setError('') }}><Icon name="add" size={14} />New harness</button>}
+      {!editing && !choosing && !guide && <button onClick={() => { setGuide(true); setError('') }}>Guide me</button>}
+      {!editing && !choosing && !guide && <button onClick={() => { setPresets(true); setError('') }}><Icon name="add" size={14} />New harness</button>}
     </header>
     <ScrollArea className="view-scroll">
       <div className="view-column">
@@ -208,7 +207,12 @@ export function Harnesses() {
             <footer><button className="primary" disabled={busy || !draft.name.trim()}>{editing.id ? 'Save' : 'Create'}</button>
               <button type="button" disabled={busy} onClick={() => void back()}>Cancel</button></footer>
           </form>
-        ) : choosing ? <>
+        ) : guide ? <HarnessGuide leave={() => { setGuide(false); setPresets(false) }} edit={initial => begin(null, initial)} /> : choosing ? <>
+          <section className="harness-welcome">
+            <div><strong>{harnesses.length ? 'Not sure which one?' : 'Set up your first harness'}</strong>
+              <p>Say what you want done, and Hive prepares the agent and finds the checks of your project.</p></div>
+            <button className="primary" onClick={() => setGuide(true)}>Guide me</button>
+          </section>
           {[true, false].map(team => <section key={String(team)} aria-label={team ? 'Team presets' : 'Presets for one agent'}>
             <h2 className="view-section">{team ? 'Teams' : 'One agent'}</h2>
             <div className="templates harness-presets">
