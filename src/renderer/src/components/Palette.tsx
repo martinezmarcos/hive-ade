@@ -1,3 +1,4 @@
+import { teamSizeLabel } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { LoadNote } from './LoadNote'
 import type { LoadFailure } from '../state/snapshot'
@@ -97,7 +98,7 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
       const choices = accountChoices(accounts, 'claude')
       return (choices.length ? choices : [undefined]).map(account => ({
         id: 'harness:' + h.id + ':' + (account?.id ?? ''), label: 'New ' + h.name, group: 'Harnesses',
-        detail: account?.label, icon: <AgentMark agent="claude" />,
+        detail: [teamSizeLabel(h), account?.label].filter(Boolean).join(' · ') || undefined, icon: <AgentMark agent="claude" />,
         run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(account ? { accountId: account.id } : {}) })) }
       }))
     }),

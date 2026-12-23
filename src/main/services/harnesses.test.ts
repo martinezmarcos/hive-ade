@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, HARNESS_PRESETS, MAX_INSTRUCTIONS, type HarnessInput, type TerminalInfo, type Worktree } from '@shared/contract'
+import { DEFAULT_SETTINGS, HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type HarnessInput, type HarnessMember, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { SpawnSpec } from '../../pty-host/protocol'
 import { AgentSignals } from './agent-signals'
 import { Agents } from './agents'
@@ -21,7 +21,8 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, canEdit: true, projectId: null, checks: '', retries: 1 }
+const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, canEdit: true, projectId: null, checks: '', retries: 1, members: [] }
+const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
   hasProject: (id) => id === 'p-1' || id === 'p-2', inUse: () => inUse
@@ -43,6 +44,43 @@ describe('harnesses', () => {
     await expect(api.save('gone', INPUT)).rejects.toMatchObject({ code: 'not-found' })
   })
 
+  it('refuses a team that would not start', async () => {
+    const { api } = create()
+    const save = (...members: HarnessMember[]) => api.save(null, { ...INPUT, members })
+    await expect(save(MEMBER, { ...MEMBER, name: 'anadidor!' })).rejects.toThrow('same name')
+    await expect(save({ ...MEMBER, name: '?!' })).rejects.toThrow('a name')
+    await expect(save({ ...MEMBER, model: '-x' })).rejects.toThrow('model')
+    await expect(save({ ...MEMBER, instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS + 1) })).rejects.toThrow(String(MAX_MEMBER_INSTRUCTIONS))
+    await expect(save(...Array.from({ length: MAX_MEMBERS + 1 }, (_, i) => ({ ...MEMBER, name: `m${i}` })))).rejects.toThrow(`up to ${MAX_MEMBERS}`)
+  })
+
+  it('gives the lead its team, and takes tools only from who must not edit', async () => {
+    const harnesses = create()
+    const launch = async (more: Partial<HarnessInput>) => harnesses.launch((await harnesses.api.save(null, { ...INPUT, ...more })).id, 't-1')
+    const members = [MEMBER, { ...MEMBER, name: 'Second Reader', model: null, canEdit: false }]
+    const { args, settings } = await launch({ members, checks: 'npm test' })
+    const team = JSON.parse(args[args.indexOf('--agents') + 1]!)
+    expect(Object.keys(team)).toEqual(['anadidor', 'second-reader'])
+    expect(team.anadidor).toMatchObject({ model: 'haiku', disallowedTools: ['Agent', 'Task'] })
+    expect(team['second-reader']).not.toHaveProperty('model')
+    expect(team['second-reader'].disallowedTools).toContain('Edit')
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('- anadidor (edits files): Writes code')
+    expect(settings).toMatchObject({ deny: [], members: { names: ['anadidor'] } })
+    expect((await launch({ members })).settings.members).toBeNull()
+    expect((await launch({})).args).not.toContain('--agents')
+  })
+
+  it('fits the command line of Windows with the biggest team', async () => {
+    const harnesses = create()
+    const text = (length: number) => '- Say what "this" does, in a line of the usual length, and begin another one.\n'.repeat(length).slice(0, length - 1) + '.'
+    const { id } = await harnesses.api.save(null, {
+      ...INPUT, instructions: text(MAX_INSTRUCTIONS), members: Array.from({ length: MAX_MEMBERS }, (_, i) => ({ ...MEMBER, name: `m${i}`, description: text(200), instructions: text(MAX_MEMBER_INSTRUCTIONS) }))
+    })
+    // Every quote and backslash may need one more there.
+    const size = harnesses.launch(id, 't-1').args.reduce((sum, arg) => sum + arg.replace(/["\\]/g, '__').length + 3, 0)
+    expect(size).toBeLessThan(32_767 - 4_000)
+  })
+
   it('stays while a terminal works with it', async () => {
     const { api } = create()
     const { id } = await api.save(null, INPUT)
@@ -55,6 +93,9 @@ describe('harnesses', () => {
 
   it('loses only the broken ones of a damaged file', () => {
     expect(parseHarnesses([{ ...INPUT, id: 'h-1' }, { id: 'h-2' }, null])).toMatchObject([{ id: 'h-1' }])
+    // From before there were teams.
+    const { members: _, ...old } = INPUT
+    expect(parseHarnesses([{ ...old, id: 'h-1' }])).toEqual([{ ...INPUT, id: 'h-1' }])
     expect(parseHarnesses({ nothing: 'useful' })).toEqual([])
   })
 })
@@ -67,14 +108,14 @@ describe.skipIf(windows)('the checks of a harness', () => {
   /** Runs the hooks the way Claude Code does. */
   async function started(checks: string, retries = 1) {
     const harnesses = create()
-    const { id } = await harnesses.api.save(null, { ...INPUT, checks, retries })
+    const { id } = await harnesses.api.save(null, { ...INPUT, checks, retries, members: [MEMBER] })
     const { env, settings } = harnesses.launch(id, 't-1')
     const hook = (command: string, again: boolean, tasks: object[] = []) => spawnSync('sh', ['-c', command], {
       cwd: dir, encoding: 'utf8', input: JSON.stringify({ session_id: 'abcdefgh-1', stop_hook_active: again, background_tasks: tasks }),
       env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: project, HIVE_SIGNAL_FILE: join(dir, 'signal') }
     })
     expect(hook(settings.start!, false).status).toBe(0)
-    return { harnesses, stop: (again = false, tasks: object[] = []) => hook(settings.stop!, again, tasks), start: () => hook(settings.start!, false) }
+    return { harnesses, stop: (again = false, tasks: object[] = []) => hook(settings.stop!, again, tasks), member: (again = false) => hook(settings.members!.stop, again, [{ id: 'a', type: 'subagent', status: 'running' }]), start: () => hook(settings.start!, false) }
   }
   beforeEach(() => {
     project = join(dir, 'shop')
@@ -116,6 +157,21 @@ describe.skipIf(windows)('the checks of a harness', () => {
     expect(stop(false, [{ id: 'a', type: 'subagent', status: 'running' }]).status).toBe(0)
     expect(signal()).toBe('working abcdefgh-1')
     expect(stop().status).toBe(2)
+  })
+
+  it('send a member back first, and leave the lead what it could not fix', async () => {
+    const { member, stop } = await started('test "$(cat a.txt)" = good')
+    expect(member().status).toBe(0)
+    writeFileSync(join(project, 'a.txt'), 'bad')
+    expect(member().status).toBe(2)
+    expect(signal()).toBe('working abcdefgh-1')
+    expect(member(true).status).toBe(0)
+    expect(stop().status).toBe(2)
+    writeFileSync(join(project, 'a.txt'), 'good')
+    expect(member().status).toBe(0)
+    // What a member left right is not checked twice.
+    expect(stop(true).status).toBe(0)
+    expect(signal()).toBe('done abcdefgh-1 passed')
   })
 
   it('see new files, and pass once it is right', async () => {

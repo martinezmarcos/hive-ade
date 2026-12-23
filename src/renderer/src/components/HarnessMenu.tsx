@@ -1,3 +1,4 @@
+import { teamSizeLabel } from '../state/harnessRules'
 import { accountChoices } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
 import { run, useData } from '../state/data'
@@ -17,7 +18,7 @@ export function HarnessMenu({ worktree, direction }: { worktree?: string; direct
       <button key={h.id + ':' + (account?.id ?? '')}
         onClick={() => run(addTerminal(worktree, 'claude', { harnessId: h.id, ...(direction ? { direction } : {}), ...(account ? { accountId: account.id } : {}) }))}>
         <AgentMark agent="claude" />{direction ? 'Split with ' : ''}{h.name}
-        {account && <small>{account.label}</small>}
+        {(account || h.members.length > 0) && <small>{[teamSizeLabel(h), account?.label].filter(Boolean).join(' · ')}</small>}
       </button>
     ))}
   </>

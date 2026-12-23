@@ -231,3 +231,13 @@ Groups appear below agents in the sidebar and above agents in Flow's OpenBot lis
 The selected Chat, Tasks or Team view is remembered per group for the renderer lifetime. The initial view is Tasks for active groups or a failed task in the newest request. Task totals count descendants of the newest request, including nested subtasks. Requests and task details use stable IDs and native disclosure controls. Working task durations update locally. Team names and assignments use agent IDs, with missing agents labeled Removed agent. The Message lead action selects the lead's own conversation.
 
 Checked in a browser on the fake backend: dark and light, 1600, 1400 and 390 px, a task opened with the keyboard that stays open and focused through snapshots, an empty group, reading the chat, and the way to the lead's composer. Not checked: 20 members and 60 tasks on screen, and a real group while it works.
+
+### Harness teams
+
+Harness drafts copy members independently of presets and saved harnesses. The form edits one member in place at a time, with focus on the name of a new member. Escape closes the open member before the existing discard flow. Removing a member edits the draft only. Copies take the five member fields from another saved harness, without its own team or checks. Member name validation follows the runtime's normalized call names, so case, accents and punctuation cannot produce colliding members. Save reveals the first invalid member and focuses its first invalid field.
+
+Team rows show their member names and launch menus include the lead in the team count. Team presets precede the single-agent presets. Member edit preferences are retained when the lead is read-only; the form explains the effective restriction.
+
+The form draws the team as a tree, with the lead on top, after the settings of the lead itself. Lists and presets show the same people as labels.
+
+Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a team from its preset, adding, validating and removing a member with the focus where it belongs, saving and opening it. Not checked: reduced motion.
