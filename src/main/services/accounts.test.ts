@@ -244,9 +244,9 @@ describe('agent state', () => {
     const { execFileSync } = await import('node:child_process')
     const signals = new AgentSignals(dir)
     const { hooks } = JSON.parse(signals.args('claude')[1]!) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
-    const fire = (event: string, terminal: string) =>
+    const fire = (event: string, terminal: string, more = '') =>
       execFileSync(process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/sh', ['-c', hooks[event]![0]!.hooks[0]!.command], {
-        env: { PATH: process.env['PATH'], ...signals.env(terminal) }, input: '{"session_id":"abcd-1234","tool_input":{"x":"\\"session_id\\":\\"evil-0000\\""}}'
+        env: { PATH: process.env['PATH'], ...signals.env(terminal) }, input: '{"session_id":"abcd-1234","tool_input":{"x":"\\"session_id\\":\\"evil-0000\\""}' + more + '}'
       })
     fire('Stop', 't-1')
     const heard: Signal[] = []
@@ -254,6 +254,16 @@ describe('agent state', () => {
     expect(heard).toEqual([{ terminalId: 't-1', state: 'done', sessionId: 'abcd-1234', checks: null }])
     fire('PermissionRequest', 't-2')
     await vi.waitFor(() => expect(heard.at(-1)).toEqual({ terminalId: 't-2', state: 'needs-input', sessionId: 'abcd-1234', checks: null }))
+    // It ended its turn, but not its work. Text that looks the same, or a server left running, is not that.
+    const tasks = (type: string) => `,"background_tasks":[{"id":"a","type":"${type}","status":"running"}]`
+    fire('Stop', 't-3', tasks('subagent'))
+    await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ terminalId: 't-3', state: 'working', sessionId: 'abcd-1234' }))
+    for (const more of [tasks('shell'), ',"background_tasks":[]', `,"last_assistant_message":${JSON.stringify(tasks('subagent'))}`]) {
+      fire('Stop', 't-3', more)
+      await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ terminalId: 't-3', state: 'done' }))
+      fire('UserPromptSubmit', 't-3')
+      await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ terminalId: 't-3', state: 'working' }))
+    }
     signals.forget('t-2')
     expect(existsSync(join(dir, 't-2'))).toBe(false)
     signals.dispose()

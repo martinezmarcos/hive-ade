@@ -13,6 +13,12 @@ const CHECKS_TIMEOUT_S = 30 * 60
 const STATES = new Set<string>(['ready', 'working', 'needs-input', 'done'] satisfies State[])
 
 /**
+ * For `grep`, on what Claude Code gives a `Stop` hook. It ends its turn while subagents go on in the background, and
+ * begins another when they are done. Other work, such as a server it left running, may never end, so it does not count.
+ */
+export const SUBAGENTS_RUNNING = '"background_tasks": *\\[.*"type": *"subagent"'
+
+/**
  * Writes the state and the conversation id to the terminal's own file. A file, because the agent
  * outlives Hive and what it said meanwhile has to be there on the next start.
  */
@@ -23,6 +29,13 @@ const report = (state: State) => ({
   }]
 })
 
+const reportStop = {
+  hooks: [{
+    type: 'command', timeout: 5,
+    command: `[ -z "$HIVE_SIGNAL_FILE" ] || { input=$(cat); state=done; if printf '%s' "$input" | grep -q '${SUBAGENTS_RUNNING}'; then state=working; fi; printf '%s %s' "$state" "$(printf '%s' "$input" | grep -o '"session_id":"[^"]*"' | head -n 1 | cut -d '"' -f 4)" > "$HIVE_SIGNAL_FILE"; }`
+  }]
+}
+
 /** Added to the user's own hooks for this one session. Nothing is written to their settings. */
 const CLAUDE_HOOKS = {
   // What it prints here, Claude reads.
@@ -32,7 +45,7 @@ const CLAUDE_HOOKS = {
   PermissionRequest: [report('needs-input')],
   PostToolUse: [report('working')],
   PostToolUseFailure: [report('working')],
-  Stop: [report('done')],
+  Stop: [reportStop],
   StopFailure: [report('done')]
 }
 /** What a harness adds. Its `stop` says the turn is done in place of the usual hook, because the turn may go on. */
