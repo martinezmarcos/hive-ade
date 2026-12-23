@@ -40,6 +40,8 @@ describe('harnesses', () => {
     await expect(api.save(null, { ...INPUT, name: ' ' })).rejects.toMatchObject({ code: 'invalid' })
     await expect(api.save(null, { ...INPUT, model: '--dangerously-skip-permissions' })).rejects.toThrow('model')
     await expect(api.save(null, { ...INPUT, instructions: 'x'.repeat(MAX_INSTRUCTIONS + 1) })).rejects.toThrow(String(MAX_INSTRUCTIONS))
+    await expect(api.save(null, { ...INPUT, name: 'x'.repeat(61) })).rejects.toThrow('The name can have up to 60')
+    await expect(api.save(null, { ...INPUT, checks: 'x'.repeat(4001) })).rejects.toThrow('The checks can have up to 4000')
     await expect(api.save(null, { ...INPUT, projectId: 'gone' })).rejects.toMatchObject({ code: 'not-found' })
     await expect(api.save('gone', INPUT)).rejects.toMatchObject({ code: 'not-found' })
   })

@@ -234,7 +234,7 @@ Checked in a browser on the fake backend: dark and light, 1600, 1400 and 390 px,
 
 ### Harness teams
 
-Harness drafts copy members independently of presets and saved harnesses. The form edits one member in place at a time, with focus on the name of a new member. Escape closes the open member before the existing discard flow. Removing a member edits the draft only. Copies take the five member fields from another saved harness, without its own team or checks. Member name validation follows the runtime's normalized call names, so case, accents and punctuation cannot produce colliding members. Save reveals the first invalid member and focuses its first invalid field.
+Harness drafts copy members independently of presets and saved harnesses. The form edits one member in place at a time, with focus on the name of a new member. Escape closes the open member before the existing discard flow. Removing a member edits the draft only. Copies take the five member fields from another saved harness or from a preset for one agent, without its own team or checks. Member name validation follows the runtime's normalized call names, so case, accents and punctuation cannot produce colliding members. Save reveals the first invalid member and focuses its first invalid field.
 
 Team rows show their member names and launch menus include the lead in the team count. Team presets precede the single-agent presets. Member edit preferences are retained when the lead is read-only; the form explains the effective restriction.
 

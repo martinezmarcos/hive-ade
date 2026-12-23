@@ -116,7 +116,7 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
           {!!found?.length && !goal.checked && <p className="view-note">Not needed for this one, so none is chosen.</p>}
         </fieldset>
         <label className="harness-guide-field"><span>Your own</span>
-          <textarea className="harness-commands" rows={2} placeholder="One command per line" value={own} onChange={e => setOwn(e.target.value)} />
+          <textarea className="harness-commands" spellCheck={false} rows={2} placeholder="One command per line" value={own} onChange={e => setOwn(e.target.value)} />
         </label>
         <footer><button className="primary" disabled={found === null} onClick={() => setStep(2)}>Continue</button><button onClick={back}>Back</button></footer>
       </>}

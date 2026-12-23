@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
+import { HARNESS_PRESETS, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { useData } from '../state/data'
-import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, modelName, modelOptions, USUAL_MODELS } from '../state/harnessRules'
+import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
 import { selected } from '../state/projects'
@@ -126,8 +126,8 @@ export function Harnesses() {
               setPresets(false)
             })
           }}>
-            <label>Name<input autoFocus required value={draft.name} onChange={e => set({ name: e.target.value })} /></label>
-            <label>Description<input value={draft.description} onChange={e => set({ description: e.target.value })} /></label>
+            <label>Name<input autoFocus required maxLength={MAX_HARNESS_NAME} value={draft.name} onChange={e => set({ name: e.target.value })} /></label>
+            <label>Description<input maxLength={MAX_DESCRIPTION} value={draft.description} onChange={e => set({ description: e.target.value })} /></label>
             <fieldset><legend>Project</legend>
               <Choice label="Project" value={draft.projectId ?? ''} options={[
                 { value: '', label: 'Every project' },
@@ -149,7 +149,7 @@ export function Harnesses() {
               <p className="view-note">{draft.members.length ? 'The lead talks with you, calls the others when it helps, and can do everything itself.' : 'Alone for now. With members, this harness leads them, and can still do everything itself.'}</p>
               {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
               {!!draft.members.length && <div className="harness-tree">
-              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Your model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
+              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Usual model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
               {draft.members.map((member, index) => {
                 const errors = validateMembers ? memberErrors(draft.members, index) : null
                 const expanded = memberOpen === index
@@ -163,11 +163,11 @@ export function Harnesses() {
                     <Icon name="down" size={13} />
                   </button>
                   {expanded && <div className="harness-member-edit" data-member-edit={index}>
-                    <label>Name<input data-member-name={index} value={member.name} aria-invalid={!!errors?.name} aria-describedby={errors?.name ? `member-${index}-name-error` : undefined}
+                    <label>Name<input data-member-name={index} maxLength={MAX_MEMBER_NAME} value={member.name} aria-invalid={!!errors?.name} aria-describedby={errors?.name ? `member-${index}-name-error` : undefined}
                       onChange={e => updateMember(index, { name: e.target.value })} />
                       {errors?.name && <small id={`member-${index}-name-error`} className="form-error">{errors.name}</small>}
                     </label>
-                    <label>When to call it<input value={member.description} aria-invalid={!!errors?.description} aria-describedby={errors?.description ? `member-${index}-description-error` : undefined}
+                    <label>When to call it<input maxLength={MAX_DESCRIPTION} value={member.description} aria-invalid={!!errors?.description} aria-describedby={errors?.description ? `member-${index}-description-error` : undefined}
                       onChange={e => updateMember(index, { description: e.target.value })} />
                       {errors?.description && <small id={`member-${index}-description-error`} className="form-error">{errors.description}</small>}
                     </label>
@@ -194,10 +194,12 @@ export function Harnesses() {
                   <button type="button" onClick={() => addMember(copyMember())}>Start empty</button>
                   {harnesses.filter(h => h.id !== editing.id).map(h => <button type="button" key={h.id} disabled={!!copyMemberError(h)}
                     title={copyMemberError(h)} onClick={() => addMember(copyMember(h))}>{h.name}</button>)}
+                  {!!presetMembers(harnesses, draft.name.trim()).length && <><hr /><div className="harness-menu-heading">Presets</div></>}
+                  {presetMembers(harnesses, draft.name.trim()).map(p => <button type="button" key={p.name} onClick={() => addMember(copyMember(p))}>{p.name}</button>)}
                 </>)}><Icon name="add" size={14} />Add member</button>
               {draft.members.length >= MAX_MEMBERS && <p className="view-note">A team can have up to {MAX_MEMBERS} members.</p>}
             </fieldset>
-            <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
+            <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} maxLength={MAX_CHECKS} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
               <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.{!!checkCount(draft.checks) && draft.canEdit && draft.members.some(m => m.canEdit) && ' They also run when a member that edits is done.'}</small>
             </label>
             {!!checkCount(draft.checks) && <fieldset><legend>Retries</legend>
@@ -232,11 +234,13 @@ export function Harnesses() {
                 <AgentMark agent="claude" />
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
-                                    <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
-                    {!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
+                  <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
+                    {h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
                   {!!h.members.length && <TeamLine team={h} />}
                 </button>
-                <button disabled={busy || !available.some(a => a.id === h.id)} title="Open in active worktree" onClick={() => void perform(async () => {
+                <button disabled={busy || !available.some(a => a.id === h.id)} title={available.some(a => a.id === h.id) ? 'Open in active worktree' : !worktree ? 'Select a worktree to open it.'
+                  : h.projectId !== null && !state.projects.some(p => p.id === h.projectId && p.worktrees.some(w => w.id === worktree.id)) ? 'It is for another project. Select a worktree of that one.'
+                  : 'Claude Code is not installed, or it is off in Settings.'} onClick={() => void perform(async () => {
                   await addTerminal(worktree!.id, 'claude', { harnessId: h.id })
                   showView('work')
                 })}>Open</button>

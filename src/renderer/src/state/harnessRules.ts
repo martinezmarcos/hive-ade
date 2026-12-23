@@ -1,4 +1,4 @@
-import { MAX_MEMBER_INSTRUCTIONS, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel } from '@shared/contract'
+import { HARNESS_PRESETS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel } from '@shared/contract'
 
 export function fittingHarnesses(harnesses: Harness[], projectId: string | undefined, claudeAvailable: boolean) {
   return projectId && claudeAvailable ? harnesses.filter(h => h.projectId === null || h.projectId === projectId) : []
@@ -8,7 +8,7 @@ export function harnessDraft(source?: HarnessInput | Harness, duplicate = false)
   const { name, description, projectId, instructions, model, canEdit, checks, retries, members } = source ?? {
     name: '', description: '', projectId: null, instructions: '', model: null, canEdit: true, checks: '', retries: 3, members: []
   }
-  return { name: duplicate ? name + ' copy' : name, description, projectId, instructions, model, canEdit, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
+  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, description, projectId, instructions, model, canEdit, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
 }
 
 /** Aliases that every Claude Code takes, for when it does not say which models it has. */
@@ -43,6 +43,10 @@ export function copyMember(source?: HarnessInput): HarnessMember {
 export const copyMemberError = (source: HarnessInput) =>
   source.instructions.length > MAX_MEMBER_INSTRUCTIONS ? `Instructions exceed ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
 
+/** Presets that can join a team, other than its own lead. One that the user saved under the same name is offered as theirs instead. */
+export const presetMembers = (saved: Harness[], lead: string): HarnessInput[] =>
+  HARNESS_PRESETS.map(p => p.input).filter(p => !p.members.length && !copyMemberError(p) && p.name !== lead && !saved.some(h => h.name === p.name))
+
 export const teamSizeLabel = (h: HarnessInput) => h.members.length ? `Team of ${h.members.length + 1}` : undefined
 
 export const teamLeadLabel = (h: HarnessInput) => {
@@ -59,8 +63,8 @@ export function memberErrors(members: HarnessMember[], index: number) {
   const member = members[index]!
   const name = callName(member.name)
   return {
-    name: !member.name.trim() ? 'Enter a name.' : !name ? 'Use a name with letters or numbers.' : member.name.trim().length > 40 ? 'Use up to 40 characters.' : members.some((other, i) => i < index && callName(other.name) === name) ? 'This name is already used.' : undefined,
-    description: !member.description.trim() ? 'Say when to call it.' : member.description.trim().length > 200 ? 'Use up to 200 characters.' : undefined,
+    name: !member.name.trim() ? 'Enter a name.' : !name ? 'Use a name with letters or numbers.' : member.name.trim().length > MAX_MEMBER_NAME ? `Use up to ${MAX_MEMBER_NAME} characters.` : members.some((other, i) => i < index && callName(other.name) === name) ? 'This name is already used.' : undefined,
+    description: !member.description.trim() ? 'Say when to call it.' : member.description.trim().length > MAX_DESCRIPTION ? `Use up to ${MAX_DESCRIPTION} characters.` : undefined,
     instructions: !member.instructions.trim() ? 'Enter instructions.' : member.instructions.trim().length > MAX_MEMBER_INSTRUCTIONS ? `Use up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
   }
 }

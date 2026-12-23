@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { HARNESS_PRESETS, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
-import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, teamLeadLabel, teamSizeLabel } from './harnessRules'
+import { HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
+import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
 const local = { ...global, id: 'local', projectId: 'a' }
@@ -22,7 +22,17 @@ describe('harness rules', () => {
     expect(draftChanged(draft, harnessDraft(local))).toBe(false)
     expect(draftChanged(draft, { ...draft, retries: 0 })).toBe(true)
     expect(harnessDraft(local, true).name).toBe(local.name + ' copy')
+    expect(harnessDraft({ ...local, name: 'x'.repeat(MAX_HARNESS_NAME) }, true).name).toHaveLength(MAX_HARNESS_NAME)
     expect(harnessDraft()).toMatchObject({ projectId: null, model: null, canEdit: true, checks: '', retries: 3 })
+  })
+
+  it('offers for a team the presets for one agent, that are valid members and not there already', () => {
+    const names = (saved: typeof global[], lead: string) => presetMembers(saved, lead).map(p => p.name)
+    expect(names([], '')).toContain('Code Reviewer')
+    expect(names([], '')).not.toContain('Ship a Change')
+    expect(names([], 'Bug Fixer')).not.toContain('Bug Fixer')
+    expect(names([{ ...global, name: 'Code Reviewer' }], '')).not.toContain('Code Reviewer')
+    for (const p of presetMembers([], '')) expect(Object.values(memberErrors([copyMember(p)], 0)).filter(Boolean)).toEqual([])
   })
 
   it('counts only nonempty commands and gives every check outcome a word label', () => {

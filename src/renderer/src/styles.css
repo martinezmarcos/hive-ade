@@ -3758,6 +3758,7 @@ button:disabled { box-shadow: none }
 @media (prefers-reduced-motion: reduce) { .harness-member-edit, .harness-member-row > svg { animation: none; transition: none; } }
 .harness-member-edit label { display: block; margin-bottom: 12px; font-weight: 550; }
 .harness-member-edit label > * { margin-top: 6px; font-weight: 400; }
+.editor-form .harness-member-edit [aria-invalid="true"] { border-color: var(--red); }
 .harness-member-edit .form-error { display: block; padding: 0; }
 .harness-member-pair { display: flex; flex-wrap: wrap; gap: 0 32px; }
 .harness-member-field { min-width: 0; margin-bottom: 12px; }
