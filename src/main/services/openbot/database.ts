@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import type { OpenBotAvatar, OpenBotChannel, OpenBotModel, OpenBotRoutine, OpenBotRun, OpenBotThread } from '@shared/contract'
+import type { OpenBotAvatar, OpenBotChannel, OpenBotModel, OpenBotRoutine, OpenBotRun, OpenBotTask, OpenBotTaskState, OpenBotThread } from '@shared/contract'
 import { list, parse, record, s } from '../activity/steps'
 import { avatarOf } from './avatar'
 
@@ -25,8 +25,16 @@ export type BotTurn = {
   notes: { id: string; title: string; text: string; startedAt: number; endedAt: number | null }[]
 }
 export type Bot = { id: string; name: string; role: string; avatar: OpenBotAvatar; provider: string; model: string; effort: string; workspace: string; notifications: boolean; chatVersion: number; threadId: string; /** Places in the chat of what was not read in OpenBot. */ unread: number[]; turn: BotTurn | null }
-export type BotData = { bots: Bot[]; routines: OpenBotRoutine[]; channels: OpenBotChannel[]; threads: OpenBotThread[]; models: OpenBotModel[] }
+/** `unread` as in `Bot`. */
+export type BotChannel = Omit<OpenBotChannel, 'unread'> & { unread: number[] }
+export type BotData = { bots: Bot[]; routines: OpenBotRoutine[]; channels: BotChannel[]; threads: OpenBotThread[]; models: OpenBotModel[] }
 const MAX_THREADS = 100
+/** Of each channel. */
+const MAX_TASKS = 60
+const MAX_TASK_TEXT = 4_000
+const TASKS: Record<string, OpenBotTaskState> = { queued: 'queued', running: 'working', waiting: 'waiting', paused: 'paused', completed: 'done', failed: 'failed', cancelled: 'cancelled' }
+/** States of an assignment in which its agent is at it. `queued` waits for the agent to be free. */
+const AT_WORK = ['starting', 'running']
 
 type Row = Record<string, unknown>
 const time = (value: unknown): number => Date.parse(s(value)) || 0
@@ -158,16 +166,53 @@ export async function readOpenBot(path: string, now: number): Promise<BotData | 
         lastRun: run ? readRun(run) : null
       }
     })
+    const teamwork = tables.has('projection_channel_tasks') && tables.has('projection_channel_assignments')
+    const tasksOf = (channel: string): { tasks: OpenBotTask[]; working: string[] } => {
+      if (!teamwork) return { tasks: [], working: [] }
+      const tries = Map.groupBy(all(
+        `select a.task_id, a.assignment_json, u.started_at, u.completed_at from projection_channel_assignments a
+         left join projection_deliveries d on d.delivery_id = a.delivery_id left join projection_turns u on u.turn_id = d.turn_id
+         where a.channel_id = ? order by a.rowid`, channel
+      ).map((row) => ({ task: s(row.task_id), one: parse(s(row.assignment_json)), startedAt: time(row.started_at) || null, endedAt: time(row.completed_at) || null })), (row) => row.task)
+      const kept = new Set<string>()
+      const tasks = all(`select task_json from (select rowid as at, task_json from projection_channel_tasks where channel_id = ? order by rowid desc limit ${MAX_TASKS}) order by at`, channel).flatMap((row): OpenBotTask[] => {
+        const task = parse(s(row.task_json))
+        const id = s(task.id)
+        const parentId = s(task.parentTaskId) || null
+        // Without what it is a part of, it would pass for something the user asked.
+        if (!id || (parentId && !kept.has(parentId))) return []
+        kept.add(id)
+        const given = tries.get(id) ?? []
+        const last = given.at(-1)
+        const text = s(task.instruction).trim().slice(0, MAX_TASK_TEXT)
+        return [{
+          id, parentId, agentId: s(task.ownerAgentId), title: firstLine(text) || 'Task', text, expected: s(task.expectedResult).trim().slice(0, MAX_TASK_TEXT),
+          state: TASKS[s(task.state)] ?? 'waiting', error: s(task.error).slice(0, MAX_TASK_TEXT) || null, after: list(task.dependencies).map((one) => s(one) || s(record(one).taskId)).filter(Boolean),
+          startedAt: last?.startedAt ?? null, endedAt: last?.endedAt ?? null, tries: given.length
+        }]
+      })
+      // It also depends on its own parts, once it gave them to somebody. The tree already says that.
+      for (const task of tasks) task.after = task.after.filter((id) => tasks.find((one) => one.id === id)?.parentId !== task.id)
+      return { tasks, working: [...new Set([...tries.values()].flat().filter(({ one }) => AT_WORK.includes(s(one.state))).map(({ one }) => s(one.agentId)))] }
+    }
+    const channelRead = tables.has('projection_channel_reads') ? db.prepare('select max(through_sequence) as mark from projection_channel_reads where channel_id = ?') : null
+    const channelLater = channelRead && db.prepare(`select sequence from projection_channel_messages where channel_id = ? and sequence > ?
+      and json_extract(message_json, '$.author.kind') = 'agent' and json_extract(message_json, '$.message.author') = 'assistant'
+      and coalesce(json_extract(message_json, '$.superseded'), 0) = 0 and coalesce(json_extract(message_json, '$.message.itemType'), '') not in ('commentary', 'subagents') order by sequence`)
+    const channelUnread = (channel: string): number[] => {
+      const mark = (channelRead?.get(channel) as Row | undefined)?.mark
+      return typeof mark === 'number' ? (channelLater!.all(channel, mark) as Row[]).map((row) => Number(row.sequence)) : []
+    }
     const channels = tables.has('projection_channel_messages') ? all(
       // A message may change without a new number, and then its length does.
       `select c.channel_json, m.version, m.at from projection_channels c left join (
          select channel_id, max(sequence) + sum(length(message_json)) as version, max(json_extract(message_json, '$.message.createdAt')) as at from projection_channel_messages group by channel_id
        ) m on m.channel_id = c.channel_id`
-    ).flatMap((row): OpenBotChannel[] => {
+    ).flatMap((row): BotChannel[] => {
       const channel = parse(s(row.channel_json))
       return channel.archived === true || !s(channel.id) ? [] : [{
         id: s(channel.id), name: s(channel.name) || 'Channel', about: s(channel.title), members: list(channel.members).map((member) => s(record(member).agentId)).filter(Boolean),
-        leadId: s(channel.leadAgentId) || null, at: time(row.at), chatVersion: Number(row.version ?? 0)
+        leadId: s(channel.leadAgentId) || null, ...tasksOf(s(channel.id)), unread: channelUnread(s(channel.id)), at: time(row.at), chatVersion: Number(row.version ?? 0)
       }]
     }).sort((a, b) => b.at - a.at) : []
     const threads = tables.has('projection_agent_threads') ? all(

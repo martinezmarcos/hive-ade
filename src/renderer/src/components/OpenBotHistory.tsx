@@ -26,6 +26,14 @@ const Message = memo(function Message({ message, routine, channel }: { message: 
   </article>
 })
 
+function ProgressMessages({ initialOpen, count, children }: { initialOpen: boolean; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(initialOpen)
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{count} {count === 1 ? 'update' : 'updates'}</summary>
+    {children}
+  </details>
+}
+
 export function OpenBotHistory({ kind, id, version, state, now, working = false, chat, setChat, footer, refresh = 0, scrollToBottom, hasPending = false, children }: {
   kind: 'chat' | 'channel' | 'thread'; id: string; version: number; state: OpenBotState; now: number; working?: boolean
   chat: Chat | null; setChat: (chat: Chat) => void; footer: RefObject<HTMLElement | null>; refresh?: number
@@ -117,7 +125,7 @@ export function OpenBotHistory({ kind, id, version, state, now, working = false,
     }
   }, [])
   useEffect(() => {
-    if (!chat || kind !== 'chat') return
+    if (!chat || kind === 'thread') return
     const node = history.current
     const page = node?.closest<HTMLElement>('.flow-scroll')
     let frame = 0
@@ -139,10 +147,10 @@ export function OpenBotHistory({ kind, id, version, state, now, working = false,
         if (rect.bottom > Math.max(viewport.top, 0) && rect.top < Math.min(viewport.bottom, window.innerHeight)) seen = true
         if (!seen || !atBottom() || endRect.bottom > Math.min(viewport.bottom, window.innerHeight) + 1 ||
             endRect.top < Math.max(viewport.top, 0)) return
-        const marks = readMarks.get(id) ?? new Set<number>()
+        const marks = readMarks.get(kind + id) ?? new Set<number>()
         if (marks.has(chat.readMark)) return
         marks.add(chat.readMark)
-        readMarks.set(id, marks)
+        readMarks.set(kind + id, marks)
         void hive.openbot.markRead(id, chat.readMark).catch(() => {})
       })
     }
@@ -175,14 +183,13 @@ export function OpenBotHistory({ kind, id, version, state, now, working = false,
       {chat?.more && limit < 500 && <button className="flow-button openbot-earlier" disabled={loading} onClick={() => setLimit(n => Math.min(500, n + 60))}>Show earlier messages</button>}
       {error && <p role="alert" className="form-error">{error} <button className="flow-button" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
       {!chat && loading && <p className="flow-muted">Loading messages…</p>}
-      {chat && !chat.messages.length && !hasPending && <p className="flow-muted openbot-empty">No messages yet.</p>}
+      {chat && !chat.messages.length && !hasPending && <p className="flow-muted openbot-empty">{kind === 'channel' ? 'Nothing asked yet.' : 'No messages yet.'}</p>}
       {groups.map((group, index) => group.separator ? <p key={group.messages[0]!.id} className="openbot-reset" title={new Date(group.messages[0]!.at).toLocaleString()} data-message={group.messages[0]!.id}>New chat</p> : <div key={group.messages[0]!.id} className={'openbot-chat-group' + (index < lastReset ? ' openbot-old' : '')} data-group={group.messages[0]!.id}>
         {(groups.slice(0, index).findLast(g => !g.separator)?.day !== group.day) && <p className="openbot-day">{dayLabel(group.messages[0]!.at, now)}</p>}
         {kind === 'channel' && group.messages[0]!.agentId && (index === 0 || groups[index - 1]?.messages[0]?.agentId !== group.messages[0]!.agentId || groups[index - 1]?.day !== group.day) && <div className="openbot-room-author"><OpenBotFace avatar={state.agents.find(a => a.id === group.messages[0]!.agentId)?.avatar}/>{state.agents.find(a => a.id === group.messages[0]!.agentId)?.name ?? group.messages[0]!.by ?? 'Agent'}</div>}
-        {group.progress ? <details open={index === groups.length - 1 && working}>
-          <summary>{group.messages.length} {group.messages.length === 1 ? 'update' : 'updates'}</summary>
+        {group.progress ? <ProgressMessages initialOpen={index === groups.length - 1 && working} count={group.messages.length}>
           {group.messages.map(message => <Message key={message.id} message={message} routine={isRoutine(message)} channel={kind === 'channel'}/>)}
-        </details> : group.messages.map(message => <Message key={message.id} message={message} routine={isRoutine(message)} channel={kind === 'channel'}/>)}
+        </ProgressMessages> : group.messages.map(message => <Message key={message.id} message={message} routine={isRoutine(message)} channel={kind === 'channel'}/>)}
       </div>)}
       {children}
       <div ref={bottom}/>

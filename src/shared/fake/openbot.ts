@@ -1,4 +1,4 @@
-import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotRoutine, type OpenBotState } from '../contract'
+import { HiveError, type AgentStep, type HiveApi, type OpenBotAgent, type OpenBotMessage, type OpenBotRoutine, type OpenBotState, type OpenBotTask } from '../contract'
 
 const MINUTE = 60_000
 const FACES: Record<string, OpenBotAgent['avatar']> = {
@@ -18,7 +18,7 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   const chats = new Map<string, OpenBotMessage[]>()
   const models = new Map<string, Pick<OpenBotAgent, 'agent' | 'provider' | 'model' | 'effort'>>()
   let said = 0
-  const unread = new Map([['b-mia', 1], ['b-sol', 2]])
+  const unread = new Map([['b-mia', 1], ['b-sol', 2], ['c-launch', 3]])
   /** What the user changed in each routine. */
   const routines = new Map<string, Partial<OpenBotRoutine>>()
   const line = (from: OpenBotMessage['from'], minutesAgo: number, text: string, rest: Partial<OpenBotMessage> = {}): OpenBotMessage => ({
@@ -63,6 +63,9 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
   })
   const agent = (id: string, name: string, role: string, rest: Partial<OpenBotAgent>): OpenBotAgent => ({
     id, name, role, avatar: FACES[id] ?? { shape: 'cercle', expression: 'neutre', color: '#3b93f0' }, agent: 'claude', provider: 'claude', state: 'idle', since: 0, task: '', routineId: null, steps: [], next: [], question: null, failure: null, reachable: false, model: 'claude-sonnet-5-5', effort: 'medium', unread: unread.get(id) ?? 0, chatVersion: said * 1000 + routines.size + JSON.stringify(chats.get(id)?.at(-1) ?? 0).length + (chats.get(id)?.length ?? 0), requests: [], ...rest, ...models.get(id)
+  })
+  const task = (id: string, parentId: string | null, agentId: string, title: string, state: OpenBotTask['state'], rest: Partial<OpenBotTask> = {}): OpenBotTask => ({
+    id, parentId, agentId, title, text: `${title}\n\nSay what you did, and what you could not do and why.`, expected: '', state, error: null, after: [], startedAt: null, endedAt: null, tries: 1, ...rest
   })
   const state = (): OpenBotState => {
     const start = began - 4 * MINUTE
@@ -119,8 +122,22 @@ export function fakeOpenBot(deps: { now: () => number; reply: <T>(body: () => T)
         { id: 'r-digest', name: 'Friday digest', agentId: 'b-mia', agentName: 'Mia', active: false, schedule: 'Fridays at 17:00', timezone: 'UTC', nextRunAt: null, lastRun: null }
       ].map((routine) => ({ ...routine, ...routines.get(routine.id) }) as OpenBotRoutine),
       channels: [
-        { id: 'c-launch', name: 'Launch', about: 'Ship the new checkout', members: ['b-ivy', 'b-rex', 'b-leo'], leadId: 'b-ivy', at: began - 260 * MINUTE, chatVersion: 1 },
-        { id: 'c-docs', name: 'Docs', about: '', members: ['b-ivy', 'b-mia'], leadId: 'b-mia', at: 0, chatVersion: 1 }
+        {
+          id: 'c-launch', name: 'Launch', about: 'Ship the new checkout', members: ['b-rex', 'b-ivy', 'b-ada', 'b-sol', 'b-leo', 'b-mia', 'b-tom', 'b-kai'], leadId: 'b-ivy', at: began - 2 * MINUTE, chatVersion: 1,
+          working: ['b-rex', 'b-ada'], unread: unread.get('c-launch') ?? 0,
+          tasks: [
+            task('k-plan', null, 'b-ivy', 'List what is missing to launch', 'done', { startedAt: began - 1500 * MINUTE, endedAt: began - 1480 * MINUTE }),
+            task('k-list', 'k-plan', 'b-mia', 'Read the open issues about the checkout', 'done', { startedAt: began - 1498 * MINUTE, endedAt: began - 1485 * MINUTE }),
+            task('k-root', null, 'b-ivy', 'Get the checkout ready to launch', 'waiting', { startedAt: began - 300 * MINUTE, endedAt: began - 298 * MINUTE, expected: 'A checkout that can be launched today, and the note for the team.' }),
+            task('k-review', 'k-root', 'b-rex', 'Review the checkout branch and list what blocks the launch', 'done', { startedAt: began - 297 * MINUTE, endedAt: began - 270 * MINUTE, tries: 2 }),
+            task('k-fix', 'k-root', 'b-rex', 'Fix the two blockers', 'working', { startedAt: began - 12 * MINUTE, after: ['k-review'], expected: 'Both fixed, each with a test.' }),
+            task('k-data', 'k-fix', 'b-ada', 'Find orders that were rounded twice', 'working', { startedAt: began - 5 * MINUTE }),
+            task('k-post', 'k-root', 'b-sol', 'Draft the release post', 'failed', { startedAt: began - 200 * MINUTE, endedAt: began - 199 * MINUTE, error: 'The provider reached its usage limit.' }),
+            task('k-note', 'k-root', 'b-leo', 'Write the note for the team', 'queued', { after: ['k-fix', 'k-post'], tries: 0 }),
+            task('k-video', 'k-root', 'b-gone', 'Record a video of it', 'cancelled', { tries: 0 })
+          ]
+        },
+        { id: 'c-docs', name: 'Docs', about: '', members: ['b-ivy', 'b-mia'], leadId: 'b-mia', at: 0, chatVersion: 1, working: [], tasks: [], unread: 0 }
       ],
       threads: [
         { id: 't-fees', agentId: 'b-mia', title: 'Fees in a table', state: 'working', error: null, at: began - 55 * MINUTE, chatVersion: 1 },
