@@ -1,7 +1,7 @@
 {
   "name": "hive-ade",
   "productName": "Hive",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "private": true,
   "license": "MIT",
   "type": "module",
