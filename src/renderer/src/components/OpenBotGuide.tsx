@@ -25,7 +25,7 @@ export function OpenBotGuide({ status, agent, agents, defaultAll = !agent }: { s
       <li><button type="button" className={defaultAll ? "primary" : "flow-button flow-primary"} onClick={() => run(hive.openbot.open())}>{mode === 'open' ? 'Open OpenBot' : 'Show OpenBot'}</button></li>
       {mode === 'permissions' && (all ? <>
         {/* By search, because the way there by hand starts at a picture without a name, and OpenBot has moved it before. */}
-        <li>Press <kbd>Ctrl+K</kbd>, search for “Agent defaults” and choose it.</li>
+        <li>Press <strong>Ctrl+K</strong>, search for “Agent defaults” and choose it.</li>
         <li>Open Local scripts, then choose “Set all” and On.</li>
       </> : <>
         <li>Open the chat of {selected?.name}, then its settings in the side panel.</li>
