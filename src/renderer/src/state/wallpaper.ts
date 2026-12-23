@@ -48,7 +48,7 @@ async function measureWallpaper(bytes: Uint8Array | null): Promise<WallpaperMeas
 }
 
 /** Windows has a switch for transparency effects. Without them its materials are flat grey. */
-const reducedTransparency = () => typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-transparency: reduce)')
+export const reducedTransparency = () => typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-transparency: reduce)')
 
 let measure = UNKNOWN_WALLPAPER
 /** Only one that could be measured, since text over any other has no known contrast. */

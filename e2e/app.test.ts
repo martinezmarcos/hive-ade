@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
 import type { SystemInfo } from '../src/shared/contract/api'
+import type { Settings } from '../src/shared/contract/settings'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { AgentActivity, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
@@ -213,6 +214,30 @@ it('goes from settings back to the terminal with Escape', async () => {
   await page.keyboard.press('Escape')
   await settings.waitFor({ state: 'detached' })
   await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toBe('xterm-helper-textarea')
+})
+
+it.runIf(windows)('shows both kinds of glass in settings until the user closes it', async () => {
+  if (!(await call<SystemInfo>('system', 'info')).blursWindows) return
+  const settings = page.locator('main.settings')
+  const intro = settings.locator('.glass-intro')
+  const shows = async () => (await call<Settings>('settings', 'get')).appearance.glassShows
+  const open = () => page.keyboard.press('Control+,')
+  await open()
+  await intro.waitFor()
+  expect(await shows()).toBe('windows')
+  await intro.getByRole('button', { name: /^Wallpaper/ }).click()
+  await vi.waitFor(async () => expect(await shows()).toBe('wallpaper'))
+  await intro.getByRole('button', { name: /^Windows behind/ }).click()
+  await vi.waitFor(async () => expect(await shows()).toBe('windows'))
+  await intro.getByRole('button', { name: 'Got it' }).click()
+  await intro.waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'detached' })
+  await open()
+  await settings.locator('.setting-row').first().waitFor()
+  expect(await intro.count()).toBe(0)
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'detached' })
 })
 
 it('keeps terminals and settings when the app closes and opens again', async () => {

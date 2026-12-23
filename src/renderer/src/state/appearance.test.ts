@@ -142,6 +142,8 @@ it('keeps state marks more colorful while adjusting state text for contrast', ()
   }
 })
 
+const onWallpaper = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_SETTINGS.appearance, glassShows: 'wallpaper' as const } }
+
 it('is glass in an opaque window only with a wallpaper it could measure', async () => {
   const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true, blursWindows: true, keepsBlur: true } as const
   const show = async (known: boolean) => {
@@ -149,11 +151,11 @@ it('is glass in an opaque window only with a wallpaper it could measure', async 
     const disconnect = connectWallpaper(api, async () => (known ? { darkest: 0, brightest: .5 } : UNKNOWN_WALLPAPER))
     await new Promise(resolve => setTimeout(resolve, 0))
     disconnect()
-    return seesThrough(DEFAULT_SETTINGS, system)
+    return seesThrough(onWallpaper, system)
   }
   expect(await show(false)).toBe(false)
   expect(await show(true)).toBe(true)
-  expect(seesThrough(DEFAULT_SETTINGS, { ...system, paintsWallpaper: false })).toBe(false)
+  expect(seesThrough(onWallpaper, { ...system, paintsWallpaper: false })).toBe(false)
 })
 
 it('counts on any color when the windows behind show, and only where the system can', () => {
@@ -162,5 +164,5 @@ it('counts on any color when the windows behind show, and only where the system 
   const windows = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_SETTINGS.appearance, glassShows: 'windows' as const } }
   expect(behind(windows, system, dark)).toEqual(UNKNOWN_WALLPAPER)
   expect(behind(windows, { ...system, blursWindows: false }, dark)).toBe(dark)
-  expect(behind(DEFAULT_SETTINGS, system, dark)).toBe(dark)
+  expect(behind(onWallpaper, system, dark)).toBe(dark)
 })
