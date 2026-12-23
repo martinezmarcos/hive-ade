@@ -5,6 +5,11 @@ export const MAX_INSTRUCTIONS = 8_000
 /** Those of a whole team go in that command line too. */
 export const MAX_MEMBER_INSTRUCTIONS = 2_500
 export const MAX_MEMBERS = 5
+export const MAX_HARNESS_NAME = 60
+export const MAX_MEMBER_NAME = 40
+/** Of a harness and of a member. */
+export const MAX_DESCRIPTION = 200
+export const MAX_CHECKS = 4_000
 
 /** Where a new harness can start. The user edits the copy, so changing these changes nobody's. */
 export type HarnessPreset = { id: string; input: HarnessInput }

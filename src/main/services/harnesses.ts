@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { HiveError, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
+import { HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
 import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
@@ -13,13 +13,13 @@ const model = z.string().trim().regex(/^[\w@][\w.:@/[\]-]{0,99}$/).nullable()
 /** How the lead calls a member. */
 const callName = (name: string): string => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const member = z.object({
-  name: z.string().trim().min(1).max(40).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(200),
+  name: z.string().trim().min(1).max(MAX_MEMBER_NAME).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(MAX_DESCRIPTION),
   instructions: z.string().trim().min(1).max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
 })
 const input = z.object({
-  name: z.string().trim().min(1).max(60), description: z.string().trim().max(200), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
+  name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
   model,
-  canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(4000), retries: z.number().int().min(0).max(5),
+  canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(MAX_CHECKS), retries: z.number().int().min(0).max(5),
   // Saved before there were teams, it has none.
   members: z.array(member).max(MAX_MEMBERS).refine((all) => new Set(all.map((one) => callName(one.name))).size === all.length, 'Two members have the same name.').default([])
 })
@@ -127,6 +127,14 @@ const ENDING = 'You are a member of a team. Its lead reads only your last messag
 
 const quote = (path: string): string => `'${path.replaceAll('\\', '/').replaceAll("'", "'\\''")}'`
 
+/** What is too long is said by its name, or the user would look for something missing. */
+const TOO_LONG: Record<string, string> = {
+  name: `The name can have up to ${MAX_HARNESS_NAME} characters.`,
+  description: `The description can have up to ${MAX_DESCRIPTION} characters.`,
+  instructions: `The instructions can have up to ${MAX_INSTRUCTIONS} characters.`,
+  checks: `The checks can have up to ${MAX_CHECKS} characters.`
+}
+
 const EDITING = ['Edit', 'Write', 'NotebookEdit']
 
 type Deps = {
@@ -198,7 +206,7 @@ export class Harnesses {
         const [field, , part] = issue?.path ?? []
         if (field === 'members') throw new HiveError('invalid', issue!.code === 'too_big' && !part ? `A team can have up to ${MAX_MEMBERS} members.` : issue!.code === 'custom' && !part ? issue!.message
           : part === 'model' ? 'That is not the name of a model.' : part === 'instructions' && issue!.code === 'too_big' ? `The instructions of a member can have up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : 'Give each member a name, what it is for, and instructions.')
-        throw new HiveError('invalid', field === 'model' ? 'That is not the name of a model.' : field === 'instructions' && value?.instructions?.trim() ? `The instructions can have up to ${MAX_INSTRUCTIONS} characters.` : 'Give it a name and instructions.')
+        throw new HiveError('invalid', field === 'model' ? 'That is not the name of a model.' : issue?.code === 'too_big' && TOO_LONG[String(field)] || 'Give it a name and instructions.')
       }
       const { projectId } = parsed.data
       const before = id === null ? null : this.find(id)
