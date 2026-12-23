@@ -1,3 +1,6 @@
+import { checksLabel } from '../state/harnessRules'
+import { HarnessStatus } from './HarnessStatus'
+import { HarnessMenu } from './HarnessMenu'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
 import { action, confirmClose, hint } from '../state/actions'
@@ -45,8 +48,9 @@ export function Tabs({ worktree }: { worktree: string }) {
           const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
           const tooltip = [
             content && 'path' in content ? content.path : title,
+            term?.harness ? 'Claude Code' : '',
             unsaved ? 'Unsaved' : '',
-            state?.replace('needs-input', 'needs input'),
+            checksLabel(term?.checks) ?? state?.replace('needs-input', 'needs input'),
             item.pinned ? 'Pinned' : '',
             index < 9 ? hint('tab.select', index + 1) : ''
           ]
@@ -81,7 +85,7 @@ export function Tabs({ worktree }: { worktree: string }) {
               <button
                 role="tab"
                 aria-selected={chosen}
-                aria-description={state?.replace('needs-input', 'needs input')}
+                aria-description={checksLabel(term?.checks) ?? state?.replace('needs-input', 'needs input')}
                 className="tab"
                 title={tooltip}
                 onClick={() => activate(worktree, item.id)}
@@ -91,13 +95,14 @@ export function Tabs({ worktree }: { worktree: string }) {
                   action('tab.rename')
                 }}
               >
-                {state && <i className={'dot ' + state} aria-label={state} />}
+                {state && term?.checks !== 'running' && <i className={'dot ' + state} aria-label={state} />}
                 {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
                   <AgentMark agent={identity.agent} />
                 )}
                 <span>{title}</span>
+                <HarnessStatus checks={term?.checks} compact />
                 {content?.kind === 'diff' && <small>diff</small>}
                 {unsaved && <i className="unsaved" />}
                 {item.pinned && <Icon name="pin" size={11} />}
@@ -136,6 +141,7 @@ export function Tabs({ worktree }: { worktree: string }) {
             </button>
             ))
           })}
+          <HarnessMenu worktree={worktree} />
         </Menu>
       </div>
       <span data-glide="menu">

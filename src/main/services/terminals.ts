@@ -12,6 +12,7 @@ import { resolveCommand, shellCommand } from './command'
 import { codexConversation, newestCodexConversation, newOpenCodeSession } from './conversations'
 import type { Emit } from './events'
 import type { HostClient } from './host-client'
+import type { Harnesses } from './harnesses'
 import type { JsonFile } from './json-file'
 import type { Accounts } from './accounts/accounts'
 import { loginShell, type Env } from './shell-env'
@@ -89,6 +90,7 @@ type Live = {
   folder: string | null
   /** Another agent opened it, so it starts with the command for that. */
   called: boolean
+  harnessId: string | null
 }
 /** Closed by the user, and still here in case they want it back. */
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
@@ -111,6 +113,7 @@ type Deps = {
   accounts?: Pick<Accounts, 'forShell' | 'accountAt' | 'forAgent' | 'prefix'>
   /** Without it every agent is judged by its output alone. */
   signals?: AgentSignals
+  harnesses?: Pick<Harnesses, 'find' | 'launch' | 'forget'>
   /** How long a closed process goes on. */
   keepMs?: number
   /** How often to look for agents typed into shells. */
@@ -138,10 +141,10 @@ export const shellTitle = (title: string): string => {
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
 
-const recordOf = ({ info, renamed, sessionId, typed, called }: Live): TerminalRecord => ({
+const recordOf = ({ info, renamed, sessionId, typed, called, harnessId }: Live): TerminalRecord => ({
   id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
   title: info.title, renamed, cols: info.cols, rows: info.rows,
-  accountId: info.agent?.accountId ?? null, sessionId, typed, ...(called ? { called } : {})
+  accountId: info.agent?.accountId ?? null, sessionId, typed, ...(called ? { called } : {}), ...(harnessId ? { harnessId } : {})
 })
 
 async function readScreen(path: string): Promise<{ screen: string | null; cwd: string | null }> {
@@ -204,14 +207,15 @@ export class Terminals {
   }
 
   private build(record: TerminalRecord, session: SessionState | null): Live {
+    const harness = record.harnessId ? this.deps.harnesses?.find(record.harnessId) : null
     return {
       info: {
         id: record.id, worktreeId: record.worktreeId, title: record.title, cwd: record.cwd,
         cols: session?.cols ?? record.cols, rows: session?.rows ?? record.rows, exitCode: session?.exitCode ?? null,
         agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() },
-        shellAgent: null, shellAccountId: null
+        shellAgent: null, shellAccountId: null, ...(harness ? { harness: { id: harness.id, name: harness.name } } : {})
       },
-      soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
+      harnessId: record.harnessId ?? null, soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
       pid: session?.pid ?? null, codex: null, reports: false, ready: false, interrupted: false, drafting: !!session, attached: false, screen: null, folder: null, called: record.called ?? false
     }
@@ -246,6 +250,8 @@ export class Terminals {
   private setState(entry: Live, state: AgentState): void {
     const { agent } = entry.info
     if (!agent || agent.state === state) return
+    // Interrupted: nobody will say how they went.
+    if (state !== 'working' && entry.info.checks === 'running') entry.info.checks = undefined
     entry.info.agent = { ...agent, state, since: Date.now() }
     this.changed(entry)
   }
@@ -266,7 +272,7 @@ export class Terminals {
   }
 
   /** What the agent says about itself wins over what its output suggests. */
-  private onSignal({ terminalId, state, sessionId }: Signal): void {
+  private onSignal({ terminalId, state, sessionId, checks }: Signal): void {
     const entry = this.known(terminalId)
     if (!entry?.info.agent || entry.info.exitCode !== null || entry.dormant) return
     if (sessionId && sessionId !== entry.sessionId) {
@@ -275,6 +281,10 @@ export class Terminals {
     }
     entry.ready = true
     if (state === 'ready') return
+    if ((entry.info.checks ?? null) !== checks) {
+      entry.info.checks = checks ?? undefined
+      this.changed(entry)
+    }
     entry.prompted = state === 'working'
     if (state === 'working') return this.noteOutput(entry)
     if (entry.quiet) clearTimeout(entry.quiet)
@@ -429,7 +439,8 @@ export class Terminals {
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, args: this.deps.signals?.args(info.agent.id) ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
+    const harness = entry.harnessId && this.deps.harnesses ? this.deps.harnesses.launch(entry.harnessId, info.id) : null
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, args: this.deps.signals?.args(info.agent.id, harness?.settings) ?? [], over: harness?.args ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
     const program = resolveCommand(launch.file, launch.args, launch.env)
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
@@ -448,7 +459,7 @@ export class Terminals {
         // Lets Claude Code keep a task list, also when typed into a shell. Flow shows what is left of it.
         CLAUDE_CODE_ENABLE_TODO_TOOLS: launch.env['CLAUDE_CODE_ENABLE_TODO_TOOLS'] ?? '1',
         ...(this.deps.bin && { PATH: [launch.env['PATH'], this.deps.bin].filter(Boolean).join(delimiter) }),
-        ...(info.agent && this.deps.signals?.env(info.id))
+        ...(info.agent && this.deps.signals?.env(info.id)), ...harness?.env
       },
       ...(input && !info.agent ? { initialInput: input } : {}),
       ...(screen ? { screen } : {}),
@@ -463,6 +474,7 @@ export class Terminals {
     entry.folder = null
     entry.dormant = false
     info.exitCode = null
+    info.checks = undefined
     info.shellAgent = null
     info.shellAccountId = null
     entry.typedSession = null
@@ -487,7 +499,7 @@ export class Terminals {
     } else if (event.event === 'status') this.onStatus(entry, event.status)
     else if (event.event === 'notice') {
       const state = !entry.reports && entry.info.agent && this.deps.signals?.fromNotice(entry.info.agent.id, event.text)
-      if (state) this.onSignal({ terminalId: event.id, state, sessionId: null })
+      if (state) this.onSignal({ terminalId: event.id, state, sessionId: null, checks: null })
       void this.learnConversation(entry)
     } else this.exited(entry, event.exitCode, event.killed)
   }
@@ -502,6 +514,7 @@ export class Terminals {
       entry.sessionId = null
       this.save()
     }
+    if (entry.info.checks === 'running') entry.info.checks = undefined
     if (entry.info.agent) entry.info.agent = { ...entry.info.agent, state: 'exited', since: Date.now() }
     if (!this.live.has(entry.info.id)) return void this.end(entry.info.id)
     // Leaving a shell, or an agent that ended well, closes its pane. A failure stays on screen to be read.
@@ -519,6 +532,8 @@ export class Terminals {
 
   /** Also terminals that are not running yet, because they start with the account they had. */
   usesAccount = (accountId: string): boolean => this.all().some(({ info }) => info.agent?.accountId === accountId || info.shellAccountId === accountId)
+
+  usesHarness = (id: string): boolean => [...this.live.values()].some((entry) => entry.harnessId === id)
 
   /** Which login each known conversation runs under, so stats can tell accounts apart in logs that do not say. */
   conversations = (): { agentId: AgentId; sessionId: string; accountId: string | null }[] =>
@@ -578,6 +593,7 @@ export class Terminals {
       await this.deps.host.call('kill', { id }).catch(() => {})
       if (entry.quiet) clearTimeout(entry.quiet)
       this.deps.signals?.forget(id)
+      this.deps.harnesses?.forget(id)
       entry.dormant = true
       entry.pid = null
       entry.info.exitCode = null
@@ -664,22 +680,27 @@ export class Terminals {
     this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
 
   /** With a name, another agent opened it. */
-  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom }: CreateTerminal, name?: string): Promise<TerminalInfo> {
+  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId }: CreateTerminal, name?: string): Promise<TerminalInfo> {
     const before = continueFrom ? this.find(continueFrom) : null
     if (before) await this.learnConversation(before)
     const worktree = this.deps.worktree(worktreeId)
+    const kept = harnessId ?? (before?.info.agent?.id === agentId ? before?.harnessId : null)
+    const harness = kept ? this.deps.harnesses?.find(kept) : null
+    if (kept && !harness) throw new HiveError('not-found', 'That harness no longer exists.')
+    if (harness && agentId !== 'claude') throw new HiveError('invalid', 'Harnesses work with Claude Code only.')
+    if (harness?.projectId && harness.projectId !== worktree.projectId) throw new HiveError('invalid', `${harness.name} is for another project.`)
     const called = name !== undefined || (before?.called ?? false)
     const launch = agentId ? await this.deps.agents.launch(agentId, { accountId: accountId ?? null, called }) : null
     // Otherwise it would spend another account than the one the user picked.
     if (launch && accountId && launch.accountId !== accountId) throw new HiveError('not-found', 'That account is no longer here.')
-    const title = launch?.name ?? this.shell(await this.deps.env).name
+    const title = harness?.name ?? launch?.name ?? this.shell(await this.deps.env).name
     const entry = this.add(
       {
         id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
         title: name ?? before?.info.title ?? title, renamed: before?.renamed ?? name !== undefined,
         cols: size(cols, 80), rows: size(rows, 24), accountId: launch?.accountId ?? null,
         sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null,
-        typed: null, called
+        typed: null, called, ...(kept ? { harnessId: kept } : {})
       },
       null
     )
@@ -766,6 +787,7 @@ export class Terminals {
       this.live.delete(id)
       if (entry.quiet) clearTimeout(entry.quiet)
       this.deps.signals?.forget(id)
+      this.deps.harnesses?.forget(id)
       this.save()
       await entry.starting?.catch(() => {})
       if (!entry.dormant) {

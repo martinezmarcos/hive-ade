@@ -368,4 +368,54 @@ done
   await call('terminals', 'close', id)
 })
 
+/** A stand-in for Claude Code: it changes a file on each message, and runs its hooks as Claude Code does. */
+it.skipIf(windows)('sends an agent back until the checks of its harness pass', async () => {
+  const [project] = await call<Project[]>('projects', 'list')
+  const agent = join(root, 'claude-harness')
+  writeFileSync(agent, `#!${process.execPath}
+const { spawnSync } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+if (process.argv.includes('--version')) { console.log('2.0.0'); process.exit() }
+const args = process.argv.slice(2)
+writeFileSync(__filename + '.args', JSON.stringify(args))
+const { hooks } = JSON.parse(args[args.indexOf('--settings') + 1])
+const fire = (event, again = false) => hooks[event].flatMap((h) => h.hooks).map(({ command }) => spawnSync('sh', ['-c', command], {
+  input: JSON.stringify({ session_id: 'harness-1234', stop_hook_active: again }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: process.cwd() }
+}))
+fire('SessionStart')
+console.log('ready to work')
+process.stdin.once('data', () => {
+  fire('UserPromptSubmit')
+  writeFileSync('checked.txt', 'bad')
+  const back = fire('Stop').find((r) => r.status === 2)
+  console.log('told: ' + back?.stderr)
+  writeFileSync('checked.txt', 'good')
+  fire('Stop', true)
+})
+setInterval(() => {}, 1000)
+`, { mode: 0o755 })
+  await call('settings', 'update', { agents: { claude: { command: agent } } })
+  await call('agents', 'refresh')
+  await page.keyboard.press('Control+Shift+J')
+  await page.getByRole('button', { name: /^Code Reviewer/ }).click()
+  await page.getByLabel(/^Checks/).fill('echo "it is $(cat checked.txt)"\ngrep good checked.txt')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  const find = async () => (await terminals()).find((t) => t.harness?.name === 'Code Reviewer')
+  await expect.poll(find).toBeTruthy()
+  const { id, worktreeId } = (await find())!
+  expect(worktreeId).toBe(project!.worktrees[0]!.id)
+  const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data
+  await expect.poll(screen, { timeout: 15_000 }).toContain('ready to work')
+  await call('terminals', 'write', id, 'go\r')
+  await page.locator('.pane-heading').getByText('Checks passed').waitFor({ timeout: 15_000 })
+  expect(await screen()).toContain('it is bad')
+  expect((await find())!.agent!.state).toBe('done')
+  const args = JSON.parse(readFileSync(`${agent}.args`, 'utf8')) as string[]
+  expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('You review changes.')
+  expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({ permissions: { deny: expect.arrayContaining(['Edit', 'Write']) } })
+  await call('terminals', 'close', id)
+  rmSync(join(project!.path, 'checked.txt'))
+})
+
 it('shows no errors', () => expect(problems).toEqual([]))

@@ -220,12 +220,12 @@ export function ensureTerminal(id: string) {
   starting.set(id, task)
   return task
 }
-export async function addTerminal(id: string, agentId: AgentId | null, options: { direction?: 'column' | 'row'; accountId?: string; prompt?: string; command?: string } = {}) {
+export async function addTerminal(id: string, agentId: AgentId | null, options: { direction?: 'column' | 'row'; accountId?: string; harnessId?: string; prompt?: string; command?: string } = {}) {
   await loadLayout(id)
-  const { direction, accountId, prompt, command } = options
+  const { direction, accountId, harnessId, prompt, command } = options
   const before = layoutFor(id)!
   const target = before.tabs.find((t) => t.id === before.activeTabId)
-  const terminal = await hive.terminals.create({ worktreeId: id, agentId, cols: 80, rows: 24, ...(accountId ? { accountId } : {}), ...(prompt ? { prompt } : {}), ...(command ? { command } : {}) })
+  const terminal = await hive.terminals.create({ worktreeId: id, agentId, cols: 80, rows: 24, ...(accountId ? { accountId } : {}), ...(harnessId ? { harnessId } : {}), ...(prompt ? { prompt } : {}), ...(command ? { command } : {}) })
   const next = leaf(terminal.id)
   const layout = layoutFor(id)!
   const tab = layout.tabs.find((t) => t.id === target?.id)

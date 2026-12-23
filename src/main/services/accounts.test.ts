@@ -251,9 +251,9 @@ describe('agent state', () => {
     fire('Stop', 't-1')
     const heard: Signal[] = []
     signals.watch(['t-1', 't-none'], (signal) => heard.push(signal))
-    expect(heard).toEqual([{ terminalId: 't-1', state: 'done', sessionId: 'abcd-1234' }])
+    expect(heard).toEqual([{ terminalId: 't-1', state: 'done', sessionId: 'abcd-1234', checks: null }])
     fire('PermissionRequest', 't-2')
-    await vi.waitFor(() => expect(heard.at(-1)).toEqual({ terminalId: 't-2', state: 'needs-input', sessionId: 'abcd-1234' }))
+    await vi.waitFor(() => expect(heard.at(-1)).toEqual({ terminalId: 't-2', state: 'needs-input', sessionId: 'abcd-1234', checks: null }))
     signals.forget('t-2')
     expect(existsSync(join(dir, 't-2'))).toBe(false)
     signals.dispose()

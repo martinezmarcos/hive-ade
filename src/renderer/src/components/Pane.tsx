@@ -1,3 +1,5 @@
+import { HarnessStatus } from './HarnessStatus'
+import { HarnessMenu } from './HarnessMenu'
 import { lazy, Suspense, useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
@@ -37,6 +39,7 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
       <Command id="terminal.splitDown" label="Split down" />
       <Command id="terminal.equalizePanes" label="Equalize panes" />
       <AgentSplits />
+      <HarnessSplits />
       {terminal && (
         <>
           <hr />
@@ -51,6 +54,10 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
       <Command id="terminal.closePane" label="Close pane" />
     </>
   )
+}
+function HarnessSplits() {
+  const worktree = useData(s => selected(s)?.id)
+  return <HarnessMenu worktree={worktree} direction="row" />
 }
 /** Puts an agent of a chosen account beside this one, so several can work in one tab. Only with accounts to choose from. */
 function AgentSplits() {
@@ -131,11 +138,12 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
         if (focusFollowsMouse) focus()
       }}
     >
-      {tab.root.type === 'split' && (
-        <div className="pane-heading">
+      {(tab.root.type === 'split' || term?.harness) && (
+        <div className={'pane-heading' + (term?.checks ? ' has-checks' : '')}>
           {term && <AgentMark agent={identity.agent} />}
-          {term?.agent && <i className={'dot ' + state} title={state} />}
-          <strong title={name}>{name}</strong>
+          {term?.agent && term.checks !== 'running' && <i className={'dot ' + state} title={state} />}
+          <strong title={term?.harness ? name + ' · Claude Code' : name}>{name}</strong>
+          {term?.checks && <HarnessStatus checks={term.checks} />}
           {account && <small title={account}>{account}</small>}
           <span className="spacer" />
           <Tool

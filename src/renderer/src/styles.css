@@ -3670,3 +3670,22 @@ button:disabled { box-shadow: none }
 .openbot-reset-confirm .flow-button { margin: 0 4px 4px 0; }
 .openbot-read-only { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .openbot-read-only .flow-button { width: auto; }
+
+.harness-presets { grid-template-columns: minmax(0, 1fr); }
+.harness-list .connection { gap: 8px; }
+.harness-list .automation-name { overflow-wrap: anywhere; }
+.harness-form .view-note { display: block; font-weight: 400; }
+.harness-commands { font-family: var(--mono, monospace); }
+.harness-menu-heading { padding: 5px 10px; color: var(--muted); font-size: .9em; }
+.harness-status { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
+.harness-status.failed { color: var(--red); }
+.pane-heading.has-checks { container-type: inline-size; }
+@container (max-width: 440px) {
+  .pane-heading .harness-status > span { display: none; }
+}
+
+.harness-view .view-head { flex-wrap: wrap; height: auto; min-height: 49px; padding-block: 7px; gap: 8px; }
+.harness-view .view-head h1 { min-width: 0; overflow-wrap: anywhere; }
+.harness-view .view-column { padding-inline: clamp(12px, 4vw, 24px); }
+.harness-list .automation-name small { overflow-wrap: anywhere; }
+.harness-status { white-space: nowrap; }

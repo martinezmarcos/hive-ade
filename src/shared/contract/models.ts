@@ -199,7 +199,35 @@ export type TerminalInfo = {
   shellAgent: AgentId | null
   /** The login `shellAgent` really runs with. Null without one, and when it is a login Hive does not know. */
   shellAccountId: string | null
+  /** The harness its agent works with. Missing without one. */
+  harness?: { id: string; name: string } | undefined
+  /** How the checks of its harness went in the last turn. Missing when they did not run: nothing changed, or there are none. */
+  checks?: HarnessChecks | undefined
 }
+
+// Harnesses: a role for Claude Code, with its instructions, its limits and what has to pass before it is done.
+
+/** `failed`: it used every retry and they still do not pass. */
+export type HarnessChecks = 'running' | 'passed' | 'failed'
+
+export type HarnessInput = {
+  name: string
+  /** One line for lists. */
+  description: string
+  /** Added to what Claude Code already knows. Up to `MAX_INSTRUCTIONS`. */
+  instructions: string
+  /** An alias such as `opus`, or a whole model id. Null is the one the user has. */
+  model: string | null
+  /** False takes its editing tools away. Commands it runs can still write files: say so. */
+  canEdit: boolean
+  /** Null offers it in every project. */
+  projectId: string | null
+  /** Commands that have to pass, one per line, run in the folder of the worktree when a turn changed files. Empty checks nothing. */
+  checks: string
+  /** How many times it is sent back to fix what fails, 0 to 5. 0 only tells the user. */
+  retries: number
+}
+export type Harness = HarnessInput & { id: string }
 
 // Pull requests of the projects, read from GitHub through the `gh` CLI.
 

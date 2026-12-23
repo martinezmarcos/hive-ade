@@ -1,6 +1,6 @@
 import type {
   Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
-  GitStatus, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
+  GitStatus, Harness, HarnessInput, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
@@ -236,6 +236,14 @@ export interface HiveApi {
     /** Starts it now, also when it is paused. */
     run(id: string): Promise<AutomationRun>
   }
+  /** `HARNESS_PRESETS` has some to start from. */
+  harnesses: {
+    list(): Promise<Harness[]>
+    /** A null id creates one. Agents that are open keep what they started with until they start again. */
+    save(id: string | null, input: HarnessInput): Promise<Harness>
+    /** Rejects with `conflict` while an open terminal works with it. */
+    remove(id: string): Promise<void>
+  }
   updates: {
     get(): Promise<UpdateState>
     /** Looks now. Rejects with `network` when it cannot. */
@@ -284,6 +292,8 @@ export type CreateTerminal = {
   command?: string
   /** The login the agent runs with. Without it, the one in use. Rejects with `not-found` when Hive no longer has it. */
   accountId?: string
+  /** Only with `claude`. Rejects with `invalid` in a project it is not for. `continueFrom` brings the one of that terminal. */
+  harnessId?: string
   /** First message for an agent. Ignored for shells. */
   prompt?: string
   /** Goes on with the conversation of this terminal, when its agent told Hive which one it is. */
@@ -319,6 +329,7 @@ export type HiveEvents = {
   'review.changed': { worktreeId: string; draft: ReviewDraft }
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
+  'harnesses.changed': Harness[]
   /** Read it again with `system.wallpaper`. */
   'wallpaper.changed': null
   'settings.changed': Settings

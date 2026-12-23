@@ -32,3 +32,11 @@ it('retains an agent identifier without catalog data and handles an unavailable 
   expect(terminalIdentity({ ...shell, shellAgent: 'opencode' }, [])).toEqual({ agent: 'opencode', name: 'opencode', title: 'opencode' })
   expect(terminalIdentity(undefined, agents)).toEqual({ agent: undefined, name: 'Shell', title: undefined })
 })
+
+it('uses the harness name for a managed agent while retaining its agent identity and conversation title', () => {
+  const managed: TerminalInfo = {
+    ...shell, title: 'Review checkout', agent: { id: 'claude', state: 'working', since: 0, accountId: null },
+    harness: { id: 'qa', name: 'QA Analyst' }
+  }
+  expect(terminalIdentity(managed, agents)).toEqual({ agent: 'claude', name: 'QA Analyst', title: 'Review checkout' })
+})
