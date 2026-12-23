@@ -149,13 +149,17 @@ export class OpenBot {
     }
     if (this.broken) return this.set({ status: 'unreadable', agents: [], routines: [], channels: [], threads: [] })
     if (!this.data) return this.set(ABSENT)
-    const { routines, channels, threads } = this.data
+    const { routines, threads } = this.data
     const asks = running ? await this.asks(this.data.bots) : new Map<string, OpenBotRequest[] | null>()
     const bots = this.data.bots.map((bot) => this.withAsks(bot, asks.get(bot.id) ?? null))
     this.tell(bots, running)
     const agents = await Promise.all(bots.map((bot) => this.agent(bot, running, asks.get(bot.id))))
+    // What was going on when OpenBot closed is not going on any more.
+    const channels = this.data.channels.map((channel) => ({
+      ...channel, unread: this.unread(channel.id, channel.unread), working: running ? channel.working : [],
+      tasks: running ? channel.tasks : channel.tasks.map((task) => (task.state === 'working' ? { ...task, state: 'paused' as const } : task))
+    }))
     return this.set({ status: running ? 'running' : 'closed', agents, routines, channels,
-      // What was going on when OpenBot closed is not going on any more.
       threads: running ? threads : threads.map((thread) => (thread.state === 'working' ? { ...thread, state: 'stopped' } : thread)) })
   }
 
@@ -218,8 +222,13 @@ export class OpenBot {
       state, since: this.entered(bot, state), task: turn?.task ?? '', routineId: turn?.routineId ?? null, ...read,
       reachable: requests !== undefined, requests: requests ?? [],
       question: state === 'needs-input' ? turn!.question : null, failure: state === 'failed' ? turn!.error : null,
-      chatVersion: bot.chatVersion, unread: bot.unread.filter((at) => at > (this.deps.read.value[bot.threadId] ?? -1)).length
+      chatVersion: bot.chatVersion, unread: this.unread(bot.threadId, bot.unread)
     }
+  }
+
+  /** What was read in Hive counts too. */
+  private unread(chat: string, places: number[]): number {
+    return places.filter((at) => at > (this.deps.read.value[chat] ?? -1)).length
   }
 
   private entered({ id, turn }: Bot, state: OpenBotAgentState): number {
@@ -367,14 +376,14 @@ export class OpenBot {
       this.mustKnow(agentId)
       await this.then(this.scripts.newChat(agentId))
     },
-    markRead: async (agentId, readMark) => {
+    markRead: async (id, readMark) => {
       if (!Number.isInteger(readMark) || readMark < 0) throw new HiveError('invalid', 'That is not a place in the chat.')
-      const threadId = this.data?.bots.find((bot) => bot.id === agentId)?.threadId
-      if (!threadId) throw new HiveError('not-found', 'That agent is gone.')
+      const chat = this.data?.bots.find((bot) => bot.id === id)?.threadId ?? this.data?.channels.find((channel) => channel.id === id)?.id
+      if (!chat) throw new HiveError('not-found', 'That chat is gone.')
       const { read } = this.deps
-      if ((read.value[threadId] ?? -1) >= readMark) return
-      const kept = new Set(this.data!.bots.map((bot) => bot.threadId))
-      read.set({ ...Object.fromEntries(Object.entries(read.value).filter(([thread]) => kept.has(thread))), [threadId]: readMark })
+      if ((read.value[chat] ?? -1) >= readMark) return
+      const kept = new Set([...this.data!.bots.map((bot) => bot.threadId), ...this.data!.channels.map((channel) => channel.id)])
+      read.set({ ...Object.fromEntries(Object.entries(read.value).filter(([known]) => kept.has(known))), [chat]: readMark })
       await this.then(Promise.resolve())
     },
     open: () => this.deps.launch(),
