@@ -243,6 +243,13 @@ export type HarnessInput = {
   members: HarnessMember[]
 }
 export type Harness = HarnessInput & { id: string }
+/** One that the installed Claude Code offers to the active account. */
+export type HarnessModel = {
+  /** For `HarnessInput.model`: an alias, which follows new versions, or a whole model id. */
+  id: string
+  /** With its version, such as `Opus 5.6`. */
+  name: string
+}
 
 // Pull requests of the projects, read from GitHub through the `gh` CLI.
 

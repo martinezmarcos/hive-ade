@@ -14,6 +14,7 @@ import { AgentCalls } from './services/agent-calls'
 import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
+import { claudeModels } from './services/claude-models'
 import { Harnesses, parseHarnesses } from './services/harnesses'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
@@ -87,7 +88,11 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const harnesses = new Harnesses({
     store: harnessStore, dir: join(dataDir, 'harness'), emit,
     hasProject: (id) => projects.list().some((p) => p.id === id),
-    inUse: (id) => terminals.usesHarness(id)
+    inUse: (id) => terminals.usesHarness(id),
+    models: async () => {
+      const { file, env } = await agents.locate('claude')
+      return claudeModels(file, { ...env, ...accounts.forAgent('claude', null)?.env })
+    }
   })
   const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, harnesses, worktree: (id) => projects.worktree(id) })
 

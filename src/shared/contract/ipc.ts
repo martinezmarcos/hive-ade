@@ -32,7 +32,7 @@ export const METHODS: MethodTable = {
   review: { changes: true, get: true, setBase: true, saveComment: true, removeComments: true, send: true },
   inbox: { get: true, refresh: true, connect: true, disconnect: true, detail: true, comment: true, markRead: true },
   automations: { list: true, save: true, remove: true, run: true },
-  harnesses: { list: true, save: true, remove: true },
+  harnesses: { list: true, save: true, remove: true, models: true },
   updates: { get: true, check: true, download: true, install: true },
   settings: { get: true, update: true, reset: true }
 }

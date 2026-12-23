@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HARNESS_PRESETS, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
-import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, teamLeadLabel, teamSizeLabel } from './harnessRules'
+import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
 const local = { ...global, id: 'local', projectId: 'a' }
@@ -78,5 +78,11 @@ describe('team rules', () => {
     expect(memberErrors([member, other], 1).name).toBe('This name is already used.')
     expect(Object.values(memberErrors([member], 0)).some(Boolean)).toBe(false)
     expect(memberErrors([{ ...member, instructions: ' '.repeat(10) }], 0).instructions).toBeTruthy()
+  })
+
+  it('keeps a model that is no longer offered', () => {
+    const models = [{ id: 'opus', name: 'Opus 5.6' }]
+    expect(modelOptions(models, 'opus', 'The usual one').map(o => o.label)).toEqual(['The usual one', 'Opus 5.6'])
+    expect(modelOptions(models, 'claude-old', 'The usual one').at(-1)).toEqual({ value: 'claude-old', label: 'claude-old' })
   })
 })
