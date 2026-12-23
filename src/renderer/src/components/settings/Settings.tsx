@@ -5,6 +5,7 @@ import { run, settingsWrites } from '../../state/data'
 import { ask } from '../Dialogs'
 import { Icon } from '../Icons'
 import { ScrollArea } from '../ScrollArea'
+import { GlassIntro } from './GlassIntro'
 import { Appearance } from './Appearance'
 import { Terminal } from './Terminal'
 import { Agents } from './Agents'
@@ -71,6 +72,7 @@ export function SettingsView({ restart }: { restart: () => void }) {
         </ScrollArea>
         <ScrollArea className="view-scroll" key={query ? 'search' : section}>
           <div className="view-column settings-column">
+            {!query && <GlassIntro />}
             {(query ? sections : [section]).map((s) => (
               <section className="provider settings-section" key={s}>
                 <h2 className="view-section">

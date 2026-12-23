@@ -581,6 +581,8 @@ export type UiState = {
   leftSidebar: { open: boolean; width: number; agentsCollapsed?: boolean | undefined }
   rightSidebar: { open: boolean; width: number; view: 'explorer' | 'search' | 'git' }
   zoom: number
+  /** Settings has shown the two kinds of glass, and the user closed it. */
+  glassIntroSeen?: boolean | undefined
 }
 
 // Files. Every path is relative to the worktree root and uses "/".

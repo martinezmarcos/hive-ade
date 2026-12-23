@@ -3812,3 +3812,19 @@ button:disabled { box-shadow: none }
 @media (max-width: 760px) { .harness-goals { grid-template-columns: minmax(0, 1fr); } }
 .app[data-reduced="true"] .harness-guide-step { animation: none; }
 @media (prefers-reduced-motion: reduce) { .harness-guide-step { animation: none; } }
+.glass-intro { margin-bottom: 22px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft-fill) }
+.glass-intro h2 { font-size: 1.1em; font-weight: 600 }
+.glass-intro > p { margin-top: 4px; color: var(--muted) }
+.glass-intro footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px }
+.glass-intro footer button { padding: 6px 14px }
+.glass-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px }
+.glass-kinds button { display: block; padding: 8px 8px 11px; border: 1px solid var(--line); border-radius: 9px; text-align: left; white-space: normal }
+.glass-kinds button[aria-pressed=true] { border-color: var(--accent-ink) }
+.glass-kinds strong { display: block; margin-top: 9px; font-weight: 600 }
+/* A desktop with another window (i) behind Hive (b). */
+.glass-sample { --desk: linear-gradient(135deg, #234a78, #4f8fb5 45%, #d9a27c); position: relative; display: block; height: 104px; overflow: hidden; border-radius: 6px; background: var(--desk) }
+.glass-sample i { position: absolute; inset: 14px 34% 26px 8%; border-radius: 4px; background: linear-gradient(90deg, #f4f4f2 34%, #e8574c 34% 67%, #f2c14b 67%) }
+.glass-sample b { position: absolute; inset: 30px 8% 10px 26%; overflow: hidden; border: 1px solid rgb(255 255 255 / 35%); border-radius: 5px; background: rgb(12 16 22 / 35%); backdrop-filter: blur(7px) }
+/* As if the other window were not there. */
+.glass-sample.wallpaper b { background: linear-gradient(rgb(12 16 22 / 35%), rgb(12 16 22 / 35%)), linear-gradient(135deg, #38699a, #5d97b6 45%, #c39c84) }
+@container (max-width: 520px) { .glass-kinds { grid-template-columns: minmax(0, 1fr) } }

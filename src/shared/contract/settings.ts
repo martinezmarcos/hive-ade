@@ -37,8 +37,8 @@ export const settingsSchema = section({
     tintSaturation: num(0, 100, 0),
     /** `solid` is the fallback when the compositor cannot blur. Changing it needs a restart. */
     material: pick(['glass', 'solid'], 'glass'),
-    /** What glass shows where `system.blursWindows`. Applies at once. */
-    glassShows: pick(['wallpaper', 'windows'], 'wallpaper'),
+    /** What glass shows where `system.blursWindows`. The wallpaper elsewhere, and while Windows has transparency off. Applies at once. */
+    glassShows: pick(['wallpaper', 'windows'], 'windows'),
     surfaceOpacity: num(0.15, 1, 0.8),
     panelOpacity: num(0, 1, 0.4),
     /** Blur of popovers and dialogs in px. Blur behind the window belongs to the compositor. */

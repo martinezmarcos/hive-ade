@@ -27,7 +27,7 @@ export function Appearance({ restart }: { restart: () => void }) {
           section="appearance"
           field="glassShows"
           label="Glass shows"
-          options={['wallpaper', 'windows']}
+          options={['windows', 'wallpaper']}
           names={{ windows: 'Windows behind' }}
           help="Windows behind needs Transparency effects on in Windows. Without them, it shows the wallpaper."
         />
