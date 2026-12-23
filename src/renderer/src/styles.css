@@ -144,8 +144,7 @@ p {
   margin: 0 5px;
 }
 .titlebar {
-  /* The tabs keep the same gap to the panels below as the panels keep between them. */
-  height: calc(30px + 2 * var(--frame-gap));
+  height: 40px;
   flex: none;
   display: flex;
   align-items: center;
@@ -234,7 +233,8 @@ p {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 0 var(--frame-gap);
+  /* The title bar has a surface of its own, so where it ends is an edge too. */
+  padding: var(--frame-gap) var(--frame-gap) 0;
 }
 .slide {
   flex: none;
