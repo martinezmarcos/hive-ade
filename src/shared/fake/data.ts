@@ -74,7 +74,7 @@ export const fakeUsage = (now: number): AccountUsage[] => [
 export const fakeFiles = (): Map<string, string> =>
   new Map([
     ['README.md', '# Acme Shop\n\nStorefront and checkout.\n\n- `npm run dev` starts it\n- `npm test` runs the tests\n'],
-    ['package.json', '{\n  "name": "acme-shop",\n  "type": "module"\n}\n'],
+    ['package.json', '{\n  "name": "acme-shop",\n  "type": "module",\n  "scripts": {\n    "dev": "vite",\n    "typecheck": "tsc --noEmit",\n    "test": "vitest run"\n  }\n}\n'],
     ['.gitignore', 'node_modules\ndist\n'],
     ['src/main.ts', "import { createApp } from './app'\n\ncreateApp().listen(3000)\n"],
     ['src/app.ts', "export function createApp() {\n  return { listen: (port: number) => console.log('listening on', port) }\n}\n"],

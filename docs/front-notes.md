@@ -241,3 +241,9 @@ Team rows show their member names and launch menus include the lead in the team 
 The form draws the team as a tree, with the lead on top, after the settings of the lead itself. Lists and presets show the same people as labels.
 
 Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a team from its preset, adding, validating and removing a member with the focus where it belongs, saving and opening it. Not checked: reduced motion.
+
+### Harness guide
+
+"Guide me", in the header of Harnesses and above the presets, goes from what the user wants to an agent at work in three steps: a goal, what has to pass, and a first message. The first time, it is what the view offers before the presets. The commands offered come from the files in the root of the project (`package.json` with its package manager, `Cargo.toml`, `go.mod`, `pyproject.toml`, `Makefile`), read through `hive.files`. Scripts that watch or that npm fills in are left out. Goals that change no code, or that leave failing tests on purpose, have none chosen. "Change details" takes the same draft to the form. Escape goes back one step. When opening fails after the harness was saved, trying again changes that one.
+
+Checked in a browser on the fake backend, dark at 1400 px and light at 390 px, with the keyboard for going back.
