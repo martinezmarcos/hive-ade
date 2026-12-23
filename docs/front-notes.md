@@ -256,6 +256,4 @@ The window is opaque there (`system.paintsWallpaper`). `Backdrop` paints the wal
 
 Checked in the real app on Windows 11 with one display at 100%: dark and light, moving, resizing, maximizing, and changing the material. Not checked: several displays, other scales, and a wallpaper per display (Windows keeps those in other files, and only the main copy is read). After changing the desktop to a flat color, Windows may keep the old copy.
 
-Gloss (`data-glass`, last block of `styles.css`) lights the rim of each panel from the top left, on every system with glass. Strong light stays on the rim, away from text. The title bar has none: a gradient there looked like Windows XP. Solid and reduced effects have none.
-
 `glassShows: windows` uses the acrylic of Windows 11 22H2 and later (`system.blursWindows`), switched live by main. Windows turns it flat grey without focus, so main tells it that the frame is still active (`keep-blur.ts`, through `koffi`). If that library does not load, `Backdrop` comes back while there is no focus. With Transparency effects off it is the wallpaper all the time. Contrast counts on any color behind, so this glass is less clear than over a dark wallpaper.

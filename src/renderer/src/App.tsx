@@ -185,7 +185,6 @@ export function App() {
     {system.paintsWallpaper && !solid && <Backdrop covered={showsWindows(settings, system) ? (system.keepsBlur ? 'always' : 'focused') : 'never'} />}
     <div
       className={'app ' + (light ? 'light' : 'dark')}
-      data-glass={!solid}
       data-reduced={settings.appearance.reduceEffects}
       style={{ ...style, zoom: ui.zoom }}
     >
