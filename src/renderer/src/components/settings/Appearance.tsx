@@ -29,7 +29,7 @@ export function Appearance({ restart }: { restart: () => void }) {
           label="Glass shows"
           options={['wallpaper', 'windows']}
           names={{ windows: 'Windows behind' }}
-          help="Windows behind needs Transparency effects on in Windows. While Hive is not in use, it shows the wallpaper."
+          help="Windows behind needs Transparency effects on in Windows. Without them, it shows the wallpaper."
         />
       )}
       <Field section="appearance" field="accent" label="Accent color" />

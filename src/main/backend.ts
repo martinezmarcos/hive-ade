@@ -19,6 +19,7 @@ import { Harnesses, parseHarnesses } from './services/harnesses'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
 import { createInstaller, reopen } from './services/installer'
+import { loadKeepBlur } from './services/keep-blur'
 import { Wallpaper } from './services/wallpaper'
 import { Updates } from './services/updates'
 import { HostClient } from './services/host-client'
@@ -34,7 +35,7 @@ import { parseScan, parseStats, Stats } from './services/stats/stats'
 
 const ACTIVE_REFRESH_MS = 3_000
 
-export type Backend = { api: HiveApi; transparentWindow: boolean; paintsWallpaper: boolean; setMaterial: (window: BrowserWindow) => void; moved: () => void; refresh: () => void; shuttingDown: () => void; dispose: () => void }
+export type Backend = { api: HiveApi; transparentWindow: boolean; paintsWallpaper: boolean; setMaterial: (window: BrowserWindow) => void; unfocused: (window: BrowserWindow) => void; moved: () => void; refresh: () => void; shuttingDown: () => void; dispose: () => void }
 
 /** Windows gives no path for a user whose folder is missing, and Electron throws. Hive has to open anyway. */
 function appData(): string {
@@ -64,6 +65,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const paintsWallpaper = process.platform === 'win32'
   // The material came with Windows 11 22H2.
   const blursWindows = paintsWallpaper && Number(release().split('.')[2]) >= 22621
+  const keepBlur = blursWindows ? await loadKeepBlur() : null
   let blurring = false
   const setMaterial = (target: BrowserWindow) => {
     const { material, glassShows, reduceEffects } = current().appearance
@@ -72,7 +74,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     blurring = next
     target.setBackgroundColor(next ? '#00000000' : '#141414')
     target.setBackgroundMaterial(next ? 'acrylic' : 'none')
+    if (!target.isFocused()) unfocused(target)
   }
+  const unfocused = (target: BrowserWindow) => { if (blurring) keepBlur?.(target) }
   const transparentWindow = current().appearance.material === 'glass' && !paintsWallpaper
 
   const host = new HostClient({
@@ -304,7 +308,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         home: app.getPath('home'),
         transparentWindow,
         paintsWallpaper,
-        blursWindows
+        blursWindows,
+        keepsBlur: keepBlur !== null
       }),
       pickFolder: async () => {
         const result = await dialog.showOpenDialog(requireWindow(), { properties: ['openDirectory', 'createDirectory'] })
@@ -388,6 +393,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     transparentWindow,
     paintsWallpaper,
     setMaterial,
+    unfocused,
     moved: () => {
       const target = window()
       if (target && !target.isMinimized()) emit('window.moved', placementOf(target))

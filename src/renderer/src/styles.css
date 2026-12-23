@@ -3820,7 +3820,6 @@ button:disabled { box-shadow: none }
   --rim-dim: rgb(255 255 255 / 5%);
   --rim-back: rgb(255 255 255 / 22%);
   --rim-outer: rgb(0 0 0 / 28%);
-  --sheen: rgb(255 255 255 / 10%);
   --sheen-soft: rgb(255 255 255 / 4%);
   --bevel: inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 7%), 0 1px 3px rgb(0 0 0 / 22%);
 }
@@ -3829,7 +3828,6 @@ button:disabled { box-shadow: none }
   --rim-dim: rgb(255 255 255 / 25%);
   --rim-back: rgb(255 255 255 / 60%);
   --rim-outer: rgb(20 40 60 / 18%);
-  --sheen: rgb(255 255 255 / 45%);
   --sheen-soft: rgb(255 255 255 / 22%);
   --bevel: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 0 0 1px rgb(255 255 255 / 35%), 0 1px 3px rgb(20 40 60 / 16%);
 }
@@ -3850,8 +3848,6 @@ button:disabled { box-shadow: none }
   pointer-events: none;
 }
 .app[data-glass=true] .status::after { border-radius: inherit }
-/* Fades out before the middle, where the text is. */
-.app[data-glass=true] .titlebar { background-image: linear-gradient(var(--sheen), transparent 48%); box-shadow: inset 0 1px 0 var(--rim-back) }
 .app[data-glass=true] :is(.projects, .inspector) { background-image: radial-gradient(120% 220px at 0 0, var(--sheen-soft), transparent) }
 .app[data-glass=true] :is(.glider, .tree-group.current .session-link[aria-current=true]) { box-shadow: var(--bevel) }
 .app[data-glass=true] :is(.menu, dialog) { box-shadow: inset 0 1px 0 var(--rim-back), 0 10px 32px rgb(0 0 0 / 30%) }

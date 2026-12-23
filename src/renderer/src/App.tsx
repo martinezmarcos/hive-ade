@@ -182,7 +182,7 @@ export function App() {
   const inspecting = ui.rightSidebar.open && view === 'work'
   return (
     <>
-    {system.paintsWallpaper && !solid && <Backdrop onlyUnfocused={showsWindows(settings, system)} />}
+    {system.paintsWallpaper && !solid && <Backdrop covered={showsWindows(settings, system) ? (system.keepsBlur ? 'always' : 'focused') : 'never'} />}
     <div
       className={'app ' + (light ? 'light' : 'dark')}
       data-glass={!solid}
