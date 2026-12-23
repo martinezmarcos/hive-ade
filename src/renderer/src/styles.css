@@ -2928,13 +2928,12 @@ button.link {
   text-align: right;
 }
 .stats-range {
-  margin-bottom: 8px;
-  & label { display: flex; align-items: center; gap: 6px; color: var(--muted); max-width: 100% }
+  & label { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap }
   & input {
-    min-width: 0;
-    padding: 4px 6px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
+    /* The full width of a .view input would squeeze its label. */
+    width: auto;
+    height: 29px;
+    padding: 0 8px 0 10px;
     color: var(--ink);
   }
 }
@@ -2982,7 +2981,7 @@ button.link {
 .stats-share { margin: 3px 0 0; height: 5px }
 .stats-share span { background: var(--accent-ink) }
 .stats-main-filters { margin-top: 20px; padding: 10px 0; border-block: 1px solid var(--line) }
-.stats-main-filters .stats-range { margin: 0 }
+.stats-main-filters .stats-range { column-gap: 10px }
 .app ::selection { background: var(--accent); color: var(--on-accent) }
 .stats-caption { margin-top: 7px }
 .stats-empty { margin-top: 12px }
