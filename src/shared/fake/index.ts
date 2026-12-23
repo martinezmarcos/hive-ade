@@ -1,6 +1,6 @@
 import {
-  applySettingsPatch, DEFAULT_SETTINGS, HiveError, nextRunAt,
-  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
+  applySettingsPatch, DEFAULT_SETTINGS, HARNESS_PRESETS, HiveError, nextRunAt,
+  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
   type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
@@ -59,6 +59,11 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     automations = { ...automations, ...patch }
     emit('automations.changed', automations)
   }
+  let harnesses: Harness[] = [{ ...HARNESS_PRESETS[0]!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }]
+  const setHarnesses = (next: Harness[]) => {
+    harnesses = next
+    emit('harnesses.changed', harnesses)
+  }
   const pull = (projectId: string, number: number, title: string, branch: string, rest: Partial<PullRequest>): PullRequest =>
     ({ projectId, number, title, branch, url: `https://github.com/acme/app/pull/${number}`, state: 'open', review: null, checks: null, updatedAt: now() - number * 60_000, ...rest })
   const pulls: PullsState = {
@@ -103,9 +108,16 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     emit('terminal.changed', terminal.info)
   }
   const runAgent = (terminal: FakeTerminal) => {
+    terminal.info.checks = undefined
     setAgentState(terminal, 'working')
+    const checks = harnesses.find((h) => h.id === terminal.info.harness?.id)?.checks
+    if (checks) setTimeout(() => {
+      terminal.info.checks = 'running'
+      setAgentState(terminal, 'working')
+    }, 400 * (AGENT_SCRIPT.length - 1))
     AGENT_SCRIPT.forEach((line, i) => setTimeout(() => output(terminal, line), 400 * (i + 1)))
     setTimeout(() => {
+      if (checks) terminal.info.checks = 'passed'
       setAgentState(terminal, 'done')
       output(terminal, '\r\n> ')
     }, 400 * (AGENT_SCRIPT.length + 1))
@@ -272,12 +284,13 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     },
     terminals: {
       list: () => reply(() => [...terminals.values()].map((t) => t.info)),
-      create: ({ worktreeId, cols, rows, agentId, accountId, command }) =>
+      create: ({ worktreeId, cols, rows, agentId, accountId, command, harnessId }) =>
         reply(() => {
+          const harness = harnessId ? (harnesses.find((h) => h.id === harnessId) ?? missing('Harness')) : null
           const agent = agents.find((a) => a.id === agentId)
           if (agent && !agent.binaryPath) throw new HiveError('not-installed', `${agent.name} is not installed.`)
-          const terminal = addTerminal(worktreeId, agentId, agent?.name ?? 'zsh')
-          Object.assign(terminal.info, { cols, rows })
+          const terminal = addTerminal(worktreeId, agentId, harness?.name ?? agent?.name ?? 'zsh')
+          Object.assign(terminal.info, { cols, rows, ...(harness ? { harness: { id: harness.id, name: harness.name } } : {}) })
           if (accountId && terminal.info.agent) terminal.info.agent = { ...terminal.info.agent, accountId }
           if (agentId) setTimeout(() => setAgentState(terminal, 'idle'), 300)
           else if (command) output(terminal, `${command}\r\n${PROMPT}`)
@@ -689,6 +702,21 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           }
           setAutomations({ runs: [run, ...automations.runs] })
           return run
+        })
+    },
+    harnesses: {
+      list: () => reply(() => harnesses),
+      save: (id, input) =>
+        reply(() => {
+          if (!input.name.trim() || !input.instructions.trim()) throw new HiveError('invalid', 'Give it a name and instructions.')
+          const saved = { ...input, id: id ?? `h-${nextId++}` }
+          setHarnesses(id ? harnesses.map((h) => (h.id === id ? saved : h)) : [...harnesses, saved])
+          return saved
+        }),
+      remove: (id) =>
+        reply(() => {
+          if ([...terminals.values()].some((t) => t.info.harness?.id === id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
+          setHarnesses(harnesses.filter((h) => h.id !== id))
         })
     },
     updates: {

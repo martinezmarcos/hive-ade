@@ -14,6 +14,7 @@ import { AgentCalls } from './services/agent-calls'
 import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
+import { Harnesses, parseHarnesses } from './services/harnesses'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
 import { createInstaller, reopen } from './services/installer'
@@ -82,7 +83,13 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     accounts: () => accounts.accounts.list(),
     terminals: { list: () => terminals.api.list(), openCalled: (input) => terminals.openCalled(input) }
   })
-  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, worktree: (id) => projects.worktree(id) })
+  const harnessStore = new JsonFile(join(dataDir, 'harnesses.json'), parseHarnesses)
+  const harnesses = new Harnesses({
+    store: harnessStore, dir: join(dataDir, 'harness'), emit,
+    hasProject: (id) => projects.list().some((p) => p.id === id),
+    inUse: (id) => terminals.usesHarness(id)
+  })
+  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, harnesses, worktree: (id) => projects.worktree(id) })
 
   const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
 
@@ -333,6 +340,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     review: review.api,
     inbox: inbox.api,
     automations: automations.api,
+    harnesses: harnesses.api,
     updates: updates.api,
     settings: {
       get: async () => current(),
@@ -365,6 +373,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       closedStore.flush()
       accountStore.flush()
       automationStore.flush()
+      harnessStore.flush()
       inboxStore.flush()
       openbotRead.flush()
       reviewStore.flush()
