@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, powerMonitor, session } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, powerMonitor, screen, session } from 'electron'
 import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
@@ -22,7 +22,7 @@ const GPU_START_MS = 500
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow({ api, transparentWindow: transparent, refresh, shuttingDown }: Backend): void {
+function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, moved, refresh, shuttingDown }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -41,6 +41,7 @@ function createWindow({ api, transparentWindow: transparent, refresh, shuttingDo
     }
   })
   window = created
+  setMaterial(created)
   const disconnect = connectWindow(ipcMain, created, api)
 
   // The window only ever shows our own page.
@@ -48,6 +49,13 @@ function createWindow({ api, transparentWindow: transparent, refresh, shuttingDo
   created.webContents.on('will-navigate', (event) => event.preventDefault())
   // Branches and changes may have moved while the user was elsewhere.
   created.on('focus', refresh)
+  if (paintsWallpaper) {
+    created.on('move', moved)
+    created.on('resize', moved)
+    created.on('restore', moved)
+    screen.on('display-metrics-changed', moved)
+    created.once('closed', () => screen.off('display-metrics-changed', moved))
+  }
   // Windows tells the window, and not `powerMonitor`.
   created.on('session-end', shuttingDown)
   let shown = false

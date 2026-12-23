@@ -249,3 +249,13 @@ Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a
 "Guide me", in the header of Harnesses and above the presets, goes from what the user wants to an agent at work in three steps: a goal, what has to pass, and a first message. The first time, it is what the view offers before the presets. The commands offered come from the files in the root of the project (`package.json` with its package manager, `Cargo.toml`, `go.mod`, `pyproject.toml`, `Makefile`), read through `hive.files`. Scripts that watch or that npm fills in are left out. Goals that change no code, or that leave failing tests on purpose, have none chosen. "Change details" takes the same draft to the form. Escape goes back one step. When opening fails after the harness was saved, trying again changes that one.
 
 Checked in a browser on the fake backend, dark at 1400 px and light at 390 px, with the keyboard for going back.
+
+## Glass on Windows
+
+The window is opaque there (`system.paintsWallpaper`). `Backdrop` paints the wallpaper behind `.app`, blurred once in a canvas 240 px wide and stretched to the display, and `window.moved` only translates it. It shows the wallpaper and never the windows behind. Without a picture that could be measured, the surfaces are solid. The material changes without a restart.
+
+Checked in the real app on Windows 11 with one display at 100%: dark and light, moving, resizing, maximizing, and changing the material. Not checked: several displays, other scales, and a wallpaper per display (Windows keeps those in other files, and only the main copy is read). After changing the desktop to a flat color, Windows may keep the old copy.
+
+Gloss (`data-glass`, last block of `styles.css`) lights the rim of each panel from the top left, on every system with glass. Strong light stays on the rim, away from text. Solid and reduced effects have none.
+
+`glassShows: windows` uses the acrylic of Windows 11 22H2 and later (`system.blursWindows`), switched live by main. Windows turns it flat grey without focus, so `Backdrop` comes back then. With Transparency effects off it is the wallpaper all the time. Contrast counts on any color behind, so this glass is less clear than over a dark wallpaper.

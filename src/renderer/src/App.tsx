@@ -8,6 +8,7 @@ import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
 import { Accounts, UsageStatus } from './components/Accounts'
+import { Backdrop } from './components/Backdrop'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
 import { ContextMenu } from './components/Menu'
@@ -28,7 +29,7 @@ import { connectUpdates } from './state/updates'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
-import { connectWallpaper } from './state/wallpaper'
+import { connectWallpaper, showsWindows } from './state/wallpaper'
 import { connectOpenBotReveal } from './state/openbot'
 
 const Inbox = lazy(() => import('./components/Inbox').then(m => ({ default: m.Inbox })))
@@ -110,7 +111,7 @@ export function App() {
   const ui = useData(s => s.ui)
   const w = useData(selected)
   const sessions = useData(s => s.terminals.filter(t => t.worktreeId === w?.id).length)
-  const { light, style } = useAppearance(settings, system?.transparentWindow ?? true)
+  const { light, solid, style } = useAppearance(settings, system)
   const view = useView((s) => s.view)
   useEffect(connect, [])
   useEffect(() => connectWallpaper(hive), [])
@@ -180,8 +181,11 @@ export function App() {
   // Files and Git belong to a worktree, so they leave with it.
   const inspecting = ui.rightSidebar.open && view === 'work'
   return (
+    <>
+    {system.paintsWallpaper && !solid && <Backdrop onlyUnfocused={showsWindows(settings, system)} />}
     <div
       className={'app ' + (light ? 'light' : 'dark')}
+      data-glass={!solid}
       data-reduced={settings.appearance.reduceEffects}
       style={{ ...style, zoom: ui.zoom }}
     >
@@ -278,5 +282,6 @@ export function App() {
       <PullDialogs />
       <Dialogs />
     </div>
+    </>
   )
 }

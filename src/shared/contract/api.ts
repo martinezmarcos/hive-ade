@@ -24,6 +24,8 @@ export interface HiveApi {
     fonts(): Promise<FontFamily[]>
     /** The file of the picture behind the window, in a format the browser decodes. Null where it cannot be known: then count on any brightness. */
     wallpaper(): Promise<Uint8Array | null>
+    /** Where the window is on its display. Follow it with `window.moved`. */
+    placement(): Promise<WindowPlacement>
     /** Shows one now, whatever the settings and the focus say. Rejects when the system has none. The desktop may still hide it. */
     testNotification(): Promise<void>
     /** Closes Hive and opens it again. Terminals keep running. Save what is pending first. */
@@ -270,7 +272,14 @@ export type SystemInfo = {
   home: string
   /** Whether this window was created transparent. */
   transparentWindow: boolean
+  /** The window is opaque because the system cannot blur behind it. The page may paint the wallpaper itself. */
+  paintsWallpaper: boolean
+  /** The system can blur the windows behind this one, when `appearance.glassShows` asks. It stops while Hive has no focus. */
+  blursWindows: boolean
 }
+
+/** In CSS px. `x` and `y` are from the corner of the display, and negative when the window goes past it. */
+export type WindowPlacement = { x: number; y: number; displayWidth: number; displayHeight: number }
 
 export type UpdateState = {
   phase: 'none' | 'available' | 'downloading' | 'ready' | 'installing'
@@ -334,6 +343,8 @@ export type HiveEvents = {
   'harnesses.changed': Harness[]
   /** Read it again with `system.wallpaper`. */
   'wallpaper.changed': null
+  /** Only while the page paints the wallpaper. Comes many times a second during a drag. */
+  'window.moved': WindowPlacement
   'settings.changed': Settings
   'updates.changed': UpdateState
 }

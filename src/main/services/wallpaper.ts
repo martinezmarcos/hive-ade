@@ -8,16 +8,17 @@ const IMAGE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
 
 /**
  * The picture behind the window. The compositor never shows an app what it covers, but Omarchy keeps
- * a link to the wallpaper. Other desktops, and videos, give null.
+ * a link to the wallpaper, and Windows a copy of it. Other desktops, and videos, give null.
  */
 export class Wallpaper {
   private readonly watchers: FSWatcher[] = []
   private timer: NodeJS.Timeout | null = null
   private last: string | null = null
 
-  constructor(private readonly deps: { home: string; emit: Emit }) {}
+  constructor(private readonly deps: { home: string; emit: Emit; /** The folder of Windows with its copy. */ themes?: string }) {}
 
   private links(): string[] {
+    if (this.deps.themes) return [join(this.deps.themes, 'TranscodedWallpaper')]
     return [join(this.deps.home, '.local/state/omarchy/current/background'), join(this.deps.home, '.config/omarchy/current/background')]
   }
 
@@ -26,7 +27,7 @@ export class Wallpaper {
       try {
         const path = await realpath(link)
         const info = await stat(path)
-        if (info.isFile() && info.size <= MAX_BYTES && IMAGE.test(path)) return { path, key: `${path}:${info.mtimeMs}:${info.size}` }
+        if (info.isFile() && info.size <= MAX_BYTES && (this.deps.themes || IMAGE.test(path))) return { path, key: `${path}:${info.mtimeMs}:${info.size}` }
         return null
       } catch {
         // Not this one.
@@ -51,7 +52,7 @@ export class Wallpaper {
         watcher.on('error', () => watcher.close())
         this.watchers.push(watcher)
       } catch {
-        // No Omarchy here.
+        // This desktop keeps none here.
       }
     }
   }

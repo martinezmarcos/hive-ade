@@ -6,7 +6,7 @@ type MethodTable = { [N in Namespace]: { [M in keyof HiveApi[N]]: true } }
 
 /** Every callable method. The type makes a missing or extra entry a compile error. */
 export const METHODS: MethodTable = {
-  system: { info: true, pickFolder: true, openExternal: true, readClipboard: true, writeClipboard: true, window: true, fonts: true, wallpaper: true, testNotification: true, restart: true },
+  system: { info: true, pickFolder: true, openExternal: true, readClipboard: true, writeClipboard: true, window: true, fonts: true, wallpaper: true, placement: true, testNotification: true, restart: true },
   ui: { get: true, save: true },
   projects: { list: true, add: true, remove: true, update: true, reorder: true },
   worktrees: { create: true, rename: true, remove: true, openIn: true, getLayout: true, saveLayout: true },
@@ -60,6 +60,7 @@ const EVENTS: Record<HiveEventName, true> = {
   'automations.changed': true,
   'harnesses.changed': true,
   'wallpaper.changed': true,
+  'window.moved': true,
   'settings.changed': true,
   'updates.changed': true
 }

@@ -184,7 +184,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
 
   return {
     system: {
-      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true })),
+      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true, paintsWallpaper: false, blursWindows: false })),
       pickFolder: () => reply(() => `/home/dev/code/picked-${nextId++}`),
       openExternal: () => reply(() => undefined),
       readClipboard: () => reply(() => 'echo pasted'),
@@ -195,6 +195,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         { name: 'Noto Sans', monospace: false }, { name: 'SF Pro Text', monospace: false }
       ]),
       wallpaper: () => reply(() => null),
+      placement: () => reply(() => ({ x: 0, y: 0, displayWidth: 1920, displayHeight: 1080 })),
       testNotification: () => reply(() => undefined),
       restart: () => reply(() => undefined)
     },
