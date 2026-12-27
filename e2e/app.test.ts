@@ -240,6 +240,40 @@ it.runIf(windows)('shows both kinds of glass in settings until the user closes i
   await settings.waitFor({ state: 'detached' })
 })
 
+it('slides only the cards that move after the board changed size', async () => {
+  const [project] = await call<Project[]>('projects', 'list')
+  const add = (title: string) => call<Card>('board', 'save', null, { title, notes: '', projectId: project!.id, agentId: 'claude', harnessId: null, place: 'checkout', item: null })
+  const [moved, other] = [await add('Moves'), await add('Stays')]
+  await call('board', 'move', other.id, 'review', null)
+  await page.keyboard.press('Control+Shift+b')
+  const card = (id: string) => page.locator(`[data-card="${id}"]`)
+  await card(other.id).waitFor()
+  const left = async () => (await card(other.id).boundingBox())!.x
+  const before = await left()
+  await page.evaluate(() => {
+    const real = Element.prototype.animate
+    const slid: string[] = []
+    Object.assign(window, { slid, stopWatching: () => { Element.prototype.animate = real } })
+    Element.prototype.animate = function (...args) {
+      const id = (this as HTMLElement).dataset['card']
+      if (id) slid.push(id)
+      return real.apply(this, args)
+    }
+    document.querySelector<HTMLElement>('main.board')!.style.minWidth = '3000px'
+  })
+  await expect.poll(left).not.toBe(before)
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await call('board', 'move', moved.id, 'doing', null)
+  const slid = () => page.evaluate(() => [...new Set((window as unknown as { slid: string[] }).slid)])
+  await expect.poll(slid).toContain(moved.id)
+  expect(await slid()).toEqual([moved.id])
+
+  await page.evaluate(() => (window as unknown as { stopWatching: () => void }).stopWatching())
+  await call('board', 'remove', [moved.id, other.id])
+  await page.keyboard.press('Control+Shift+b')
+  await page.locator('main.board').waitFor({ state: 'detached' })
+})
+
 it('keeps terminals and settings when the app closes and opens again', async () => {
   const [before] = await terminals()
   await page.locator('.xterm-helper-textarea').focus()
