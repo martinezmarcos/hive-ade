@@ -1,10 +1,10 @@
 import {
-  applySettingsPatch, DEFAULT_SETTINGS, HARNESS_PRESETS, HiveError, nextRunAt,
-  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
+  applySettingsPatch, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
+  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
   type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
-  fakeAccounts, fakeAgents, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
+  fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
 } from './data'
 import { fakeActivity } from './activity'
 import { fakeOpenBot } from './openbot'
@@ -52,12 +52,36 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
 
   const emit = <E extends HiveEventName>(event: E, payload: HiveEvents[E]) => {
     for (const listener of listeners.get(event) ?? []) (listener as (p: HiveEvents[E]) => void)(structuredClone(payload))
+    if (event === 'terminal.changed') followTerminal(payload as TerminalInfo)
+    if (event === 'pulls.changed') followPulls()
   }
   const comments = new Map<string, string[]>()
   let automations: AutomationsState = { automations: [], runs: [] }
   const setAutomations = (patch: Partial<AutomationsState>) => {
     automations = { ...automations, ...patch }
     emit('automations.changed', automations)
+  }
+  let board: Card[] = fakeBoard(now())
+  const states = new Map<string, AgentState>()
+  const setBoard = (next: Card[]) => {
+    board = next
+    emit('board.changed', board)
+  }
+  const placeCard = (id: string, to: BoardColumn, beforeId: string | null, patch: Partial<Card> = {}) =>
+    setBoard(moveCard(board, id, to, beforeId).map((c) => (c.id === id ? { ...c, ...patch, movedAt: board.find((o) => o.id === id)!.column === to ? c.movedAt : now() } : c)))
+  const followTerminal = ({ id, agent }: TerminalInfo) => {
+    if (!agent || states.get(id) === agent.state) return
+    states.set(id, agent.state)
+    for (const card of board.filter((c) => c.terminalId === id)) {
+      const to = columnAfter(card.column, agent.state)
+      if (to) placeCard(card.id, to, firstIn(board, to))
+    }
+  }
+  const followPulls = () => {
+    for (const card of board) {
+      const pull = cardPull(card, projects.flatMap((p) => p.worktrees).find((w) => w.id === card.worktreeId)?.branch ?? card.branch, pulls.pulls)
+      if (pull?.state === 'merged' && pull.number !== card.mergedPull) placeCard(card.id, 'done', firstIn(board, 'done'), { mergedPull: pull.number })
+    }
   }
   let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }]
   const setHarnesses = (next: Harness[]) => {
@@ -370,7 +394,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           if (!title.trim()) throw new HiveError('invalid', 'Write a title first.')
           if (branch === 'main') throw new HiveError('invalid', 'This is main itself. Make a branch for the changes first.')
           if (pulls.pulls.some((p) => p.projectId === projectId && p.branch === branch)) throw new HiveError('conflict', 'This branch has a pull request already.')
-          const added = pull(projectId, 50 + nextId++, title.trim(), branch ?? '', { state: draft ? 'draft' : 'open', checks: 'running' })
+          const added = pull(projectId, 50 + nextId++, title.trim(), branch ?? '', { state: draft ? 'draft' : 'open', checks: 'running', updatedAt: now() })
           pulls.pulls.unshift(added)
           emit('pulls.changed', pulls)
           return added
@@ -388,7 +412,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       merge: (projectId, number) =>
         reply(() => {
           const found = pulls.pulls.find((p) => p.projectId === projectId && p.number === number) ?? missing('Pull request')
-          found.state = 'merged'
+          Object.assign(found, { state: 'merged', updatedAt: now() })
           emit('pulls.changed', pulls)
         })
     },
@@ -704,6 +728,50 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           setAutomations({ runs: [run, ...automations.runs] })
           return run
         })
+    },
+    board: {
+      list: () => reply(() => board),
+      save: (id, input) =>
+        reply(() => {
+          if (!input.title.trim()) throw new HiveError('invalid', 'Give it a title and a project.')
+          findProject(input.projectId)
+          const before = board.find((c) => c.id === id)
+          if (id && !before) missing('Card')
+          const saved: Card = before
+            ? { ...before, ...input, title: input.title.trim() }
+            : { ...input, title: input.title.trim(), id: `c-${nextId++}`, column: 'todo', createdAt: now(), movedAt: now(), startedAt: null, worktreeId: null, terminalId: null, branch: null, mergedPull: null }
+          setBoard(before ? board.map((c) => (c.id === id ? saved : c)) : [...board, saved])
+          return saved
+        }),
+      move: (id, to, beforeId) =>
+        reply(() => {
+          if (!board.some((c) => c.id === id)) missing('Card')
+          placeCard(id, to, beforeId)
+        }),
+      remove: (ids) => reply(() => setBoard(board.filter((c) => !ids.includes(c.id)))),
+      start: async (id) => {
+        // Long enough to see that it is starting.
+        await new Promise((resolve) => setTimeout(resolve, delayMs * 15))
+        return reply(() => {
+          const card = board.find((c) => c.id === id) ?? missing('Card')
+          if (terminals.has(card.terminalId ?? '')) throw new HiveError('conflict', 'Its agent is open already.')
+          const project = findProject(card.projectId)
+          let tree = card.place === 'checkout' || !project.isGitRepo ? project.worktrees[0]! : project.worktrees.find((w) => w.id === card.worktreeId)
+          if (!tree) {
+            const name = card.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+            tree = { id: `w-${nextId++}`, projectId: project.id, name, path: `/home/dev/code/.hive-worktrees/${name}`, branch: name, isPrimary: false, changes: { files: 0, additions: 0, deletions: 0 } }
+            project.worktrees.push(tree)
+            emit('projects.changed', projects)
+          }
+          const harness = harnesses.find((h) => h.id === card.harnessId)
+          const terminal = addTerminal(tree.id, card.agentId, card.title)
+          if (harness) terminal.info.harness = { id: harness.id, name: harness.name }
+          emit('terminal.changed', terminal.info)
+          placeCard(id, 'doing', card.column === 'doing' ? id : firstIn(board, 'doing'), { worktreeId: tree.id, terminalId: terminal.info.id, startedAt: now(), branch: tree.isPrimary ? null : tree.branch })
+          runAgent(terminal)
+          return board.find((c) => c.id === id)!
+        })
+      }
     },
     harnesses: {
       list: () => reply(() => harnesses),

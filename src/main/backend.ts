@@ -10,6 +10,7 @@ import { Accounts, parseAccounts } from './services/accounts/accounts'
 import { AgentSignals } from './services/agent-signals'
 import { Attention } from './services/attention'
 import { Automations, parseAutomations } from './services/automations'
+import { Board, parseBoard } from './services/board'
 import { AgentCalls } from './services/agent-calls'
 import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
@@ -222,6 +223,21 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     terminals: terminals.api,
     detail: (id) => inbox.api.detail(id)
   })
+  const boardStore = new JsonFile(join(dataDir, 'board.json'), parseBoard)
+  const board = new Board(
+    {
+      store: boardStore, emit, settings: current,
+      project: (id) => projects.list().find((p) => p.id === id) ?? null,
+      createWorktree: (input) => projects.worktreesApi.create(input),
+      branches: async (id) => (await sourceControl.api.branches(id)).map((b) => b.name),
+      terminals: terminals.api,
+      detail: (id) => inbox.api.detail(id)
+    },
+    await terminals.api.list()
+  )
+  on('terminal.changed', (terminal) => board.terminalChanged(terminal))
+  on('terminal.closed', ({ terminalId }) => board.terminalClosed(terminalId))
+  on('pulls.changed', ({ pulls }) => board.pullsChanged(pulls))
   inbox.onNew = (items) => void automations.onInbox(items)
   inbox.start()
   automations.start()
@@ -364,7 +380,14 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         await openIn(entry.command, projects.worktree(id).path, await env)
       }
     },
-    terminals: terminals.api,
+    terminals: {
+      ...terminals.api,
+      create: async (input) => {
+        const terminal = await terminals.api.create(input)
+        if (input.continueFrom) board.continued(input.continueFrom, terminal.id)
+        return terminal
+      }
+    },
     pulls: pulls.api,
     activity: activity.api,
     openbot: openbot.api,
@@ -377,6 +400,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     review: review.api,
     inbox: inbox.api,
     automations: automations.api,
+    board: board.api,
     harnesses: harnesses.api,
     updates: updates.api,
     settings: {
@@ -417,6 +441,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       closedStore.flush()
       accountStore.flush()
       automationStore.flush()
+      boardStore.flush()
       harnessStore.flush()
       inboxStore.flush()
       openbotRead.flush()

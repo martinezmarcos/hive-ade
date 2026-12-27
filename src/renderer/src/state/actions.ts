@@ -99,11 +99,12 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       showView('settings')
       return true
     case 'inbox.open':
+    case 'board.open':
     case 'accounts.open':
     case 'harnesses.open':
     case 'automations.open':
     case 'stats.open': {
-      const next = key === 'stats.open' ? 'stats' : key === 'inbox.open' ? 'inbox' : key === 'accounts.open' ? 'accounts' : key === 'harnesses.open' ? 'harnesses' : 'automations'
+      const next = key === 'stats.open' ? 'stats' : key === 'inbox.open' ? 'inbox' : key === 'board.open' ? 'board' : key === 'accounts.open' ? 'accounts' : key === 'harnesses.open' ? 'harnesses' : 'automations'
       showView(view() === next ? 'work' : next)
       return true
     }

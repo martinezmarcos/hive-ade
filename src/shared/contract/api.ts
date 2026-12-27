@@ -1,5 +1,5 @@
 import type {
-  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, BoardColumn, Card, CardInput, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
   GitStatus, Harness, HarnessInput, HarnessModel, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
@@ -238,6 +238,24 @@ export interface HiveApi {
     /** Starts it now, also when it is paused. */
     run(id: string): Promise<AutomationRun>
   }
+  /**
+   * The order of the list is the order on the board. Cards also move by themselves: to `doing` when their agent
+   * works, to `review` when it ends, and to `done` when their pull request is merged.
+   */
+  board: {
+    list(): Promise<Card[]>
+    /** A null id creates one, at the end of `todo`. Another project makes it forget where it was started. */
+    save(id: string | null, input: CardInput): Promise<Card>
+    /** Before that card of the column, or at its end. */
+    move(id: string, column: BoardColumn, beforeId: string | null): Promise<void>
+    /** Worktrees and terminals stay. `conflict` while one is starting. */
+    remove(ids: string[]): Promise<void>
+    /**
+     * Opens its agent with the card as the first message, in its worktree, which is made the first time.
+     * The terminal needs a tab. `conflict` while an agent of it is open.
+     */
+    start(id: string): Promise<Card>
+  }
   /** `HARNESS_PRESETS` has some to start from. */
   harnesses: {
     list(): Promise<Harness[]>
@@ -342,6 +360,7 @@ export type HiveEvents = {
   'review.changed': { worktreeId: string; draft: ReviewDraft }
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
+  'board.changed': Card[]
   'harnesses.changed': Harness[]
   /** Read it again with `system.wallpaper`. */
   'wallpaper.changed': null

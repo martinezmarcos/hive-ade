@@ -259,3 +259,13 @@ Checked in the real app on Windows 11 with one display at 100%: dark and light, 
 `glassShows: windows`, the default, uses the acrylic of Windows 11 22H2 and later (`system.blursWindows`), switched live by main. Windows turns it flat grey without focus, so main tells it that the frame is still active (`keep-blur.ts`, through `koffi`). If that library does not load, `Backdrop` comes back while there is no focus. With Transparency effects off it is the wallpaper all the time. Contrast counts on any color behind, so this glass is less clear than over a dark wallpaper.
 
 `GlassIntro` shows both kinds at the top of Settings, only where the system can blur windows, until the user presses Got it (`ui.glassIntroSeen`).
+
+## Board
+
+Tasks as cards in four fixed columns (`Ctrl+Shift+B`, sidebar and palette). Moving a card only moves it. **Start** opens its agent or harness, in a worktree made for it or in the main checkout. Main then moves the card when the agent enters a state: `working` takes it to In progress, `done` to Review, and a merged pull request to Done, once for each pull request. A card in Done stays there. The rules are pure, in `shared/contract/board.ts`, and the fake backend uses them too.
+
+Moves show at once and stay on top of what `board.changed` says until Hive answers. Dragging is `components/cardDrag.ts`, on pointer events: the card keeps its place in the list, where it would land, and a copy follows the pointer. It reads the layout and not what is painted, because cards may be sliding. On a card, arrows go to another one, and Alt with an arrow moves it. A finger scrolls instead of dragging, and the menu moves cards too.
+
+"Add to board" in the Inbox keeps the item in the card, and its description is read again when the agent starts. A restarted agent keeps its card through `continueFrom`; one restarted without its conversation does not.
+
+Checked in a browser on the fake backend, dark and light, at 1440 and 820 px and at 120%: dragging, cancelling, scrolling a long list, the keyboard, the dialog, filters and a merge. The end-to-end test does a card in the real app on Linux with a stand-in for Claude Code. Not checked: a real merge on GitHub, and dragging on Windows.

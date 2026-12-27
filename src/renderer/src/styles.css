@@ -3828,3 +3828,59 @@ button:disabled { box-shadow: none }
 /* As if the other window were not there. */
 .glass-sample.wallpaper b { background: linear-gradient(rgb(12 16 22 / 35%), rgb(12 16 22 / 35%)), linear-gradient(135deg, #38699a, #5d97b6 45%, #c39c84) }
 @container (max-width: 520px) { .glass-kinds { grid-template-columns: minmax(0, 1fr) } }
+
+/* Board */
+.board-search.board-search { width: min(190px, 30%); height: 29px; }
+.board-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(228px, 1fr)); gap: 6px; padding: 8px; overflow: auto hidden; scrollbar-width: none; }
+.board-columns::-webkit-scrollbar { display: none; }
+.board-columns > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 9px; transition: background var(--t) var(--ease); }
+.board-columns > section.target { background: var(--soft-fill); }
+.board-columns > section > header { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 5px 0 10px; }
+.board-columns h2 { font-size: 1em; font-weight: 600; }
+.board-columns > section > header small { color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The whole column takes a card, also below the last one. */
+.board-list { flex: 1; }
+.board-list .scroll-viewport { height: 100%; }
+.board-list .scroll-content { position: relative; display: flex; flex-direction: column; gap: 7px; min-height: 100%; padding: 2px 4px 8px; }
+.board-empty { padding: 6px 7px; color: var(--faint); font-size: .94em; line-height: 1.5; }
+.board-card { position: relative; flex: none; padding: 9px 10px 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--wash); cursor: grab; }
+.board-card:hover { border-color: color-mix(in srgb, var(--ink) 24%, transparent); }
+.board-card.needs-input { border-color: var(--state-needs-mark); }
+.board-card:has(.board-open:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.board-card-head { display: flex; align-items: flex-start; gap: 4px; }
+.board-open.board-open { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0; font-weight: 550; line-height: 1.4; text-align: left; overflow-wrap: anywhere; background: none; cursor: inherit; outline: none; }
+/* A click anywhere on the card is a click on its title. */
+.board-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.board-card :is(.menu-anchor, footer > button, .board-meta .link) { position: relative; z-index: 1; }
+.board-card .menu-anchor { margin: -4px -5px -4px 0; opacity: 0; }
+.board-card:is(:hover, :focus-within) .menu-anchor, .board-card .menu-anchor:has([aria-expanded=true]) { opacity: 1; }
+.board-meta { display: flex; flex-wrap: wrap; gap: 2px 11px; margin-top: 5px; color: var(--muted); font-size: .9em; }
+.board-meta > * { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.board-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.board-card > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 25px; margin-top: 7px; }
+.board-card > footer > button { flex: none; padding: 2px 9px; border: 1px solid var(--line); background: var(--wash); font-size: .94em; }
+.board-worker { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: .94em; }
+.board-worker > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-worker > :is(svg, time) { flex: none; }
+.board-worker time { font-variant-numeric: tabular-nums; }
+.board-card.working .board-worker > span { color: var(--state-working-text); }
+.board-card.needs-input .board-worker > span { color: var(--state-needs-text); }
+.board-card.done .board-worker > span { color: var(--state-added-text); }
+.board-card.failed .board-worker > span { color: var(--state-failed-text); }
+/* Where it would land. */
+.board-card.dragged { border-style: dashed; border-color: color-mix(in srgb, var(--ink) 34%, transparent); background: none; }
+.board-card.dragged > * { visibility: hidden; }
+.board-card.ghost { position: fixed; z-index: 5; top: 0; left: 0; margin: 0; background: var(--shell); border-color: color-mix(in srgb, var(--ink) 30%, transparent); box-shadow: 0 10px 30px #0006; pointer-events: none; }
+.board.moving, .board.moving * { cursor: grabbing; }
+.board-add { position: relative; flex: none; display: flex; align-items: center; margin: 4px; }
+.board-add > svg { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
+.board-add > input { height: 33px; padding-inline: 31px; }
+.board-add > .tool.tool { position: absolute; right: 3px; margin: 0; }
+.board-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.board-dialog { width: min(540px, 92vw); }
+.board-dialog h2 { margin-bottom: 12px; }
+.board-dialog .field-row { margin-top: 12px; }
+.board-item { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; color: var(--muted); }
+.board-item > :is(svg, .link.link) { flex: none; }
+.board-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.board-actions > span:first-child { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }

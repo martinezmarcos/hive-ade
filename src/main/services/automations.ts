@@ -7,6 +7,7 @@ import {
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
 import { PROVIDERS } from './inbox/providers'
+import { slug } from './slug'
 
 const TICK_MS = 15_000
 /** A run missed by less than this, because the computer slept or Hive was closed, still happens. */
@@ -46,9 +47,6 @@ type Deps = {
   detail: (itemId: string) => Promise<InboxDetail>
   now?: () => number
 }
-
-const slug = (text: string) =>
-  text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-$/, '') || 'automation'
 
 /** Starts agents at a time or when the inbox gets something new. Only while Hive is open. */
 export class Automations {
@@ -145,7 +143,7 @@ export class Automations {
     const at = new Date(this.now())
     const two = (n: number) => String(n).padStart(2, '0')
     const stamp = `${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`
-    const label = `${slug(item ? `${name} ${item.key}` : name)}-${stamp}`
+    const label = `${slug(item ? `${name} ${item.key}` : name, 'automation')}-${stamp}`
     for (let attempt = 1; ; attempt++) {
       const unique = attempt === 1 ? label : `${label}-${attempt}`
       try {

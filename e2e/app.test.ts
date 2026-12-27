@@ -8,7 +8,7 @@ import { socketPath } from '../src/main/services/host-client'
 import type { SystemInfo } from '../src/shared/contract/api'
 import type { Settings } from '../src/shared/contract/settings'
 import type { HiveBridge } from '../src/shared/contract/ipc'
-import type { AgentActivity, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
+import type { AgentActivity, Card, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
 
 /** HIVE_APP tests a packaged app. Without it, the last build runs on the Electron of node_modules. */
 const packaged = process.env['HIVE_APP']
@@ -448,6 +448,53 @@ setInterval(() => {}, 1000)
   expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({ permissions: { deny: expect.arrayContaining(['Edit', 'Write']) } })
   await call('terminals', 'close', id)
   rmSync(join(project!.path, 'checked.txt'))
+})
+
+it.skipIf(windows)('works on a card in a worktree of its own, and brings it to review', async () => {
+  const agent = join(root, 'claude-card')
+  writeFileSync(agent, `#!/bin/bash
+[ "$1" = --version ] && { echo 2.0.0; exit; }
+printf '%s\\n' "$@" > ${agent}.args
+printf 'working 12345678' > "$HIVE_SIGNAL_FILE"
+until [ -f ${agent}.end ]; do sleep 0.1; done
+printf 'done 12345678' > "$HIVE_SIGNAL_FILE"
+sleep 1000
+`, { mode: 0o755 })
+  await call('settings', 'update', { agents: { claude: { command: agent } } })
+  await call('agents', 'refresh')
+  const inColumn = (name: string) => page.locator(`[data-column=${name}] .board-card:not(.ghost)`)
+  await page.keyboard.press('Control+Shift+B')
+  for (const title of ['Say it in words', 'Later']) {
+    await page.getByLabel('Add a card').fill(title)
+    await page.keyboard.press('Enter')
+    await inColumn('todo').getByRole('button', { name: title, exact: true }).waitFor()
+  }
+  // With the mouse, to another column.
+  const from = (await inColumn('todo').last().boundingBox())!
+  const to = (await page.locator('[data-column=done]').boundingBox())!
+  await page.mouse.move(from.x + 30, from.y + 15)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 60, to.y + 200, { steps: 10 })
+  await page.locator('[data-column=done] .board-card.dragged').waitFor()
+  await page.mouse.up()
+  await expect.poll(async () => (await call<Card[]>('board', 'list')).map((c) => c.column)).toEqual(['todo', 'done'])
+
+  await inColumn('todo').getByRole('button', { name: 'Start', exact: true }).click()
+  await inColumn('doing').getByText('Working').waitFor({ timeout: 15_000 })
+  const card = (await call<Card[]>('board', 'list')).find((c) => c.title === 'Say it in words')!
+  const [project] = await call<Project[]>('projects', 'list')
+  expect(project!.worktrees.find((w) => w.id === card.worktreeId)).toMatchObject({ branch: card.branch, isPrimary: false })
+  await expect.poll(() => existsSync(`${agent}.args`) && readFileSync(`${agent}.args`, 'utf8')).toContain('Say it in words')
+  writeFileSync(`${agent}.end`, '')
+  await inColumn('review').getByText('Finished').waitFor({ timeout: 15_000 })
+  await quit()
+  await launch()
+  expect((await call<Card[]>('board', 'list')).map((c) => [c.title, c.column])).toEqual([['Later', 'done'], ['Say it in words', 'review']].sort())
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await inColumn('review').getByRole('button', { name: 'Open' }).click()
+  await page.locator('.xterm').waitFor()
+  await call('terminals', 'close', card.terminalId)
+  await call('worktrees', 'remove', card.worktreeId, { force: true })
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))
