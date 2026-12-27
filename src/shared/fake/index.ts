@@ -316,7 +316,8 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           if (agent && !agent.binaryPath) throw new HiveError('not-installed', `${agent.name} is not installed.`)
           const terminal = addTerminal(worktreeId, agentId, harness?.name ?? agent?.name ?? 'zsh')
           Object.assign(terminal.info, { cols, rows, ...(harness ? { harness: { id: harness.id, name: harness.name } } : {}) })
-          if (accountId && terminal.info.agent) terminal.info.agent = { ...terminal.info.agent, accountId }
+          const login = accountId ?? harness?.accountId
+          if (login && terminal.info.agent) terminal.info.agent = { ...terminal.info.agent, accountId: login }
           if (agentId) setTimeout(() => setAgentState(terminal, 'idle'), 300)
           else if (command) output(terminal, `${command}\r\n${PROMPT}`)
           emit('terminal.changed', terminal.info)
@@ -766,6 +767,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           const harness = harnesses.find((h) => h.id === card.harnessId)
           const terminal = addTerminal(tree.id, card.agentId, card.title)
           if (harness) terminal.info.harness = { id: harness.id, name: harness.name }
+          if (harness?.accountId && terminal.info.agent) terminal.info.agent = { ...terminal.info.agent, accountId: harness.accountId }
           emit('terminal.changed', terminal.info)
           placeCard(id, 'doing', card.column === 'doing' ? id : firstIn(board, 'doing'), { worktreeId: tree.id, terminalId: terminal.info.id, startedAt: now(), branch: tree.isPrimary ? null : tree.branch })
           runAgent(terminal)

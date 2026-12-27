@@ -5,10 +5,10 @@ export function fittingHarnesses(harnesses: Harness[], projectId: string | undef
 }
 
 export function harnessDraft(source?: HarnessInput | Harness, duplicate = false): HarnessInput {
-  const { name, description, projectId, instructions, model, canEdit, checks, retries, members } = source ?? {
-    name: '', description: '', projectId: null, instructions: '', model: null, canEdit: true, checks: '', retries: 3, members: []
+  const { name, description, projectId, instructions, model, accountId, canEdit, checks, retries, members } = source ?? {
+    name: '', description: '', projectId: null, instructions: '', model: null, accountId: null, canEdit: true, checks: '', retries: 3, members: []
   }
-  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, description, projectId, instructions, model, canEdit, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
+  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, description, projectId, instructions, model, accountId, canEdit, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
 }
 
 /** Aliases that every Claude Code takes, for when it does not say which models it has. */

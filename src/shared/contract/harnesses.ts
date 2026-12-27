@@ -15,7 +15,7 @@ export const MAX_CHECKS = 4_000
 export type HarnessPreset = { id: string; input: HarnessInput }
 
 const preset = (id: string, name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
-  id, input: { name, description, instructions, model: null, canEdit: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
+  id, input: { name, description, instructions, model: null, accountId: null, canEdit: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
 })
 
 const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ name, description, instructions, model: null, canEdit: false, ...rest })

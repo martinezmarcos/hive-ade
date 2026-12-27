@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Harness, HarnessInput } from '@shared/contract'
 import { hive } from '../api'
+import { accountOptions } from '../state/accountRules'
+import { useAccounts } from '../state/accounts'
 import { useData } from '../state/data'
 import { CHECK_FILES, findChecks, GOALS, guideDraft, guideSummary, presetOf, suggestedChecks, type Goal } from '../state/harnessGuide'
 import { harnessesFor } from '../state/harnesses'
@@ -23,6 +25,8 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
   const [found, setFound] = useState<string[] | null>(null)
   const [chosen, setChosen] = useState<string[]>([])
   const [own, setOwn] = useState('')
+  const [accountId, setAccountId] = useState<string | null>(null)
+  const accounts = accountOptions(useAccounts(s => s.accounts), accountId)
   const [first, setFirst] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +63,7 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
     if (step) setStep(step - 1)
     else leave()
   }
-  const draft = goal && guideDraft(goal, projectId, chosen, own)
+  const draft = goal && { ...guideDraft(goal, projectId, chosen, own), accountId }
   const canOpen = !!draft && !!worktree && harnessesFor(worktree.id, [{ ...draft, id: '' }], state).length > 0
   // Kept when opening fails, so that trying again does not make a second one.
   const saved = useRef<Harness | null>(null)
@@ -124,6 +128,9 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
         <h2 ref={title} tabIndex={-1}>{draft.name} is ready</h2>
         {!!draft.members.length && <TeamLine team={draft} />}
         <ol className="harness-guide-summary">{guideSummary(draft).map(line => <li key={line}>{line}</li>)}</ol>
+        {!!accounts.length && <div className="harness-guide-field"><span>Account</span>
+          <Choice label="Account" value={accountId ?? ''} options={accounts} onChange={id => setAccountId(id || null)} />
+        </div>}
         <label className="harness-guide-field"><span>What should it do first?</span>
           <textarea rows={3} disabled={!canOpen} placeholder={`Such as: ${goal.example}`} value={first} onChange={e => setFirst(e.target.value)} />
           <small className="view-note">{canOpen ? `It starts in ${[...new Set([project?.name, worktree!.name])].filter(Boolean).join(', ')}. Leave it empty to write in its terminal.`

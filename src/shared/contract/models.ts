@@ -231,6 +231,8 @@ export type HarnessInput = {
   instructions: string
   /** An alias such as `opus`, or a whole model id. Null is the one the user has. */
   model: string | null
+  /** The Claude login it runs with, its members too: they share its process. Null is the one in use when it starts. */
+  accountId: string | null
   /** False takes its editing tools away. Commands it runs can still write files: say so. */
   canEdit: boolean
   /** Null offers it in every project. */
@@ -243,7 +245,7 @@ export type HarnessInput = {
   members: HarnessMember[]
 }
 export type Harness = HarnessInput & { id: string }
-/** One that the installed Claude Code offers to the active account. */
+/** One that the installed Claude Code offers to an account. */
 export type HarnessModel = {
   /** For `HarnessInput.model`: an alias, which follows new versions, or a whole model id. */
   id: string

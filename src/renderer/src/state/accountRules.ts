@@ -1,4 +1,4 @@
-import type { Account, AgentId, ProviderId, TerminalInfo } from '@shared/contract'
+import type { Account, AgentId, Harness, HarnessInput, ProviderId, TerminalInfo } from '@shared/contract'
 
 export type UsageAccount = {
   provider: ProviderId
@@ -26,8 +26,10 @@ export function usageAccounts(accounts: Account[], terminal?: TerminalInfo): Usa
   return result
 }
 
-export function accountSwitchTerminals(terminals: TerminalInfo[], account: Pick<Account, 'id' | 'provider'>) {
-  const running = terminals.filter(terminal => terminal.exitCode === null)
+/** An agent whose harness has an account of its own is not among them: it would start with that one again. */
+export function accountSwitchTerminals(terminals: TerminalInfo[], account: Pick<Account, 'id' | 'provider'>, harnesses: Harness[] = []) {
+  const own = new Set(harnesses.filter(h => h.accountId).map(h => h.id))
+  const running = terminals.filter(terminal => terminal.exitCode === null && !(terminal.harness && own.has(terminal.harness.id)))
   const shells = running.filter(terminal => !terminal.agent && terminal.shellAgent === account.provider)
   return {
     managed: running.filter(terminal => terminal.agent?.id === account.provider && terminal.agent.accountId !== account.id),
@@ -40,4 +42,28 @@ export function accountSwitchTerminals(terminals: TerminalInfo[], account: Pick<
 export function accountChoices(accounts: Account[], agentId: AgentId): Account[] {
   const own = accounts.filter(account => account.provider === agentId && account.status === 'signed-in')
   return own.length < 2 ? [] : own.sort((a, b) => Number(b.active) - Number(a.active))
+}
+
+const nameOf = (accounts: Account[], id: string) => {
+  const account = accounts.find(a => a.id === id)
+  return !account ? 'Account removed' : account.status === 'signed-out' ? `${account.label} (signed out)` : account.label
+}
+
+/** The ways to open a harness: with the account it has, or with any when it has none. Without an `accountId`, Hive decides. */
+export function harnessAccounts(accounts: Account[], { accountId }: Pick<HarnessInput, 'accountId'>): { accountId?: string; label?: string }[] {
+  if (accountId) return [{ label: nameOf(accounts, accountId) }]
+  const choices = accountChoices(accounts, 'claude')
+  return choices.length ? choices.map(a => ({ accountId: a.id, label: a.label })) : [{}]
+}
+
+/** For the account of a harness. Empty when there is nothing to choose. One that was saved stays, so opening it never changes it. */
+export function accountOptions(accounts: Account[], chosen: string | null): { value: string; label: string }[] {
+  const choices = accountChoices(accounts, 'claude')
+  if (!choices.length && !chosen) return []
+  const active = accounts.find(a => a.provider === 'claude' && a.active)
+  return [
+    { value: '', label: active ? `The one in use (${active.label})` : 'The one in use' },
+    ...choices.map(a => ({ value: a.id, label: a.label })),
+    ...(chosen && !choices.some(a => a.id === chosen) ? [{ value: chosen, label: nameOf(accounts, chosen) }] : [])
+  ]
 }

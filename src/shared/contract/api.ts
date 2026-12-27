@@ -263,8 +263,8 @@ export interface HiveApi {
     save(id: string | null, input: HarnessInput): Promise<Harness>
     /** Rejects with `conflict` while an open terminal works with it. */
     remove(id: string): Promise<void>
-    /** Asks Claude Code, in about a second. Rejects when it is not installed or does not say; its aliases work anyway. */
-    models(): Promise<HarnessModel[]>
+    /** Asks Claude Code, in about a second. Rejects when it is not installed or does not say; its aliases work anyway. Without an account, for the one in use. */
+    models(accountId?: string): Promise<HarnessModel[]>
   }
   updates: {
     get(): Promise<UpdateState>
@@ -321,7 +321,7 @@ export type CreateTerminal = {
   agentId: AgentId | null
   /** Typed into the shell once it is ready. Ignored for agents. */
   command?: string
-  /** The login the agent runs with. Without it, the one in use. Rejects with `not-found` when Hive no longer has it. */
+  /** The login the agent runs with. Without it, the one of its harness, or the one in use. Rejects with `not-found` when Hive no longer has it. */
   accountId?: string
   /** Only with `claude`. Rejects with `invalid` in a project it is not for. `continueFrom` brings the one of that terminal. */
   harnessId?: string

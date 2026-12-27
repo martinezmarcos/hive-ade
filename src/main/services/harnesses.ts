@@ -18,7 +18,8 @@ const member = z.object({
 })
 const input = z.object({
   name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
-  model,
+  // Saved before it could be chosen, it has none.
+  model, accountId: z.string().min(1).max(200).nullable().default(null),
   canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(MAX_CHECKS), retries: z.number().int().min(0).max(5),
   // Saved before there were teams, it has none.
   members: z.array(member).max(MAX_MEMBERS).refine((all) => new Set(all.map((one) => callName(one.name))).size === all.length, 'Two members have the same name.').default([])
@@ -143,6 +144,8 @@ type Deps = {
   dir: string
   emit: Emit
   hasProject: (id: string) => boolean
+  /** Of Claude Code. */
+  hasAccount: (id: string) => boolean
   inUse: (id: string) => boolean
   models: HiveApi['harnesses']['models']
 }
@@ -208,10 +211,11 @@ export class Harnesses {
           : part === 'model' ? 'That is not the name of a model.' : part === 'instructions' && issue!.code === 'too_big' ? `The instructions of a member can have up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : 'Give each member a name, what it is for, and instructions.')
         throw new HiveError('invalid', field === 'model' ? 'That is not the name of a model.' : issue?.code === 'too_big' && TOO_LONG[String(field)] || 'Give it a name and instructions.')
       }
-      const { projectId } = parsed.data
+      const { projectId, accountId } = parsed.data
       const before = id === null ? null : this.find(id)
       if (id !== null && !before) throw new HiveError('not-found', 'That harness no longer exists.')
       if (projectId && projectId !== before?.projectId && !this.deps.hasProject(projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
+      if (accountId && accountId !== before?.accountId && !this.deps.hasAccount(accountId)) throw new HiveError('not-found', 'That account is no longer here.')
       const saved: Harness = { ...parsed.data, id: id ?? `h-${randomUUID()}` }
       this.set(before ? this.deps.store.value.map((h) => (h.id === id ? saved : h)) : [...this.deps.store.value, saved])
       return saved
@@ -221,6 +225,6 @@ export class Harnesses {
       if (this.deps.inUse(id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
       this.set(this.deps.store.value.filter((h) => h.id !== id))
     },
-    models: () => this.deps.models()
+    models: (accountId) => this.deps.models(accountId)
   }
 }

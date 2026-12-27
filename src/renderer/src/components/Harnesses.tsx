@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { HARNESS_PRESETS, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
+import { accountOptions, harnessAccounts } from '../state/accountRules'
+import { useAccounts } from '../state/accounts'
 import { useData } from '../state/data'
 import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS } from '../state/harnessRules'
 import { harnessesFor, useHarnesses } from '../state/harnesses'
@@ -35,8 +37,16 @@ export function Harnesses() {
   const [memberOpen, setMemberOpen] = useState<number | null>(null)
   const [validateMembers, setValidateMembers] = useState(false)
   const [models, setModels] = useState(USUAL_MODELS)
-  // The aliases stay when it cannot say, and they work.
-  useEffect(() => { hive.harnesses.models().then(setModels, () => {}) }, [])
+  const accounts = useAccounts(s => s.accounts)
+  const activeId = accounts.find(a => a.provider === 'claude' && a.active)?.id
+  const accountId = editing ? draft.accountId : null
+  const accountList = accountOptions(accounts, draft.accountId)
+  // Each account has its own. The aliases are there when it cannot say, and they work.
+  useEffect(() => {
+    let current = true
+    hive.harnesses.models(accountId ?? undefined).then(found => { if (current) setModels(found) }, () => { if (current) setModels(USUAL_MODELS) })
+    return () => { current = false }
+  }, [accountId, activeId])
   const form = useRef<HTMLFormElement>(null)
   const focus = (selector: string) => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(selector)?.focus())
   const closeMember = () => {
@@ -138,6 +148,10 @@ export function Harnesses() {
             <label>Instructions<textarea rows={12} required maxLength={MAX_INSTRUCTIONS} value={draft.instructions} onChange={e => set({ instructions: e.target.value })} />
               {draft.instructions.length >= MAX_INSTRUCTIONS * 0.9 && <small className="view-note">{draft.instructions.length} / {MAX_INSTRUCTIONS}</small>}
             </label>
+            {!!accountList.length && <fieldset><legend>Account</legend>
+              <Choice label="Account" value={draft.accountId ?? ''} options={accountList} onChange={id => set({ accountId: id || null })} />
+              {!!draft.members.length && <p className="view-note">The whole team works with it.</p>}
+            </fieldset>}
             <fieldset><legend>Model</legend>
               <Choice label="Model" value={draft.model ?? ''} options={modelOptions(models, draft.model, 'The usual one')} onChange={model => set({ model: model || null })} />
             </fieldset>
@@ -235,7 +249,7 @@ export function Harnesses() {
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
                   <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
-                    {h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
+                    {h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
                   {!!h.members.length && <TeamLine team={h} />}
                 </button>
                 <button disabled={busy || !available.some(a => a.id === h.id)} title={available.some(a => a.id === h.id) ? 'Open in active worktree' : !worktree ? 'Select a worktree to open it.'
