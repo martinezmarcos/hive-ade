@@ -1,6 +1,6 @@
 import { INBOX_PROVIDERS } from '../contract'
 import type {
-  Account, AccountUsage, AgentInfo, GitBranch, GitCommit, GitStatus, InboxItem, InboxState, Project, StatsState, Worktree
+  Account, AccountUsage, AgentInfo, Card, GitBranch, GitCommit, GitStatus, InboxItem, InboxState, Project, StatsState, Worktree
 } from '../contract'
 
 export const MINUTE = 60_000
@@ -207,4 +207,25 @@ export function fakeStats(now: number): StatsState {
     unpriced: ['gpt-6.3-nova'],
     measured: ['claude', 'codex', 'opencode']
   }
+}
+
+/** Two cards follow agents that are open in `createFakeApi`, by the ids it gives them. */
+export function fakeBoard(now: number): Card[] {
+  const card = (id: string, column: Card['column'], title: string, rest: Partial<Card> = {}): Card => ({
+    id, column, title, notes: '', projectId: 'p-shop', agentId: 'claude', harnessId: null, place: 'new-worktree', item: null,
+    createdAt: now - 2 * DAY, movedAt: now - HOUR, startedAt: null, worktreeId: null, terminalId: null, branch: null, mergedPull: null, ...rest
+  })
+  return [
+    card('c-tax', 'todo', 'Checkout total is off by one cent', {
+      notes: 'It happens when a cart mixes tax rates. Keep the public API of total() as it is.',
+      item: { id: 'linear:ENG-42', provider: 'linear', key: 'ENG-42', title: 'Checkout total is off by one cent', url: 'https://example.com' }
+    }),
+    card('c-retry', 'todo', 'Retry failed webhooks with a growing delay', { projectId: 'p-api', agentId: 'codex' }),
+    card('c-empty', 'todo', 'Tell apart an empty cart from one that is still loading', { harnessId: 'h-1' }),
+    card('c-summary', 'doing', 'Build the checkout summary', { agentId: 'codex', startedAt: now - 3 * HOUR, worktreeId: 'w-shop-checkout', terminalId: 't-4', branch: 'feature/checkout-flow' }),
+    card('c-round', 'doing', 'Round totals after tax', { place: 'checkout', startedAt: now - 20 * MINUTE, worktreeId: 'w-shop-main', terminalId: 't-1' }),
+    card('c-vat', 'review', 'EU tax rules for digital goods', { startedAt: now - DAY, worktreeId: 'w-shop-tax', terminalId: 't-gone', branch: 'fix/eu-tax-rules-for-digital-goods' }),
+    card('c-tests', 'review', 'Review checkout tests', { agentId: 'codex', place: 'checkout', startedAt: now - 5 * HOUR, worktreeId: 'w-shop-main', terminalId: 't-3' }),
+    card('c-badge', 'done', 'Fix cart badge count', { startedAt: now - 2 * DAY, branch: 'fix-cart-badge-count', mergedPull: 39 })
+  ]
 }

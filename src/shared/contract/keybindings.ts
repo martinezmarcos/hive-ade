@@ -24,6 +24,7 @@ export const KEYBINDINGS = {
   'sidebar.git': { title: 'Show source control', scope: 'global', keys: ['Mod+Shift+G'] },
   'review.open': { title: 'Review changes', scope: 'global', keys: ['Mod+Shift+R'] },
   'inbox.open': { title: 'Open inbox', scope: 'global', keys: ['Mod+Shift+I'] },
+  'board.open': { title: 'Open board', scope: 'global', keys: ['Mod+Shift+B'] },
   'automations.open': { title: 'Open automations', scope: 'global', keys: ['Mod+Shift+U'] },
   'harnesses.open': { title: 'Open harnesses', scope: 'global', keys: ['Mod+Shift+J'] },
   'accounts.open': { title: 'Open accounts', scope: 'global', keys: ['Mod+Shift+O'] },

@@ -29,7 +29,7 @@ export const triggerMatches = (trigger: AutomationTrigger, item: InboxItem): boo
   (trigger.item === null || trigger.item === item.kind)
 
 /** The description comes from someone else, so the agent is told what it is. */
-export const itemPrompt = (lead: string, item: InboxItem, service: string, description: string): string =>
+export const itemPrompt = (lead: string, item: Pick<InboxItem, 'key' | 'title' | 'url'>, service: string, description: string): string =>
   [
     lead.trim(),
     `${item.key}: ${item.title}\n${item.url}`,

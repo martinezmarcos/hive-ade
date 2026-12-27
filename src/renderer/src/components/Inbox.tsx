@@ -5,6 +5,8 @@ import type { InboxConnection, InboxDetail, InboxItem, InboxProvider } from '@sh
 import { hive } from '../api'
 import { run, useData } from '../state/data'
 import { projectFor, promptFor, startWork, useInbox } from '../state/inbox'
+import { cardFromItem, useBoard } from '../state/board'
+import { showView } from '../state/view'
 import { AgentMark } from './AgentMark'
 import { SendToOpenBot } from './OpenBotActions'
 import { inboxDraft } from '../state/openbotActions'
@@ -160,6 +162,7 @@ function Detail({ item }: { item: InboxItem }) {
           <button className="primary" aria-expanded={starting} onClick={() => setStarting(!starting)}>
             Start work
           </button>
+          <AddToBoard item={item} />
           <SendToOpenBot draft={inboxDraft(item)}/>
           <button onClick={() => run(hive.system.openExternal(item.url))}>
             <Icon name="link" size={14} />
@@ -204,6 +207,23 @@ function Detail({ item }: { item: InboxItem }) {
         )}
       </article>
     </ScrollArea>
+  )
+}
+
+function AddToBoard({ item }: { item: InboxItem }) {
+  const known = useBoard((s) => s.cards.some((c) => c.item?.id === item.id))
+  const ready = useBoard((s) => s.loaded)
+  const projects = useData((s) => s.projects.length)
+  const [busy, setBusy] = useState(false)
+  if (known) return <button onClick={() => showView('board')}><Icon name="board" size={14} />On the board</button>
+  return (
+    <button disabled={busy || !ready || !projects} onClick={() => {
+      setBusy(true)
+      run(hive.board.save(null, cardFromItem(item)).finally(() => setBusy(false)))
+    }}>
+      <Icon name="board" size={14} />
+      Add to board
+    </button>
   )
 }
 

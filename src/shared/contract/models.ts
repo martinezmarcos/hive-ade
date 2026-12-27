@@ -797,3 +797,40 @@ export type AutomationRun = {
   terminalId: string | null
 }
 export type AutomationsState = { automations: Automation[]; /** Newest first. */ runs: AutomationRun[] }
+
+// Board: tasks as cards, each with the agent that works on it.
+
+export const BOARD_COLUMNS = ['todo', 'doing', 'review', 'done'] as const
+export type BoardColumn = (typeof BOARD_COLUMNS)[number]
+
+export type CardInput = {
+  /** One line, up to `MAX_CARD_TITLE`. */
+  title: string
+  /** What else the agent has to know, up to `MAX_CARD_NOTES`. May be empty. */
+  notes: string
+  projectId: string
+  agentId: AgentId
+  /** Only with `claude`. */
+  harnessId: string | null
+  /** A worktree of its own, or the project's checkout. A plain folder only has the second. */
+  place: 'new-worktree' | 'checkout'
+  /** Where it came from. Its description is read again when the agent starts. */
+  item: Pick<InboxItem, 'id' | 'provider' | 'key' | 'title' | 'url'> | null
+}
+export type Card = CardInput & {
+  id: string
+  column: BoardColumn
+  /** Unix ms. */
+  createdAt: number
+  /** When it entered its column. */
+  movedAt: number
+  /** Its agent was last started then. Null before the first time. */
+  startedAt: number | null
+  /** Where it was last started. Either may be gone since. */
+  worktreeId: string | null
+  terminalId: string | null
+  /** Made for it. Null when it works in the project's checkout. */
+  branch: string | null
+  /** The pull request that took it to done when it was merged. */
+  mergedPull: number | null
+}

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 /** The same pace and curve as `--t` and `--ease` in styles.css, so everything moves as one. */
 const TIMING = { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
 const MANY = 600
-const still = () =>
+export const still = () =>
   document.hidden ||
   document.querySelector<HTMLElement>('.app')?.dataset.reduced === 'true' ||
   matchMedia('(prefers-reduced-motion: reduce)').matches
