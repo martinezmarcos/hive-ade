@@ -2575,13 +2575,39 @@ button.link {
   flex: 1;
   display: block;
   min-width: 0;
-  padding: 2px 10px;
-  margin-inline: -10px;
-  border-radius: 8px;
+  padding: 0;
   border: 0;
   background: none;
   text-align: left;
-  &:hover:not(:disabled) {
+  /* The whole row opens it. What comes after it in the row stays above this and keeps its own clicks. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  & ~ * {
+    position: relative;
+  }
+  &:focus-visible {
+    outline: none;
+    &::before {
+      outline: 2px solid var(--accent-ink);
+      outline-offset: -2px;
+    }
+  }
+}
+.connections > li:has(> .connection > .automation-name) {
+  position: relative;
+  &:first-child {
+    border-start-start-radius: 9px;
+    border-start-end-radius: 9px;
+  }
+  &:last-child {
+    border-end-start-radius: 9px;
+    border-end-end-radius: 9px;
+  }
+  &:has(> .connection > .automation-name:hover:not(:disabled)) {
     background: var(--hover);
   }
 }
@@ -3456,7 +3482,9 @@ button:disabled { box-shadow: none }
 
 /* Keep row hit areas padded without double-painting an active selection. */
 .project-name, .tree-select, .session-link, .side-nav button, .file-row, .match, .commit-row,
-.inbox-row, .stats-prs button, .automation-name, .picker-item { border-radius: 8px }
+.inbox-row, .stats-prs button, .picker-item { border-radius: 8px }
+.automation-name, .automation-name::before { border-radius: inherit }
+.connections > li > .connection:has(> .automation-name) { border-radius: inherit }
 .app .tree-group.current .tree-select:hover { background: none }
 .app .choice-list [data-slot=select-item][data-selected]:hover { background: var(--selected) }
 .app .view-switch button[aria-pressed=true]:hover, .app .tab-item.chosen > .tab:hover { background: none }
