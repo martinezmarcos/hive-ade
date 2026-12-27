@@ -690,9 +690,10 @@ export class Terminals {
     if (harness && agentId !== 'claude') throw new HiveError('invalid', 'Harnesses work with Claude Code only.')
     if (harness?.projectId && harness.projectId !== worktree.projectId) throw new HiveError('invalid', `${harness.name} is for another project.`)
     const called = name !== undefined || (before?.called ?? false)
-    const launch = agentId ? await this.deps.agents.launch(agentId, { accountId: accountId ?? null, called }) : null
+    const asked = accountId ?? harness?.accountId ?? null
+    const launch = agentId ? await this.deps.agents.launch(agentId, { accountId: asked, called }) : null
     // Otherwise it would spend another account than the one the user picked.
-    if (launch && accountId && launch.accountId !== accountId) throw new HiveError('not-found', 'That account is no longer here.')
+    if (launch && asked && launch.accountId !== asked) throw new HiveError('not-found', accountId ? 'That account is no longer here.' : `The account of ${harness!.name} is no longer here. Choose another one in Harnesses.`)
     const title = harness?.name ?? launch?.name ?? this.shell(await this.deps.env).name
     const entry = this.add(
       {

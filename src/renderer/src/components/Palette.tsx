@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import { bindingsFor, formatChord, HiveError, KEYBINDINGS, type ActionId, type GitBranch } from '@shared/contract'
 import { hive } from '../api'
 import { action } from '../state/actions'
-import { accountChoices } from '../state/accountRules'
+import { accountChoices, harnessAccounts } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
 import { data, run, useData } from '../state/data'
 import { addTerminal, openContent } from '../state/layout'
@@ -94,14 +94,13 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
         run: start(a, account?.id)
       }))
     }),
-    ...harnessesFor(worktreeId, useHarnesses.getState().harnesses, data()).flatMap(h => {
-      const choices = accountChoices(accounts, 'claude')
-      return (choices.length ? choices : [undefined]).map(account => ({
-        id: 'harness:' + h.id + ':' + (account?.id ?? ''), label: 'New ' + h.name, group: 'Harnesses',
-        detail: [teamSizeLabel(h), account?.label].filter(Boolean).join(' · ') || undefined, icon: <AgentMark agent="claude" />,
-        run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(account ? { accountId: account.id } : {}) })) }
+    ...harnessesFor(worktreeId, useHarnesses.getState().harnesses, data()).flatMap(h =>
+      harnessAccounts(accounts, h).map(({ accountId, label }) => ({
+        id: 'harness:' + h.id + ':' + (accountId ?? ''), label: 'New ' + h.name, group: 'Harnesses',
+        detail: [teamSizeLabel(h), label].filter(Boolean).join(' · ') || undefined, icon: <AgentMark agent="claude" />,
+        run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(accountId ? { accountId } : {}) })) }
       }))
-    }),
+    ),
     ...settings.general.quickCommands.map((entry, index) => ({
       id: `quick:${index}:${entry.id}`,
       label: entry.name,

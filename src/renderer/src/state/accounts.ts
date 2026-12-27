@@ -7,6 +7,7 @@ import { data, report } from './data'
 import { adoptBeside, restartAgent } from './layout'
 import { showSession } from './projects'
 import { accountSwitchTerminals } from './accountRules'
+import { useHarnesses } from './harnesses'
 
 export type SignIn = { id: string; state: SignInState }
 export const useAccounts = create<{
@@ -52,7 +53,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** Agents that are open keep their login until they restart, so the user says what happens to them. */
 export async function switchAccount(account: Account) {
   const { onSwitch } = data().settings.accounts
-  const { managed: open, shells, unknownShells } = accountSwitchTerminals(data().terminals, account)
+  const { managed: open, shells, unknownShells } = accountSwitchTerminals(data().terminals, account, useHarnesses.getState().harnesses)
   const count = open.length + shells.length
   let restart = onSwitch === 'restart'
   if (count && onSwitch === 'ask') {

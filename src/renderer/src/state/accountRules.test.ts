@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { Account, TerminalInfo } from '@shared/contract'
-import { accountChoices, accountSwitchTerminals, usageAccounts } from './accountRules'
+import { HARNESS_PRESETS, type Account, type TerminalInfo } from '@shared/contract'
+import { accountChoices, accountOptions, accountSwitchTerminals, harnessAccounts, usageAccounts } from './accountRules'
 
 const account = (id: string, provider: Account['provider'], active: boolean): Account => ({
   id, provider, active, label: id, email: null, plan: null, kind: 'managed', status: 'signed-in'
@@ -78,4 +78,26 @@ it('offers accounts for a new agent only when there is something to choose', () 
   expect(accountChoices([otherClaude, activeClaude, activeCodex], 'claude')).toEqual([activeClaude, otherClaude])
   expect(accountChoices(accounts, 'codex')).toEqual([])
   expect(accountChoices([activeClaude, { ...otherClaude, status: 'signed-out' }], 'claude')).toEqual([])
+})
+
+it('leaves agents whose harness has its own account out of a switch', () => {
+  const harness = { ...HARNESS_PRESETS[0]!.input, id: 'h' }
+  const open = { ...managed(activeClaude.id), harness: { id: 'h', name: 'H' } }
+  expect(accountSwitchTerminals([open], otherClaude, [harness]).managed).toEqual([open])
+  expect(accountSwitchTerminals([open], otherClaude, [{ ...harness, accountId: activeClaude.id }]).managed).toEqual([])
+})
+
+it('opens a harness with its own account, or offers all of them', () => {
+  expect(harnessAccounts(accounts, { accountId: null })).toEqual([activeClaude, otherClaude].map(a => ({ accountId: a.id, label: a.label })))
+  expect(harnessAccounts([activeClaude], { accountId: null })).toEqual([{}])
+  expect(harnessAccounts(accounts, { accountId: otherClaude.id })).toEqual([{ label: otherClaude.label }])
+  expect(harnessAccounts(accounts, { accountId: 'gone' })).toEqual([{ label: 'Account removed' }])
+})
+
+it('offers accounts for a harness only when there is something to choose, and keeps the saved one', () => {
+  expect(accountOptions([activeClaude, activeCodex], null)).toEqual([])
+  expect(accountOptions(accounts, null).map(o => o.value)).toEqual(['', activeClaude.id, otherClaude.id])
+  expect(accountOptions(accounts, null)[0]!.label).toBe('The one in use (Claude Active)')
+  expect(accountOptions([activeClaude, { ...otherClaude, status: 'signed-out' }], otherClaude.id).at(-1)).toEqual({ value: otherClaude.id, label: 'Claude Other (signed out)' })
+  expect(accountOptions([activeClaude], 'gone').at(-1)).toEqual({ value: 'gone', label: 'Account removed' })
 })

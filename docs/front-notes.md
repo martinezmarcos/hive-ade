@@ -244,6 +244,8 @@ The form draws the team as a tree, with the lead on top, after the settings of t
 
 Checked in a browser on the fake backend, dark at 1400 px and light at 390 px: a team from its preset, adding, validating and removing a member with the focus where it belongs, saving and opening it. Not checked: reduced motion.
 
+A harness can have an account of its own, offered when there are two or more Claude logins. Without one, it starts with the login in use, and the menus let the user pick another. With one, they offer only that, and switching accounts does not move its agents. The whole team shares it, because members run inside the process of the lead. When the account was removed, Hive refuses to open the harness instead of spending another one.
+
 ### Harness guide
 
 "Guide me", in the header of Harnesses and above the presets, goes from what the user wants to an agent at work in three steps: a goal, what has to pass, and a first message. The first time, it is what the view offers before the presets. The commands offered come from the files in the root of the project (`package.json` with its package manager, `Cargo.toml`, `go.mod`, `pyproject.toml`, `Makefile`), read through `hive.files`. Scripts that watch or that npm fills in are left out. Goals that change no code, or that leave failing tests on purpose, have none chosen. "Change details" takes the same draft to the form. Escape goes back one step. When opening fails after the harness was saved, trying again changes that one.

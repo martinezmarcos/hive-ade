@@ -21,11 +21,11 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, canEdit: true, projectId: null, checks: '', retries: 1, members: [] }
+const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, projectId: null, checks: '', retries: 1, members: [] }
 const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
-  hasProject: (id) => id === 'p-1' || id === 'p-2', inUse: () => inUse, models: async () => []
+  hasProject: (id) => id === 'p-1' || id === 'p-2', hasAccount: (id) => id === 'work', inUse: () => inUse, models: async () => []
 })
 
 describe('harnesses', () => {
@@ -43,6 +43,7 @@ describe('harnesses', () => {
     await expect(api.save(null, { ...INPUT, name: 'x'.repeat(61) })).rejects.toThrow('The name can have up to 60')
     await expect(api.save(null, { ...INPUT, checks: 'x'.repeat(4001) })).rejects.toThrow('The checks can have up to 4000')
     await expect(api.save(null, { ...INPUT, projectId: 'gone' })).rejects.toMatchObject({ code: 'not-found' })
+    await expect(api.save(null, { ...INPUT, accountId: 'gone' })).rejects.toMatchObject({ code: 'not-found' })
     await expect(api.save('gone', INPUT)).rejects.toMatchObject({ code: 'not-found' })
   })
 
@@ -95,8 +96,8 @@ describe('harnesses', () => {
 
   it('loses only the broken ones of a damaged file', () => {
     expect(parseHarnesses([{ ...INPUT, id: 'h-1' }, { id: 'h-2' }, null])).toMatchObject([{ id: 'h-1' }])
-    // From before there were teams.
-    const { members: _, ...old } = INPUT
+    // From before there were teams, and accounts to choose.
+    const { members: _, accountId: __, ...old } = INPUT
     expect(parseHarnesses([{ ...old, id: 'h-1' }])).toEqual([{ ...INPUT, id: 'h-1' }])
     expect(parseHarnesses({ nothing: 'useful' })).toEqual([])
   })
@@ -212,17 +213,18 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     chmodSync(binary, 0o755)
     const settings = { ...DEFAULT_SETTINGS, agents: { ...DEFAULT_SETTINGS.agents, claude: { ...DEFAULT_SETTINGS.agents.claude, command: binary, args: ['--model', 'haiku'] } } }
     const specs: SpawnSpec[] = []
+    const logins = ['main', 'work', 'other']
     const env = Promise.resolve({ PATH: process.env['PATH'] ?? '' })
     const saved = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)
     const harnesses = create(saved)
     const store = new JsonFile(join(dir, 'state.json'), parseState)
     const terminals = new Terminals({
       store, env, settings: () => settings, emit: () => {}, harnesses, signals: new AgentSignals(join(dir, 'signals')),
-      agents: new Agents({ env, settings: () => settings, emit: () => {} }),
+      agents: new Agents({ env, settings: () => settings, emit: () => {}, account: (_, asked) => { const id = asked && logins.includes(asked) ? asked : 'main'; return { id, env: { LOGIN: id } } } }),
       worktree: (id) => ({ id, projectId: 'p-1', path: dir }) as Worktree,
       host: { ensure: async () => [], call: (async (method: string, spec: SpawnSpec) => (method === 'spawn' ? (specs.push(spec), { pid: 1 }) : { data: '', seq: 0 })) as never }
     })
-    return { harnesses, terminals, specs, flush: () => (store.flush(), saved.flush()) }
+    return { harnesses, terminals, specs, logins, flush: () => (store.flush(), saved.flush()) }
   }
   const open = { worktreeId: 'w-1', cols: 80, rows: 24, agentId: 'claude' as const }
   const settingsOf = (spec: SpawnSpec) => JSON.parse(spec.args[spec.args.indexOf('--settings') + 1]!)
@@ -246,6 +248,24 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     expect((await next.terminals.api.list())[0]!.harness).toEqual({ id: harnessId, name: 'Backend' })
     await next.terminals.api.attach(info.id)
     expect(settingsOf(next.specs[0]!)).toEqual(settingsOf(spec!))
+  })
+
+  it('uses its own account, also when it starts again, unless the user picks another', async () => {
+    const { harnesses, terminals, specs, logins } = app()
+    const { id: harnessId } = await harnesses.api.save(null, { ...INPUT, accountId: 'work' })
+    const first = await terminals.api.create({ ...open, harnessId })
+    expect(first.agent!.accountId).toBe('work')
+    await terminals.api.create({ ...open, continueFrom: first.id })
+    await terminals.api.create({ ...open, harnessId, accountId: 'other' })
+    await harnesses.api.save(harnessId, INPUT)
+    await terminals.api.create({ ...open, harnessId })
+    expect(specs.map((s) => s.env['LOGIN'])).toEqual(['work', 'work', 'other', 'main'])
+
+    // Never on another one in silence.
+    await harnesses.api.save(harnessId, { ...INPUT, accountId: 'work' })
+    logins.splice(1, 1)
+    await expect(terminals.api.create({ ...open, harnessId })).rejects.toThrow('The account of Backend is no longer here')
+    expect(specs).toHaveLength(4)
   })
 
   it('leaves one without it as it was', async () => {
