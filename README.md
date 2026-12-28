@@ -7,7 +7,7 @@ A desktop app that runs coding agents in terminals, grouped by project and workt
 - **Agents:** Claude Code, Codex, OpenCode and Antigravity, each in a real terminal. Hive shows which one is working, done, or waiting for you.
 - **Worktrees:** one branch and one folder per task, with files, diffs, commits and search at hand.
 - **Nothing lost:** agents go on while Hive is closed. After a restart of the computer, shells come back with their text, and Claude Code, Codex and OpenCode 2 with their conversation.
-- **Board:** tasks as cards. Start one and an agent works on it in its own worktree; the card moves by itself to review, and to done when its pull request is merged.
+- **Board:** tasks as cards. Start one and an agent works on it in its own worktree; the card moves by itself to review, and to done when its pull request is merged. Cards that change the same files say so before you merge.
 - **Accounts:** several logins for Claude Code and Codex, with the limits of each one.
 - **Inbox and automations:** start an agent from an issue or a review, or on a schedule.
 

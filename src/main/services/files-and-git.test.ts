@@ -25,6 +25,11 @@ const put = (path: string, text: string | Buffer) => {
 }
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
 
+const shared = () => ({
+  env: Promise.resolve({ ...cleanEnv(process.env), ...identity }), emit, trash, locate: (_id: string) => ({ path: root, isGitRepo: true }),
+  settings: () => DEFAULT_SETTINGS, agents: { launch: async () => ({ name: 'Echo', file: join(dir, 'agent'), env: process.env }) } as unknown as Agents, worktreeIdAt: () => null, refresh: async () => {}
+})
+
 beforeEach(() => {
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-files-')))
   root = join(dir, 'shop')
@@ -36,9 +41,8 @@ beforeEach(() => {
   sh(root, 'commit', '-qm', 'first')
   emit.mockClear()
   trash.mockClear()
-  const shared = { env: Promise.resolve({ ...cleanEnv(process.env), ...identity }), emit, trash, locate: () => ({ path: root, isGitRepo: true }) }
-  files = new Files({ ...shared, touched: () => {} })
-  git = new SourceControl({ ...shared, settings: () => DEFAULT_SETTINGS, agents: { launch: async () => ({ name: 'Echo', file: join(dir, 'agent'), env: process.env }) } as unknown as Agents, worktreeIdAt: () => null, refresh: async () => {} })
+  files = new Files({ ...shared(), touched: () => {} })
+  git = new SourceControl(shared())
 })
 afterEach(() => {
   files.dispose()
@@ -204,6 +208,38 @@ describe('source control', () => {
     expect((await git.changesSince('w', 'deleted')).base).toBe('main')
     sh(root, 'switch', '-q', 'main', '--discard-changes')
     expect((await git.changesSince('w', null)).base).toBeNull()
+  })
+
+  it('knows which files each worktree changed itself', async () => {
+    const at = (id: string) => (id === 'main' ? root : join(dir, id))
+    const trees = new SourceControl({ ...shared(), locate: (id) => ({ path: at(id), isGitRepo: true }) })
+    const write = (id: string, path: string, text: string) => writeFileSync(join(at(id), path), text)
+    const commit = (id: string) => { sh(at(id), 'add', '.'); sh(at(id), 'commit', '-qm', 'work') }
+    const touched = async (...ids: string[]) => Object.fromEntries([...(await trees.touched(ids, 'main'))].map(([id, paths]) => [id, [...paths].sort()]))
+    // Never pushed: both start from it, and neither made it.
+    put('unpushed.ts', '1\n')
+    put('cart.ts', 'a\nb\nc\nd\n')
+    commit('main')
+    for (const id of ['one', 'two']) sh(root, 'worktree', 'add', '-q', '-b', id, at(id))
+    expect(await touched('one', 'two')).toEqual({ one: [], two: [] })
+    write('one', 'src/app.ts', 'one\n')
+    commit('one')
+    write('one', 'ñ new.ts', 'x\n')
+    sh(at('two'), 'mv', 'cart.ts', 'basket.ts')
+    write('two', 'src/app.ts', 'two\n')
+    expect(await touched('one', 'two', 'gone')).toEqual({ one: ['src/app.ts', 'ñ new.ts'], two: ['basket.ts', 'cart.ts', 'src/app.ts'] })
+    commit('two')
+    expect((await touched('one', 'two')).two).toEqual(['basket.ts', 'cart.ts', 'src/app.ts'])
+    // Main moved on and was merged in: that is not work of this one.
+    put('later.ts', '1\n')
+    commit('main')
+    sh(at('one'), 'merge', '-q', '--no-edit', 'main')
+    expect((await touched('one', 'two')).one).toEqual(['src/app.ts', 'ñ new.ts'])
+    // Made on top of another card: what is in both is not in the way of either.
+    sh(root, 'worktree', 'add', '-q', '-b', 'three', at('three'), 'two')
+    write('three', 'only.ts', '1\n')
+    commit('three')
+    expect(await touched('two', 'three')).toEqual({ two: [], three: ['only.ts'] })
   })
 
   it('shows what changed since a moment, also after a commit, and leaves the index alone', async () => {

@@ -268,6 +268,8 @@ Tasks as cards in four fixed columns (`Ctrl+Shift+B`, sidebar and palette). Movi
 
 Moves show at once and stay on top of what `board.changed` says until Hive answers. Dragging is `components/cardDrag.ts`, on pointer events: the card keeps its place in the list, where it would land, and a copy follows the pointer. It reads the layout and not what is painted, because cards may be sliding. On a card, arrows go to another one, and Alt with an arrow moves it. A finger scrolls instead of dragging, and the menu moves cards too.
 
+A card in progress or in review says when another one changed the same files (`board.overlaps`, asked every ten seconds while the board is on screen). Its dialog lists them. It is about files and not lines, so it is a warning and stops nothing. Two cards in the same worktree see each other's work and do not count, and neither does what is already in the main branch.
+
 "Add to board" in the Inbox keeps the item in the card, and its description is read again when the agent starts. A restarted agent keeps its card through `continueFrom`; one restarted without its conversation does not.
 
 Checked in a browser on the fake backend, dark and light, at 1440 and 820 px and at 120%: dragging, cancelling, scrolling a long list, the keyboard, the dialog, filters and a merge. The end-to-end test does a card in the real app on Linux with a stand-in for Claude Code. Not checked: a real merge on GitHub, and dragging on Windows.

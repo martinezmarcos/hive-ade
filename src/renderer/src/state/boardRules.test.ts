@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentState, Card, Harness, HarnessChecks, TerminalInfo } from '@shared/contract'
-import { cardStatus, chooseWorker, dropBefore, inProject, shownCards, stepBefore, withMoves, workerOf } from './boardRules'
+import { cardStatus, chooseWorker, dropBefore, inProject, sharedLabel, sharedWith, shownCards, stepBefore, withMoves, workerOf } from './boardRules'
 
 const card = (id: string, rest: Partial<Card> = {}): Card => ({
   id, column: 'todo', title: id, notes: '', projectId: 'p', agentId: 'claude', harnessId: null, place: 'new-worktree', item: null,
@@ -22,6 +22,15 @@ describe('cards', () => {
   it('step up and down, and stop at the ends', () => {
     const column = [card('a'), card('b'), card('c')]
     expect([stepBefore(column, 'a', -1), stepBefore(column, 'a', 1), stepBefore(column, 'b', 1), stepBefore(column, 'c', -1), stepBefore(column, 'c', 1)]).toEqual([undefined, 'c', null, 'b', undefined])
+  })
+  it('say which files other work changed too, until one of the two is over', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(id => card(id, { title: 'Card ' + id, column: 'doing', worktreeId: id })) as [Card, Card, Card]
+    const overlaps = [{ cardIds: ['a', 'b'] as [string, string], files: ['src/cart.ts'] }, { cardIds: ['c', 'a'] as [string, string], files: ['src/cart.ts', 'src/tax.ts'] }]
+    expect(sharedLabel(sharedWith(b, overlaps, [a, b, c]))).toBe('cart.ts also changed in Card a')
+    expect(sharedLabel(sharedWith(c, overlaps, [a, b, c]))).toBe('2 files also changed in Card a')
+    expect(sharedLabel(sharedWith(a, overlaps, [a, b, c]))).toBe('2 files also changed in 2 cards')
+    expect(sharedWith(a, overlaps, [a, { ...b, column: 'done' }])).toEqual([])
+    expect(sharedWith({ ...a, column: 'done' }, overlaps, [a, b, c])).toEqual([])
   })
   it('land before the first card whose middle is below the pointer', () => {
     const others = [{ id: 'a', middle: 40 }, { id: 'b', middle: 120 }]

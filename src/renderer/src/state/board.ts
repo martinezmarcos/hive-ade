@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Card, CardInput, InboxItem } from '@shared/contract'
+import { isOpenWork, type Card, type CardInput, type CardOverlap, type InboxItem } from '@shared/contract'
 import { hive } from '../api'
 import { withMoves, type Move } from './boardRules'
 import { data, report } from './data'
@@ -13,6 +13,7 @@ type BoardState = {
   saved: Card[]
   moves: Move[]
   cards: Card[]
+  overlaps: CardOverlap[]
   /** Ids of the cards whose agent is about to open. */
   starting: string[]
   loaded: boolean
@@ -21,7 +22,7 @@ type BoardState = {
   projectId: string | null
   query: string
 }
-export const useBoard = create<BoardState>(() => ({ saved: [], moves: [], cards: [], starting: [], loaded: false, failure: null, projectId: null, query: '' }))
+export const useBoard = create<BoardState>(() => ({ saved: [], moves: [], cards: [], overlaps: [], starting: [], loaded: false, failure: null, projectId: null, query: '' }))
 
 export function connectBoard() {
   return watchSnapshot<Card[]>(
@@ -34,6 +35,31 @@ export function connectBoard() {
     },
     failure => useBoard.setState({ failure })
   )
+}
+
+const COMPARE_EVERY_MS = 10_000
+/** While the board is on screen: agents write at any moment, and no event tells of a worktree nobody looks at. */
+export function watchOverlaps() {
+  let over = false
+  let asked = 0
+  const compare = async () => {
+    if (document.hidden) return
+    const turn = ++asked
+    try {
+      const overlaps = await hive.board.overlaps()
+      if (!over && turn === asked && JSON.stringify(overlaps) !== JSON.stringify(useBoard.getState().overlaps)) useBoard.setState({ overlaps })
+    } catch (error) {
+      // The board works without it, and it is asked again soon.
+      console.error('[hive] could not compare the cards', error)
+    }
+  }
+  const places = (cards: Card[]) => cards.filter(isOpenWork).map(c => `${c.id}:${c.worktreeId}`).sort().join()
+  const off = useBoard.subscribe((now, before) => { if (now.saved !== before.saved && places(now.saved) !== places(before.saved)) void compare() })
+  const timer = setInterval(() => void compare(), COMPARE_EVERY_MS)
+  const shown = () => void compare()
+  document.addEventListener('visibilitychange', shown)
+  void compare()
+  return () => { over = true; off(); clearInterval(timer); document.removeEventListener('visibilitychange', shown) }
 }
 
 export async function placeCard(move: Move) {

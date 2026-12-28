@@ -1,10 +1,10 @@
 import {
-  applySettingsPatch, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
+  applySettingsPatch, cardOverlaps, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
   type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
   type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
-  fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeUsage
+  fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeTouched, fakeUsage
 } from './data'
 import { fakeActivity } from './activity'
 import { fakeOpenBot } from './openbot'
@@ -750,6 +750,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           placeCard(id, to, beforeId)
         }),
       remove: (ids) => reply(() => setBoard(board.filter((c) => !ids.includes(c.id)))),
+      overlaps: () => reply(() => cardOverlaps(board, fakeTouched())),
       start: async (id) => {
         // Long enough to see that it is starting.
         await new Promise((resolve) => setTimeout(resolve, delayMs * 15))

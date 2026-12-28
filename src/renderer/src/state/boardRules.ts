@@ -1,4 +1,4 @@
-import { moveCard, type BoardColumn, type Card, type CardInput, type Harness, type TerminalInfo } from '@shared/contract'
+import { isOpenWork, moveCard, type BoardColumn, type Card, type CardInput, type CardOverlap, type Harness, type TerminalInfo } from '@shared/contract'
 
 export const COLUMN_NAMES: Record<BoardColumn, string> = { todo: 'To do', doing: 'In progress', review: 'Review', done: 'Done' }
 
@@ -31,6 +31,22 @@ export function cardStatus(card: Card, terminal: TerminalInfo | undefined, start
   if (state === 'working' || state === 'starting') return { tone: 'working', label: 'Working' }
   if (terminal.checks === 'failed') return { tone: 'failed', label: 'Checks failed' }
   return state === 'done' ? { tone: 'done', label: 'Finished' } : { tone: 'quiet', label: 'Idle' }
+}
+
+export type Shared = { card: Card; files: string[] }
+/** The cards that changed the same files as this one. What Hive last said may be older than where the cards are now. */
+export function sharedWith(card: Card, overlaps: CardOverlap[], cards: Card[]): Shared[] {
+  if (!isOpenWork(card)) return []
+  return overlaps.flatMap(({ cardIds, files }) => {
+    if (!cardIds.includes(card.id)) return []
+    const other = cards.find(c => c.id === cardIds[cardIds[0] === card.id ? 1 : 0])
+    return other && isOpenWork(other) ? [{ card: other, files }] : []
+  })
+}
+export function sharedLabel(shared: Shared[]) {
+  const files = [...new Set(shared.flatMap(s => s.files))]
+  const what = files.length === 1 ? files[0]!.split('/').at(-1)! : `${files.length} files`
+  return `${what} also changed in ${shared.length === 1 ? shared[0]!.card.title : `${shared.length} cards`}`
 }
 
 /** Another agent can start: none of this card is open. */

@@ -1,4 +1,4 @@
-import type { AgentState, BoardColumn, Card, PullRequest } from './models'
+import type { AgentState, BoardColumn, Card, CardOverlap, PullRequest } from './models'
 
 export const MAX_CARD_TITLE = 200
 export const MAX_CARD_NOTES = 20_000
@@ -25,6 +25,20 @@ export const cardPull = (card: Pick<Card, 'projectId' | 'startedAt'>, branch: st
   branch === null || card.startedAt === null
     ? undefined
     : pulls.filter((p) => p.projectId === card.projectId && p.branch === branch && p.updatedAt >= card.startedAt!).sort((a, b) => b.number - a.number)[0]
+
+/** Its work is somewhere and not merged yet, so it can still get in the way of another. */
+export const isOpenWork = (card: Pick<Card, 'column' | 'worktreeId'>): boolean => (card.column === 'doing' || card.column === 'review') && card.worktreeId !== null
+
+/** `touched` has the files of each worktree. Two cards in the same one see each other's work, so they do not count. */
+export function cardOverlaps(cards: Pick<Card, 'id' | 'column' | 'projectId' | 'worktreeId'>[], touched: ReadonlyMap<string, ReadonlySet<string>>): CardOverlap[] {
+  const open = cards.filter(isOpenWork)
+  return open.flatMap((card, i) => open.slice(i + 1).flatMap((other) => {
+    if (other.projectId !== card.projectId || other.worktreeId === card.worktreeId) return []
+    const theirs = touched.get(other.worktreeId!)
+    const files = [...(touched.get(card.worktreeId!) ?? [])].filter((path) => theirs?.has(path)).sort()
+    return files.length ? [{ cardIds: [card.id, other.id] as [string, string], files }] : []
+  }))
+}
 
 /** The first message for its agent. With an item, it goes under this. */
 export const cardLead = ({ title, notes, item }: Pick<Card, 'title' | 'notes' | 'item'>, again: boolean): string =>

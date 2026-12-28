@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
-  AGENT_IDS, BOARD_COLUMNS, cardLead, cardPull, columnAfter, firstIn, HiveError, INBOX_PROVIDERS, itemPrompt, MAX_CARD_NOTES, MAX_CARD_TITLE, moveCard,
-  type AgentState, type BoardColumn, type Card, type HiveApi, type InboxDetail, type Project, type PullRequest, type Settings, type TerminalInfo, type Worktree
+  AGENT_IDS, BOARD_COLUMNS, cardLead, cardOverlaps, cardPull, columnAfter, firstIn, HiveError, INBOX_PROVIDERS, isOpenWork, itemPrompt, MAX_CARD_NOTES, MAX_CARD_TITLE, moveCard,
+  type AgentState, type BoardColumn, type Card, type CardOverlap, type HiveApi, type InboxDetail, type Project, type PullRequest, type Settings, type TerminalInfo, type Worktree
 } from '@shared/contract'
 import type { Emit } from './events'
 import { PROVIDERS } from './inbox/providers'
@@ -36,6 +36,8 @@ type Deps = {
   /** Every branch of the repository of a worktree, the remote ones with their remote. */
   branches: (worktreeId: string) => Promise<string[]>
   terminals: Pick<HiveApi['terminals'], 'create' | 'list' | 'rename'>
+  /** The files that each of these worktrees of one repository changed. */
+  touched: (worktreeIds: string[], primaryId: string) => Promise<Map<string, Set<string>>>
   detail: (itemId: string) => Promise<InboxDetail>
   now?: () => number
 }
@@ -46,6 +48,7 @@ export class Board {
   /** The last state seen of each agent. Only entering one moves a card, so what the user moved by hand stays. */
   private readonly states = new Map<string, AgentState>()
   private readonly starting = new Set<string>()
+  private comparing: Promise<CardOverlap[]> | null = null
   /** Starts go one after another: two at once could take the same name for their worktree. */
   private queue: Promise<unknown> = Promise.resolve()
 
@@ -159,7 +162,24 @@ export class Board {
     }
   }
 
+  private async findOverlaps(): Promise<CardOverlap[]> {
+    const touched = new Map<string, Set<string>>()
+    const open = this.cards.filter(isOpenWork)
+    for (const projectId of new Set(open.map((c) => c.projectId))) {
+      const project = this.deps.project(projectId)
+      const primary = project?.worktrees.find((w) => w.isPrimary)
+      if (!project?.isGitRepo || !primary) continue
+      const trees = project.worktrees.filter((w) => open.some((c) => c.worktreeId === w.id)).map((w) => w.id)
+      if (trees.length < 2) continue
+      // One repository that cannot be read must not hide what is known of the others.
+      const found = await this.deps.touched(trees, primary.id).catch((error: unknown) => (console.error('[hive] could not compare the cards of a project', error), null))
+      for (const [id, paths] of found ?? []) touched.set(id, paths)
+    }
+    return cardOverlaps(this.cards, touched)
+  }
+
   readonly api: HiveApi['board'] = {
+    overlaps: () => (this.comparing ??= this.findOverlaps().finally(() => (this.comparing = null))),
     list: async () => this.cards,
     save: async (id, value) => {
       const parsed = input.safeParse(value)

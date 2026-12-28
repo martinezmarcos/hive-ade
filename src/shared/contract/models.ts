@@ -836,3 +836,5 @@ export type Card = CardInput & {
   /** The pull request that took it to done when it was merged. */
   mergedPull: number | null
 }
+/** Two cards that changed the same files, each in its own worktree. They may still merge without a conflict. */
+export type CardOverlap = { cardIds: [string, string]; /** Sorted. */ files: string[] }

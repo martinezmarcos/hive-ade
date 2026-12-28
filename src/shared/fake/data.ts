@@ -210,6 +210,13 @@ export function fakeStats(now: number): StatsState {
 }
 
 /** Two cards follow agents that are open in `createFakeApi`, by the ids it gives them. */
+/** Files that each worktree changed. */
+export const fakeTouched = () => new Map([
+  ['w-shop-main', new Set(['src/checkout/total.ts', 'src/checkout/total.test.ts'])],
+  ['w-shop-checkout', new Set(['src/checkout/Summary.tsx', 'src/checkout/total.ts'])],
+  ['w-shop-tax', new Set(['src/checkout/Summary.tsx', 'src/tax/eu.ts'])]
+])
+
 export function fakeBoard(now: number): Card[] {
   const card = (id: string, column: Card['column'], title: string, rest: Partial<Card> = {}): Card => ({
     id, column, title, notes: '', projectId: 'p-shop', agentId: 'claude', harnessId: null, place: 'new-worktree', item: null,
