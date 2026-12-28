@@ -82,7 +82,7 @@ jobs:
       - run: tar -xf app.tar
       # Without them their buttons are off. Nobody is signed in.
       - if: matrix.part == 'controls'
-        run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
+        run: npm install -g --cache "${{ runner.temp }}/npm-agents" @anthropic-ai/claude-code @openai/codex opencode-ai
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # No two runners are as fast, so what is on main runs on this one too, by turns.

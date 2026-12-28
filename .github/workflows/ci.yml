@@ -63,7 +63,8 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run package:win
-      - run: npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai
+      # Their own cache folder: in the usual one they would be saved with ours, seven times its size.
+      - run: npm install -g --cache "${{ runner.temp }}/npm-agents" @anthropic-ai/claude-code @openai/codex opencode-ai
       - run: npx vitest run --config vitest.e2e.config.ts
         env:
           HIVE_APP: dist/win-unpacked/Hive.exe
