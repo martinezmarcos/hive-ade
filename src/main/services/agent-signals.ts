@@ -39,7 +39,7 @@ const reportStop = {
 /** Added to the user's own hooks for this one session. Nothing is written to their settings. */
 const CLAUDE_HOOKS = {
   // What it prints here, Claude reads.
-  SessionStart: [{ hooks: [{ type: 'command', timeout: 5, command: `command -v hive-agent >/dev/null 2>&1 && echo 'You run in a terminal of Hive. When the user wants other agents to work with you, or on another account, open them with the hive-agent command. Run hive-agent help first.' || true` }] }, { matcher: 'startup|resume|clear', ...report('ready') }],
+  SessionStart: [{ hooks: [{ type: 'command', timeout: 5, command: `command -v hive-agent >/dev/null 2>&1 && echo 'You run in a terminal of Hive. When the user wants other agents to work with you, or on another account, open them and get their results with the hive-agent command. Run hive-agent help first.' || true` }] }, { matcher: 'startup|resume|clear', ...report('ready') }],
   UserPromptSubmit: [report('working')],
   PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', ...report('needs-input') }],
   PermissionRequest: [report('needs-input')],

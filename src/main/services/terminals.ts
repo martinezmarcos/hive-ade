@@ -14,6 +14,7 @@ import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { Harnesses } from './harnesses'
 import type { JsonFile } from './json-file'
+import { lastAnswer } from './last-answer'
 import type { Accounts } from './accounts/accounts'
 import { loginShell, type Env } from './shell-env'
 import type { ClosedTerminals, State, TerminalRecord } from './state'
@@ -94,6 +95,9 @@ type Live = {
 }
 /** Closed by the user, and still here in case they want it back. */
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
+
+/** `answer` is null until it ends a turn. */
+export type CalledAgent = { agentId: AgentId; state: AgentState; answer: () => Promise<string | null> }
 
 type Deps = {
   store: JsonFile<State>
@@ -678,6 +682,22 @@ export class Terminals {
   /** One that another agent asked for. */
   openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
     this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
+
+  /** One that another agent opened, by its name. The newest, also after it was closed. */
+  called(worktreeId: string, name: string): CalledAgent | null {
+    const entry = [...this.closed.values()].map((c) => c.entry).concat([...this.live.values()]).findLast(({ info, called }) => called && info.agent && info.worktreeId === worktreeId && info.title === name)
+    if (!entry) return null
+    const { id } = entry.info.agent!
+    return {
+      agentId: id, state: this.live.has(entry.info.id) ? entry.info.agent!.state : 'exited',
+      answer: async () => {
+        await this.learnConversation(entry)
+        if (!entry.sessionId) return null
+        const env = { ...(await this.deps.env), ...this.deps.settings().agents[id].env, ...this.deps.accounts?.forAgent(id, entry.info.agent!.accountId)?.env }
+        return lastAnswer(id, entry.sessionId, env)
+      }
+    }
+  }
 
   /** With a name, another agent opened it. */
   private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId }: CreateTerminal, name?: string): Promise<TerminalInfo> {
