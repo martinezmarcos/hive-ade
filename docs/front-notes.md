@@ -223,10 +223,12 @@ Checked in a browser on the fake backend, in both themes at 1440×900 and at 390
 What the user calls a bot, or a team when it has members, is a harness in the code and in the contract. The view has one list for each. The word harness is not shown any more.
 
 - **Faces** are Hive's own (`contract/bots.ts`, `BotFace.tsx`): the six chess pieces in flat shapes of any color, as vectors. New bots get a piece that no other has. One part of a piece moves as the piece does on the board, only while its bot works, under the pointer and in the editor. A harness saved before faces gets one from its id, so it is always the same. `WorkerMark` shows the face where the mark of Claude Code was: sessions, tabs, panes, cards and menus.
-- **Conversation**: `harnesses.open()` goes to the terminal where the bot last wrote, or resumes that conversation in the worktree where it was. Hive keeps the last one of each bot in `bot-talks.json`. One where nobody wrote does not count. When the worktree or the conversation is gone, it starts in the selected worktree, or in the bot's own project.
+- **Conversation**: `harnesses.open()` goes to the terminal where the bot last wrote, or resumes that conversation in the worktree where it was. Hive keeps the last one of each bot in `bot-talks.json`. One where nobody wrote does not count, and neither does what it does for a card or an automation (`task` in `terminals.create`). When one of its terminals waits for an answer, that one goes first. When the worktree or the conversation is gone, it starts in the selected worktree, or in the bot's own project.
 - **Sidebar**: bots keep the order of the list, five at first. The dot says the most urgent state of all the terminals of a bot.
 
-Not yet: members of a team are still written inside it, and run with the account of the lead. Bots in automations are not there either.
+Not yet: members of a team are still written inside it, and run with the account of the lead.
+
+`WorkerChoice` is how a card and an automation choose between an agent and a bot.
 
 ## Harnesses
 

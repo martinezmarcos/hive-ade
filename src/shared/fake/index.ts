@@ -721,6 +721,8 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           const found = automations.automations.find((a) => a.id === id) ?? missing('Automation')
           const tree = findProject(found.projectId).worktrees[0]!
           const terminal = addTerminal(tree.id, found.agentId, found.name)
+          const bot = harnesses.find((h) => h.id === found.harnessId)
+          if (bot) terminal.info.harness = { id: bot.id, name: bot.name }
           emit('terminal.changed', terminal.info)
           runAgent(terminal)
           const run: AutomationRun = {

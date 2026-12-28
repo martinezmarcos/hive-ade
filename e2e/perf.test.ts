@@ -587,7 +587,7 @@ describe.runIf(process.env['HIVE_PERF'])('performance', () => {
     await time('activity.unwatch', 10)
     await time('openbot.watch', 10)
     await time('openbot.unwatch', 10)
-    const automation: AutomationInput = { name: 'Timed', prompt: 'Nothing', agentId: 'claude', projectId: project.id, place: 'checkout', trigger: { kind: 'schedule', every: 'week', hour: 3, minute: 0, day: 0 }, enabled: false }
+    const automation: AutomationInput = { name: 'Timed', prompt: 'Nothing', agentId: 'claude', harnessId: null, projectId: project.id, place: 'checkout', trigger: { kind: 'schedule', every: 'week', hour: 3, minute: 0, day: 0 }, enabled: false }
     const automations: string[] = []
     await time('automations.save', 10, () => [null, automation], (value: { id: string } | null) => value && automations.push(value.id))
     await time('automations.remove', automations.length, (i) => [automations[i]])

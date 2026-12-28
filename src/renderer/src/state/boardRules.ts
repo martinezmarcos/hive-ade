@@ -59,7 +59,7 @@ export function chooseWorker(value: string): Pick<CardInput, 'agentId' | 'harnes
   return value.startsWith('harness:') ? { agentId: 'claude', harnessId: id } : { agentId: id as CardInput['agentId'], harnessId: null }
 }
 /** A harness for one project does not go with the card to another. */
-export const inProject = (card: CardInput, project: { id: string; isGitRepo: boolean }, harnesses: Harness[]): CardInput => ({
+export const inProject = <T extends Pick<CardInput, 'projectId' | 'place' | 'harnessId'>>(card: T, project: { id: string; isGitRepo: boolean }, harnesses: Harness[]): T => ({
   ...card, projectId: project.id,
   place: project.isGitRepo ? card.place : 'checkout',
   harnessId: harnesses.some(h => h.id === card.harnessId && h.projectId !== null && h.projectId !== project.id) ? null : card.harnessId

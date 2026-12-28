@@ -2,12 +2,10 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { MAX_CARD_NOTES, MAX_CARD_TITLE, type Card, type CardInput } from '@shared/contract'
 import { hive } from '../api'
 import { startCard } from '../state/board'
-import { canStart, cardInput, chooseWorker, inProject, workerOf } from '../state/boardRules'
+import { canStart, cardInput, inProject } from '../state/boardRules'
 import { run, useData } from '../state/data'
-import { fittingHarnesses } from '../state/harnessRules'
 import { useHarnesses } from '../state/harnesses'
-import { AgentMark } from './AgentMark'
-import { BotFace } from './BotFace'
+import { WorkerChoice } from './WorkerChoice'
 import { Choice } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
@@ -18,7 +16,7 @@ import { ServiceMark, serviceName } from './ServiceMark'
 export type Editing = { id: string | null; input: CardInput }
 
 export function CardDialog({ editing, card, close, actions }: { editing: Editing; card: Card | undefined; close: () => void; actions: ReactNode }) {
-  const { projects, agents, settings, terminals } = useData()
+  const { projects, terminals } = useData()
   const harnesses = useHarnesses(s => s.harnesses)
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   const ref = useRef<HTMLDialogElement>(null)
@@ -40,16 +38,6 @@ export function CardDialog({ editing, card, close, actions }: { editing: Editing
   const set = (patch: Partial<CardInput>) => setDraft(d => ({ ...d, ...patch }))
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
   const project = projects.find(p => p.id === draft.projectId)
-  const usable = agents.filter(a => (a.binaryPath && settings.agents[a.id].enabled) || a.id === draft.agentId)
-  const claude = settings.agents.claude.enabled && agents.some(a => a.id === 'claude' && !!a.binaryPath)
-  const fitting = fittingHarnesses(harnesses, draft.projectId, claude)
-  const worker = workerOf(draft)
-  const workers = [
-    ...usable.map(a => ({ value: 'agent:' + a.id, label: a.name, icon: <AgentMark agent={a.id} size={14} /> })),
-    ...fitting.map(h => ({ value: 'harness:' + h.id, label: h.name, icon: <BotFace face={h.face} size={16} /> }))
-  ]
-  if (!workers.some(w => w.value === worker))
-    workers.push({ value: worker, label: harnesses.find(h => h.id === draft.harnessId)?.name ?? 'Bot removed', icon: <Icon name="bot" size={14} /> })
   // Its worktree and its agent are in that project.
   const settled = card !== undefined && card.startedAt !== null
   const startable = !card || (card.column !== 'done' && canStart(terminals.find(t => t.id === card.terminalId)))
@@ -104,7 +92,7 @@ export function CardDialog({ editing, card, close, actions }: { editing: Editing
             <textarea rows={6} value={draft.notes} maxLength={MAX_CARD_NOTES} placeholder="What it has to know, what to leave alone, how to tell that it works" onChange={e => set({ notes: e.target.value })} />
           </label>
           <div className="field-row">
-            <Choice label="Agent" container={dialog} value={worker} options={workers} onChange={v => set(chooseWorker(v))} />
+            <WorkerChoice container={dialog} worker={draft} projectId={draft.projectId} onChange={set} />
             <Choice label="Project" container={dialog} disabled={settled} value={draft.projectId}
               options={[...projects.map(p => ({ value: p.id, label: p.name, icon: <Icon name="folder" size={14} /> })), ...(project ? [] : [{ value: draft.projectId, label: 'Project removed' }])]}
               onChange={id => setDraft(d => inProject(d, projects.find(p => p.id === id)!, harnesses))} />

@@ -25,6 +25,8 @@ const trigger = z.discriminatedUnion('kind', [
 ])
 const input = z.object({
   name: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(20_000), agentId: z.enum(AGENT_IDS),
+  // Saved before there were bots here, it has none.
+  harnessId: z.string().min(1).max(200).nullable().default(null),
   projectId: z.string().min(1), place: z.enum(['new-worktree', 'checkout']), trigger, enabled: z.boolean()
 })
 const automation = input.extend({ id: z.string().min(1), nextRunAt: z.number().nullable() })
@@ -114,7 +116,7 @@ export class Automations {
   private async begin(id: string, cause: AutomationRun['cause'], item?: InboxItem): Promise<AutomationRun> {
     const base = { automationId: id, cause, note: item ? `${item.key} ${item.title}` : null }
     try {
-      const { name, prompt, agentId, projectId, place } = this.find(id)
+      const { name, prompt, agentId, harnessId, projectId, place } = this.find(id)
       const project = this.deps.project(projectId)
       if (!project) throw new HiveError('not-found', 'Its project is no longer in Hive.')
       if (cause === 'schedule') {
@@ -127,7 +129,7 @@ export class Automations {
       const worktree = place === 'checkout' ? project.worktrees.find((w) => w.isPrimary) : await this.worktreeFor(project, name, item)
       if (!worktree) throw new HiveError('not-found', 'The project folder was not found.')
       const terminal = await this.deps.terminals.create({
-        worktreeId: worktree.id, agentId, cols: 120, rows: 32,
+        worktreeId: worktree.id, agentId, cols: 120, rows: 32, task: true, ...(harnessId ? { harnessId } : {}),
         prompt: item ? itemPrompt(prompt, item, PROVIDERS[item.provider].name, description) : prompt
       })
       await this.deps.terminals.rename(terminal.id, item ? `${name} · ${item.key}` : name).catch(() => {})
@@ -159,6 +161,7 @@ export class Automations {
     save: async (id, value) => {
       const parsed = input.safeParse(value)
       if (!parsed.success) throw new HiveError('invalid', 'Give it a name, what to do, and when.')
+      if (parsed.data.harnessId && parsed.data.agentId !== 'claude') throw new HiveError('invalid', 'Bots work with Claude Code only.')
       if (!this.deps.project(parsed.data.projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       if (id !== null) this.find(id)
       const saved: Automation = { ...parsed.data, id: id ?? `a-${randomUUID()}`, nextRunAt: parsed.data.enabled ? nextRunAt(parsed.data.trigger, this.now()) : null }

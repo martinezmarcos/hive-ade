@@ -75,6 +75,6 @@ export function newDraft(template?: Template): AutomationInput {
     name, prompt, trigger, enabled: true,
     place: project?.isGitRepo ? place : 'checkout',
     projectId: project?.id ?? '',
-    agentId: (usable.find((a) => a.id === settings.agents.default) ?? usable[0])?.id ?? 'claude'
+    harnessId: null, agentId: (usable.find((a) => a.id === settings.agents.default) ?? usable[0])?.id ?? 'claude'
   }
 }

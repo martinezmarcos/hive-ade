@@ -335,6 +335,8 @@ export type CreateTerminal = {
   accountId?: string
   /** Only with `claude`. Rejects with `invalid` in a project it is not for. `continueFrom` brings the one of that terminal. */
   harnessId?: string
+  /** Opened for one task, such as a card or an automation, so it is not the conversation the user has with its bot. */
+  task?: boolean
   /** First message for an agent. Ignored for shells. */
   prompt?: string
   /** Goes on with the conversation of this terminal, when its agent told Hive which one it is. */

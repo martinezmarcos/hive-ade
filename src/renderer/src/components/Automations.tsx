@@ -7,7 +7,10 @@ import { report, run, useData } from '../state/data'
 import { useInbox } from '../state/inbox'
 import { showSession } from '../state/projects'
 import { showView } from '../state/view'
-import { AgentMark } from './AgentMark'
+import { WorkerMark } from './BotFace'
+import { WorkerChoice } from './WorkerChoice'
+import { inProject } from '../state/boardRules'
+import { useHarnesses } from '../state/harnesses'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
@@ -69,7 +72,7 @@ export function Automations() {
                     return (
                       <li key={a.id} className={a.enabled ? '' : 'paused'}>
                         <div className="connection">
-                          <AgentMark agent={a.agentId} size={17} />
+                          <WorkerMark botId={a.harnessId} agent={a.agentId} size={17} />
                           <button
                             className="automation-name"
                             title={a.name}
@@ -225,7 +228,8 @@ function When({ trigger, onChange }: { trigger: AutomationTrigger; onChange: (tr
 }
 
 function Editor({ id, initial, done }: { id: string | null; initial: AutomationInput; done: () => void }) {
-  const { projects, agents, settings, terminals } = useData()
+  const { projects, settings, terminals } = useData()
+  const bots = useHarnesses((s) => s.harnesses)
   const connections = useInbox((s) => s.connections)
   const runs = useAutomations((s) => s.runs).filter((r) => r.automationId === id)
   const [draft, setDraft] = useState(initial)
@@ -233,7 +237,6 @@ function Editor({ id, initial, done }: { id: string | null; initial: AutomationI
   const [error, setError] = useState('')
   const set = (patch: Partial<AutomationInput>) => setDraft((d) => ({ ...d, ...patch }))
   const project = projects.find((p) => p.id === draft.projectId)
-  const usable = agents.filter((a) => (a.binaryPath && settings.agents[a.id].enabled) || a.id === draft.agentId)
   const { trigger } = draft
   const deaf =
     trigger.kind === 'inbox' && !connections.some((c) => c.connected && (trigger.provider === null || c.provider === trigger.provider))
@@ -294,17 +297,12 @@ function Editor({ id, initial, done }: { id: string | null; initial: AutomationI
       <fieldset>
         <legend>Where</legend>
         <div className="field-row">
-          <Choice
-            label="Agent"
-            value={draft.agentId}
-            options={usable.map((a) => ({ value: a.id, label: a.name, icon: <AgentMark agent={a.id} size={14} /> }))}
-            onChange={(v) => set({ agentId: v as AutomationInput['agentId'] })}
-          />
+          <WorkerChoice worker={draft} projectId={draft.projectId} onChange={set} />
           <Choice
             label="Project"
             value={draft.projectId}
             options={projects.map((p) => ({ value: p.id, label: p.name, icon: <Icon name="folder" size={14} /> }))}
-            onChange={(projectId) => set({ projectId, ...(projects.find((p) => p.id === projectId)?.isGitRepo ? {} : { place: 'checkout' }) })}
+            onChange={(projectId) => setDraft((d) => inProject(d, projects.find((p) => p.id === projectId)!, bots))}
           />
           {project?.isGitRepo && (
             <Choice
