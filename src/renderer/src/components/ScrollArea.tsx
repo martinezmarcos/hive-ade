@@ -5,6 +5,7 @@ export function ScrollArea({
   children,
   className = '',
   horizontal = false,
+  fades = false,
   containerRef,
   role,
   label
@@ -12,6 +13,8 @@ export function ScrollArea({
   children: ReactNode
   className?: string
   horizontal?: boolean
+  /** Shows that there is more with a soft edge, and not with a thumb. The wheel moves it sideways. */
+  fades?: boolean
   containerRef?: Ref<HTMLDivElement>
   role?: string
   label?: string
@@ -28,7 +31,9 @@ export function ScrollArea({
       const size = horizontal ? viewport.clientWidth : viewport.clientHeight
       const total = horizontal ? viewport.scrollWidth : viewport.scrollHeight
       const offset = horizontal ? viewport.scrollLeft : viewport.scrollTop
-      handle.hidden = total <= size || size === 0
+      viewport.toggleAttribute('data-before', fades && offset > 1)
+      viewport.toggleAttribute('data-after', fades && offset + size < total - 1)
+      handle.hidden = fades || total <= size || size === 0
       if (handle.hidden) return
       const length = Math.min(size, Math.max(20, (size * size) / total))
       handle.style[horizontal ? 'width' : 'height'] = length + 'px'
@@ -40,17 +45,25 @@ export function ScrollArea({
       clearTimeout(timeout)
       timeout = setTimeout(() => handle.classList.remove('scrolling'), 650)
     }
+    function wheel(e: WheelEvent) {
+      // A touchpad already says which way.
+      if (e.deltaX || e.ctrlKey || viewport.scrollWidth <= viewport.clientWidth) return
+      viewport.scrollLeft += e.deltaY
+      e.preventDefault()
+    }
     const observer = new ResizeObserver(update)
     observer.observe(viewport)
     observer.observe(content.current!)
     viewport.addEventListener('scroll', scroll, { passive: true })
+    if (fades) viewport.addEventListener('wheel', wheel, { passive: false })
     update()
     return () => {
       observer.disconnect()
       viewport.removeEventListener('scroll', scroll)
+      viewport.removeEventListener('wheel', wheel)
       clearTimeout(timeout)
     }
-  }, [horizontal])
+  }, [horizontal, fades])
   return (
     <div ref={containerRef} className={'scroll-area ' + className + (horizontal ? ' across' : '')}>
       <div ref={view} className="scroll-viewport">

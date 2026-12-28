@@ -537,6 +537,13 @@ p {
   max-width: 100%;
   align-self: stretch;
 }
+.tab-scroll > .scroll-viewport:is([data-before], [data-after]) {
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+  &[data-before] { --before: 22px; }
+  &[data-after] { --after: 22px; }
+}
 .tab-scroll .scroll-content {
   height: 100%;
   align-items: center;

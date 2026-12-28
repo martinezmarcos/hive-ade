@@ -30,12 +30,21 @@ export function Tabs({ worktree }: { worktree: string }) {
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   useGlide(list, worktree)
   useEffect(() => {
-    list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const chosen = list.current?.querySelector('.tab-item.chosen')
+    if (!chosen) return
+    // A new one grows when its name arrives. Later on the user may have scrolled away from it.
+    const observer = new ResizeObserver(() => chosen.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+    observer.observe(chosen)
+    const timer = setTimeout(() => observer.disconnect(), 1000)
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+    }
   }, [worktree, tab?.id])
   if (!layout) return null
   return (
     <div className="tabs" ref={list}>
-      <ScrollArea horizontal className="tab-scroll" role="tablist" label="Worktree tabs">
+      <ScrollArea horizontal fades className="tab-scroll" role="tablist" label="Worktree tabs">
         <i className="glider" />
         {layout.tabs.map((item, index) => {
           const content = leaves(item.root).find((p) => p.id === item.activePaneId)?.content
