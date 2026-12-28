@@ -226,7 +226,7 @@ describe.skipIf(windows)('the checks of a harness', () => {
 })
 
 describe.skipIf(windows)('a terminal with a harness', () => {
-  function app() {
+  function app(spawned = async (_spec: SpawnSpec) => {}) {
     const binary = join(dir, 'claude')
     writeFileSync(binary, '#!/bin/sh\n')
     chmodSync(binary, 0o755)
@@ -245,7 +245,7 @@ describe.skipIf(windows)('a terminal with a harness', () => {
         if (id === 'w-gone') throw new HiveError('not-found', 'gone')
         return { id, projectId: 'p-1', path: dir } as Worktree
       },
-      host: { ensure: async () => [], call: (async (method: string, spec: SpawnSpec) => (method === 'spawn' ? (specs.push(spec), { pid: 1 }) : { data: '', seq: 0 })) as never }
+      host: { ensure: async () => [], call: (async (method: string, spec: SpawnSpec) => (method === 'spawn' ? (specs.push(spec), await spawned(spec), { pid: 1 }) : { data: '', seq: 0 })) as never }
     })
     return { harnesses, terminals, specs, logins, talks, flush: () => (store.flush(), saved.flush(), talks.flush()) }
   }
@@ -342,6 +342,16 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     expect(await opened()).toEqual({ at: 'w-2', resumed: false })
     terminals.forgetTalk(id)
     expect(talks.value).toEqual({})
+  })
+
+  it('hears an agent that is done before Hive knows that it started', async () => {
+    const { terminals } = app(async (spec) => {
+      for (const said of ['working session-one', 'done session-one']) writeFileSync(spec.env['HIVE_SIGNAL_FILE']!, said)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    await terminals.restore()
+    const { id } = await terminals.api.create({ ...open, prompt: 'go' })
+    await vi.waitFor(async () => expect((await terminals.api.list()).find((t) => t.id === id)!.agent!.state).toBe('done'))
   })
 
   it('leaves one without it as it was', async () => {
