@@ -4,8 +4,8 @@ const paths = {
   settings: 'M9 3h6l.6 2.5 2 .9L20 6l2 4-2 1.6v1.8l2 1.6-2 4-2.4-.4-2 .9L15 22H9l-.6-2.5-2-.9L4 19l-2-4 2-1.6v-1.8L2 10l2-4 2.4.4 2-.9z M15 12.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   left: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M7 8v8',
   right: 'M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4z M17 8v8',
-  folder: 'M3 8.5v8A3.5 3.5 0 0 0 6.5 20h11a3.5 3.5 0 0 0 3.5-3.5V11a3.5 3.5 0 0 0-3.5-3.5h-4.1a2 2 0 0 1-1.5-.7l-1.4-1.6A3.5 3.5 0 0 0 7.8 4H6.5A3.5 3.5 0 0 0 3 7.5z',
-  folderOpen: 'M3.2 16.5v-9A3.5 3.5 0 0 1 6.7 4h1.1a3.5 3.5 0 0 1 2.7 1.2l1.1 1.3a2 2 0 0 0 1.5.7h2.8a3 3 0 0 1 3 3v.3 M6.2 20h10.6a2.5 2.5 0 0 0 2.4-1.7l1.7-5a2 2 0 0 0-1.9-2.7H8.4A2.5 2.5 0 0 0 6 12.3l-2.1 5A2 2 0 0 0 5.7 20z',
+  folder: 'M3 9.500h18v7.300a3.200 3.200 0 0 1-3.200 3.200H6.200A3.200 3.200 0 0 1 3 16.800z',
+  folderOpen: 'M7.300 10.500h13.100a1.800 1.800 0 0 1 1.700 2.300l-1.500 5a3.100 3.100 0 0 1-3 2.200H5.200a1.800 1.800 0 0 1-1.700-2.300l1.700-5.600a2.200 2.200 0 0 1 2.100-1.600z',
   warning: 'M10.300 5 3.600 16.500A2 2 0 0 0 5.300 19.500h13.400a2 2 0 0 0 1.700-3L13.700 5a2 2 0 0 0-3.400 0z M12 9.500v3.500 M12 16.200v.1',
   clock: 'M20.500 12a8.500 8.500 0 1 1-17 0 8.500 8.500 0 0 1 17 0 M12 7.500V12l3 2',
   inbox: 'M3.5 13.5 6 6.300A3 3 0 0 1 8.800 4.300h6.400A3 3 0 0 1 18 6.300l2.500 7.200v3.200a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3z M3.500 13.500H8l1.500 2.500h5l1.500-2.500h4.500',
@@ -49,9 +49,10 @@ const paths = {
   leaf: 'M4 5h16v14H4z M4 9h16'
 }
 export type SymbolName = keyof typeof paths
-/** Shapes that carry a light tint of their own colour, so folders read as objects and not as outlines. */
-const FILLED = new Set<SymbolName>(['folder', 'folderOpen'])
+/** Folders are solid, with the back and its tab darker than the front, so their colour is seen at 16 px. */
+const FOLDER_BACK = 'M3 7.200A3.200 3.200 0 0 1 6.200 4h2.500a3 3 0 0 1 2.300 1.100l.8 1a1.800 1.800 0 0 0 1.400.7h4.600A3.200 3.200 0 0 1 21 10v6.800a3.200 3.200 0 0 1-3.200 3.200H6.200A3.200 3.200 0 0 1 3 16.800z'
 export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
+  const folder = name === 'folder' || name === 'folderOpen'
   return (
     <svg
       width={size}
@@ -64,7 +65,7 @@ export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={paths[name]} fill={FILLED.has(name) ? 'currentColor' : 'none'} fillOpacity={0.18} />
+      {folder ? <g fill="currentColor" stroke="none"><path d={FOLDER_BACK} opacity={0.5} /><path d={paths[name]} /></g> : <path d={paths[name]} />}
     </svg>
   )
 }
