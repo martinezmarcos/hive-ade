@@ -1,5 +1,5 @@
 import type {
-  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, BoardColumn, Card, CardInput, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, BoardColumn, Card, CardInput, CardOverlap, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
   GitStatus, Harness, HarnessInput, HarnessModel, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
@@ -255,6 +255,11 @@ export interface HiveApi {
      * The terminal needs a tab. `conflict` while an agent of it is open.
      */
     start(id: string): Promise<Card>
+    /**
+     * Cards in progress or in review whose work touches the same files, committed or not. No event says when
+     * this changes, so ask again every some seconds while the board is on screen.
+     */
+    overlaps(): Promise<CardOverlap[]>
   }
   /** `HARNESS_PRESETS` has some to start from. */
   harnesses: {

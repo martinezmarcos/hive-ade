@@ -15,6 +15,8 @@ const COMMIT: GitOptions = { timeout: 15 * 60_000, hooks: true }
 const MAX_DIFF_CHARS = 3 * 1024 * 1024
 const MAX_COUNTED_FILES = 200
 const MAX_PROMPT_CHARS = 60_000
+/** Commits of one branch that are looked at for the files it touches. */
+const MAX_TOUCHING_COMMITS = 500
 
 type Deps = {
   env: Promise<Env>
@@ -144,6 +146,8 @@ export const cleanMessage = (text: string): string =>
 export class SourceControl {
   /** Where Git keeps each checkout, by its folder. */
   private readonly folders = new Map<string, string>()
+  /** Files in the commits of a worktree, until it or what it is compared with moves. */
+  private readonly committed = new Map<string, { key: string; paths: string[] }>()
 
   constructor(private readonly deps: Deps) {}
 
@@ -281,6 +285,43 @@ export class SourceControl {
     from ??= (await this.run(worktreeId, ['hash-object', '-t', 'tree', '--stdin'], { input: '' })).trim()
     const [commits, files] = await Promise.all([head ? this.run(worktreeId, ['rev-list', '--count', `${from}..${head}`]).then(Number) : 0, this.filesSince(worktreeId, from)])
     return { base, from, commits, files }
+  }
+
+  /**
+   * The files each worktree of one repository changed, in commits of its own or not committed. What is in the main
+   * branch, in the main checkout or in another of these worktrees is not its own, also when the main branch was
+   * never pushed or was merged in. Both names of a rename count. One that cannot be read is left out.
+   */
+  async touched(worktreeIds: string[], primaryId: string): Promise<Map<string, Set<string>>> {
+    const [{ commits: known, main }, primary, ...trees] = await Promise.all([
+      this.refs(primaryId), this.read(primaryId, 'rev-parse', '--verify', '--quiet', 'HEAD'),
+      ...worktreeIds.map(async (id) => {
+        const output = await this.run(id, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']).catch(() => null)
+        if (output === null) return null
+        const head = /(?:^|\0)# branch\.oid ([0-9a-f]+)/.exec(output)?.[1] ?? null
+        const { branch, staged, unstaged } = parseStatus(output)
+        return { id, head, branch, changes: [...staged, ...unstaged] }
+      })
+    ])
+    const found = trees.filter((tree) => tree !== null)
+    const touched = new Map<string, Set<string>>()
+    await Promise.all(found.map(async ({ id, head, branch, changes }) => {
+      const mains = [main, 'origin/main', 'origin/master', 'main', 'master'].filter((name) => name && name !== branch).map((name) => known.get(name!))
+      const others = [...new Set([...mains, id === primaryId ? null : primary, ...found.map((tree) => tree.id === id ? null : tree.head)])].filter((hash) => !!hash) as string[]
+      const paths = head && others.length ? await this.committedIn(id, head, others).catch(() => []) : []
+      touched.set(id, new Set([...paths, ...changes.flatMap(({ path, previousPath }) => previousPath ? [path, previousPath] : [path])]))
+    }))
+    return touched
+  }
+
+  private async committedIn(worktreeId: string, head: string, others: string[]): Promise<string[]> {
+    const key = [head, ...others.sort()].join()
+    const before = this.committed.get(worktreeId)
+    if (before?.key === key) return before.paths
+    const output = await this.run(worktreeId, ['log', '-z', '--name-only', '--no-renames', '--no-diff-merges', '--no-show-signature', '--format=', `--max-count=${MAX_TOUCHING_COMMITS}`, head, '--not', ...others])
+    const paths = [...new Set(output.split('\0').filter(Boolean))]
+    this.committed.set(worktreeId, { key, paths })
+    return paths
   }
 
   /** What changed since a `snapshot`. */

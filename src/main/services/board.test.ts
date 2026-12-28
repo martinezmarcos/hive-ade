@@ -12,7 +12,7 @@ function setup() {
   const sent: Card[][] = []
   const started: CreateTerminal[] = []
   const open: TerminalInfo[] = []
-  const world = { branches: ['main'], fail: null as Error | null, hold: null as Promise<void> | null, clock: 1000 }
+  const world = { branches: ['main'], fail: null as Error | null, touched: {} as Record<string, string[]>, compared: [] as string[][], hold: null as Promise<void> | null, clock: 1000 }
   const project: Project = {
     id: 'p', name: 'Shop', path: '/shop', isGitRepo: true, color: null, collapsed: false,
     worktrees: [{ id: 'main', projectId: 'p', name: 'main', path: '/shop', branch: 'main', isPrimary: true, changes: null }]
@@ -22,6 +22,11 @@ function setup() {
     settings: () => ({ ...DEFAULT_SETTINGS, git: { ...DEFAULT_SETTINGS.git, branchPrefix: 'me/' } }),
     project: (id) => (id === 'p' ? project : null),
     branches: async () => world.branches,
+    touched: async (ids, primaryId) => {
+      world.compared.push([primaryId, ...ids])
+      if (world.fail) throw world.fail
+      return new Map(ids.map((id) => [id, new Set(world.touched[id])]))
+    },
     createWorktree: async ({ name, branch }) => {
       if (project.worktrees.some((w) => w.name === name)) throw new HiveError('conflict', 'taken')
       const tree = { id: `w-${name}`, projectId: 'p', name, path: `/${name}`, branch, isPrimary: false, changes: null }
@@ -209,6 +214,25 @@ describe('a card', () => {
     await board.api.save(id, input({ title: 'Other words' }))
     expect(card(id)).toMatchObject({ title: 'Other words', terminalId: 't1', column: 'doing' })
     await expect(board.api.save(id, input({ projectId: 'gone' }))).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('says which other card changed the same files', async () => {
+    const { board, world, add } = setup()
+    const [a, b] = [await add({ title: 'a' }), await add({ title: 'b' })]
+    await board.api.start(a.id)
+    world.touched = { 'w-a': ['cart.ts', 'a.ts'], 'w-b': ['b.ts', 'cart.ts'] }
+    // With only one at work there is nothing to compare, and Git is not asked.
+    expect(await board.api.overlaps()).toEqual([])
+    expect(world.compared).toEqual([])
+    await board.api.start(b.id)
+    const both = await Promise.all([board.api.overlaps(), board.api.overlaps()])
+    expect(both[0]).toEqual([{ cardIds: expect.arrayContaining([a.id, b.id]), files: ['cart.ts'] }])
+    expect(world.compared).toEqual([['main', 'w-a', 'w-b']])
+    world.fail = new Error('no git')
+    expect(await board.api.overlaps()).toEqual([])
+    world.fail = null
+    await board.api.move(a.id, 'done', null)
+    expect(await board.api.overlaps()).toEqual([])
   })
 
   it('refuses what could never work', async () => {

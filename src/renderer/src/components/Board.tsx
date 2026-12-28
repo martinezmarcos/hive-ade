@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { BOARD_COLUMNS, cardPull, MAX_CARD_TITLE, type BoardColumn, type Card, type Project, type PullRequest, type TerminalInfo } from '@shared/contract'
 import { hive } from '../api'
-import { newCard, openCardAgent, placeCard, reviewCard, startCard, useBoard } from '../state/board'
-import { canStart, cardStatus, COLUMN_NAMES, samePlaces, shownCards, stepBefore, withMoves, type Move } from '../state/boardRules'
+import { newCard, openCardAgent, placeCard, reviewCard, startCard, useBoard, watchOverlaps } from '../state/board'
+import { canStart, cardStatus, COLUMN_NAMES, samePlaces, sharedLabel, sharedWith, shownCards, stepBefore, withMoves, type Move, type Shared } from '../state/boardRules'
 import { run, useData } from '../state/data'
 import { useHarnesses } from '../state/harnesses'
 import { addProject, removeTree } from '../state/projects'
@@ -22,7 +22,7 @@ import { ScrollArea } from './ScrollArea'
 import { ServiceMark } from './ServiceMark'
 
 /** What a card shows that is not in the card. */
-type Around = { project: Project | undefined; terminal: TerminalInfo | undefined; pull: PullRequest | undefined; tree: Project['worktrees'][number] | undefined; worker: string; starting: boolean }
+type Around = { project: Project | undefined; terminal: TerminalInfo | undefined; pull: PullRequest | undefined; tree: Project['worktrees'][number] | undefined; worker: string; starting: boolean; shared: Shared[] }
 
 const EMPTY: Record<BoardColumn, string> = {
   todo: 'Write down what has to be done. Start a card, and an agent works on it in a worktree of its own.',
@@ -37,7 +37,7 @@ async function removeCards(cards: Card[], title: string) {
 }
 
 export function Board() {
-  const { cards, loaded, failure, starting, projectId, query } = useBoard()
+  const { cards, overlaps, loaded, failure, starting, projectId, query } = useBoard()
   const { projects, terminals, agents } = useData()
   const harnesses = useHarnesses(s => s.harnesses)
   const pulls = usePulls(s => s.state?.pulls)
@@ -51,6 +51,8 @@ export function Board() {
     const timer = setInterval(() => { if (!document.hidden) tick(n => n + 1) }, 15_000)
     return () => clearInterval(timer)
   }, [])
+
+  useEffect(watchOverlaps, [])
 
   const project = projects.find(p => p.id === projectId)
   const move = (to: Move, byHand = false) => {
@@ -78,7 +80,7 @@ export function Board() {
     const tree = project?.worktrees.find(w => w.id === card.worktreeId)
     const branch = card.branch && (tree?.branch ?? card.branch)
     return {
-      project, tree, starting: starting.includes(card.id),
+      project, tree, starting: starting.includes(card.id), shared: sharedWith(card, overlaps, cards),
       terminal: terminals.find(t => t.id === card.terminalId),
       pull: cardPull(card, branch, pulls ?? []),
       worker: (card.harnessId && harnesses.find(h => h.id === card.harnessId)?.name) || (agents.find(a => a.id === card.agentId)?.name ?? card.agentId)
@@ -162,7 +164,7 @@ type TileProps = {
   press: ReturnType<typeof useCardDrag>['press']; move: (to: Move) => void; edit: () => void
 }
 function CardTile({ card, column, around, dragged, single, press, move, edit }: TileProps) {
-  const { project, terminal, pull, tree, worker, starting } = around
+  const { project, terminal, pull, tree, worker, starting, shared } = around
   const status = cardStatus(card, terminal, starting)
   const since = terminal?.agent?.since
   const age = since === undefined ? 'now' : ago(since)
@@ -219,6 +221,11 @@ function CardTile({ card, column, around, dragged, single, press, move, edit }: 
           {pull && <button className="link" title={pull.title} onClick={() => showPull(pull)}><Icon name="pullRequest" size={12} />#{pull.number}{pull.state === 'merged' ? ' merged' : pull.checks === 'failing' ? ' failing' : ''}</button>}
         </p>
       )}
+      {!!shared.length && (
+        <button className="board-shared" title={shared.map(s => `${s.card.title}\n${s.files.slice(0, 8).map(f => '  ' + f).join('\n')}${s.files.length > 8 ? `\n  and ${s.files.length - 8} more` : ''}`).join('\n')} onClick={edit}>
+          <Icon name="warning" size={13} /><span>{sharedLabel(shared)}</span>
+        </button>
+      )}
       <footer>
         <span className="board-worker" title={worker}><AgentMark agent={card.agentId} size={14} /><span>{status ? status.label : worker}</span>
           {status && status.tone !== 'quiet' && !starting && age !== 'now' && <time dateTime={new Date(since!).toISOString()}>{age}</time>}
@@ -230,17 +237,28 @@ function CardTile({ card, column, around, dragged, single, press, move, edit }: 
   )
 }
 
+/** Files listed for each card. The rest are counted. */
+const MAX_SHARED = 12
+
 /** What can be done with a card that was started, inside its dialog. */
-function CardActions({ card, around: { terminal, pull, tree }, left }: { card: Card; around: Around; left: () => void }) {
+function CardActions({ card, around: { terminal, pull, tree, shared }, left }: { card: Card; around: Around; left: () => void }) {
   const leave = (task: () => Promise<unknown>) => () => { left(); run(task()) }
   if (!tree && !pull && canStart(terminal)) return null
-  return <div className="board-actions">
+  return <>
+    {!!shared.length && <section className="board-shared-files" aria-label="Files also changed in other cards">
+      <p><Icon name="warning" size={14} />Other cards changed the same files. They may conflict when you merge.</p>
+      <ul>{shared.map(s => <li key={s.card.id}><strong>{s.card.title}</strong>
+        {s.files.slice(0, MAX_SHARED).map(f => <code key={f}>{f}</code>)}
+        {s.files.length > MAX_SHARED && <small>and {s.files.length - MAX_SHARED} more</small>}</li>)}</ul>
+    </section>}
+    <div className="board-actions">
     {tree && <span title={tree.path}><Icon name="branch" size={14} />{tree.branch ?? tree.name}</span>}
     <span className="spacer" />
     {!canStart(terminal) && <button type="button" onClick={leave(() => openCardAgent(card))}>Open agent</button>}
     {tree && <button type="button" onClick={leave(() => reviewCard(tree.id))}>Review changes</button>}
     {pull && <button type="button" onClick={() => { left(); showPull(pull) }}>PR #{pull.number}</button>}
-  </div>
+    </div>
+  </>
 }
 
 function QuickAdd() {

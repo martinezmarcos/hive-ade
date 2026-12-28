@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardLead, cardPull, columnAfter, moveCard, type BoardColumn, type PullRequest } from '.'
+import { cardLead, cardOverlaps, cardPull, columnAfter, moveCard, type BoardColumn, type PullRequest } from '.'
 
 const cards = (text: string) => text.split(' ').map((one) => ({ id: one[0]!, column: ({ t: 'todo', d: 'doing' } as Record<string, BoardColumn>)[one[1]!]! }))
 const show = (list: { id: string; column: BoardColumn }[]) => list.map((c) => c.id + c.column[0]).join(' ')
@@ -44,4 +44,13 @@ it('says each thing once in the first message', () => {
   expect(cardLead({ title: 'Fix it', notes: '', item }, false)).toBe('Work on this task.')
   expect(cardLead({ title: 'Only the header', notes: '', item }, false)).toBe('Work on this task.\n\nOnly the header')
   expect(cardLead({ title: 'Fix it', notes: '', item: null }, true)).toContain('go on from there')
+})
+
+it('pairs the cards at work whose worktrees changed the same files', () => {
+  const card = (id: string, column: BoardColumn, worktreeId: string | null, projectId = 'p') => ({ id, column, worktreeId, projectId })
+  const touched = new Map([['w1', new Set(['b', 'a', 'x'])], ['w2', new Set(['a', 'b'])], ['w3', new Set(['a'])], ['w4', new Set(['z'])]])
+  expect(cardOverlaps([
+    card('one', 'doing', 'w1'), card('same place', 'review', 'w1'), card('two', 'review', 'w2'), card('merged', 'done', 'w3'),
+    card('waiting', 'todo', 'w3'), card('apart', 'doing', 'w4'), card('elsewhere', 'doing', 'w3', 'other'), card('gone', 'doing', 'w9'), card('nowhere', 'doing', null)
+  ], touched)).toEqual([{ cardIds: ['one', 'two'], files: ['a', 'b'] }, { cardIds: ['same place', 'two'], files: ['a', 'b'] }])
 })

@@ -231,6 +231,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       project: (id) => projects.list().find((p) => p.id === id) ?? null,
       createWorktree: (input) => projects.worktreesApi.create(input),
       branches: async (id) => (await sourceControl.api.branches(id)).map((b) => b.name),
+      touched: (ids, primaryId) => sourceControl.touched(ids, primaryId),
       terminals: terminals.api,
       detail: (id) => inbox.api.detail(id)
     },

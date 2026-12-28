@@ -3879,12 +3879,23 @@ button:disabled { box-shadow: none }
 .board-open.board-open { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0; font-weight: 550; line-height: 1.4; text-align: left; overflow-wrap: anywhere; background: none; cursor: inherit; outline: none; }
 /* A click anywhere on the card is a click on its title. */
 .board-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-.board-card :is(.menu-anchor, footer > button, .board-meta .link) { position: relative; z-index: 1; }
+.board-card :is(.menu-anchor, footer > button, .board-shared, .board-meta .link) { position: relative; z-index: 1; }
 .board-card .menu-anchor { margin: -4px -5px -4px 0; opacity: 0; }
 .board-card:is(:hover, :focus-within) .menu-anchor, .board-card .menu-anchor:has([aria-expanded=true]) { opacity: 1; }
 .board-meta { display: flex; flex-wrap: wrap; gap: 2px 11px; margin-top: 5px; color: var(--muted); font-size: .9em; }
 .board-meta > * { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .board-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.board-shared.board-shared { display: flex; align-items: flex-start; justify-content: flex-start; gap: 5px; width: 100%; margin-top: 6px; padding: 0; border-radius: 4px; background: none; color: var(--amber); font-size: .9em; line-height: 1.4; text-align: left; white-space: normal; }
+.board-shared > svg { flex: none; margin-top: .15em; }
+.board-shared > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
+.board-shared:hover > span { text-decoration: underline; }
+.board-shared-files { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.board-shared-files > p { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--amber); }
+.board-shared-files > p > svg { flex: none; margin-top: .15em; }
+.board-shared-files ul { margin: 0; padding: 0; list-style: none; }
+.board-shared-files li { display: grid; gap: 2px; margin-top: 8px; overflow-wrap: anywhere; }
+.board-shared-files strong { font-weight: 550; }
+.board-shared-files :is(code, small) { color: var(--muted); font-size: .92em; }
 .board-card > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 25px; margin-top: 7px; }
 .board-card > footer > button { flex: none; padding: 2px 9px; border: 1px solid var(--line); background: var(--wash); font-size: .94em; }
 .board-worker { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: .94em; }
