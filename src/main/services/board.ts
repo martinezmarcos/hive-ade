@@ -127,6 +127,9 @@ export class Board {
       prompt: card.item ? itemPrompt(lead, card.item, PROVIDERS[card.item.provider].name, description) : lead
     })
     this.edit(id, { terminalId: terminal.id, startedAt: this.now() }, 'doing')
+    // A quick one can be done before its card knew which terminal to follow.
+    const state = this.states.get(terminal.id)
+    if (state) this.follow(this.find(id), state)
     await this.deps.terminals.rename(terminal.id, card.title.slice(0, 80)).catch(() => {})
     return this.find(id)
   }

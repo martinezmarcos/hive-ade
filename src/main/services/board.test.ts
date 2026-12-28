@@ -67,6 +67,14 @@ const pull = (number: number, branch: string, state: PullRequest['state'], updat
   ({ projectId: 'p', number, title: '', url: '', branch, state, review: null, checks: null, updatedAt })
 
 describe('a card', () => {
+  it('goes to review when its agent is done before its terminal is known', async () => {
+    const { board, world, agent, card, add } = setup()
+    const { id } = await add()
+    world.hold = Promise.resolve().then(() => { agent('t1', 'working'); agent('t1', 'done') })
+    await board.api.start(id)
+    expect(card(id)).toMatchObject({ column: 'review', terminalId: 't1' })
+  })
+
   it('starts its agent in a worktree of its own and follows it to review', async () => {
     const { board, started, agent, card, add } = setup()
     const { id } = await add({ title: '  Fix the\n total ', notes: 'With a test.' })
