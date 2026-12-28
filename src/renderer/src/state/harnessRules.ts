@@ -32,7 +32,7 @@ export const isTeam = (h: Pick<HarnessInput, 'members'>) => h.members.length > 0
 
 /** One that no other has, while there are any left. */
 export const freshFace = (taken: Pick<HarnessInput, 'face'>[]): BotFace => {
-  const same = (face: BotFace) => (h: Pick<HarnessInput, 'face'>) => h.face.shape === face.shape && h.face.color === face.color
+  const same = (face: BotFace) => (h: Pick<HarnessInput, 'face'>) => h.face.piece === face.piece && h.face.color === face.color
   return BOT_FACES.find(face => !taken.some(same(face))) ?? BOT_FACES[taken.length % BOT_FACES.length]!
 }
 

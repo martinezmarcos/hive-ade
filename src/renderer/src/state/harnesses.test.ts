@@ -98,12 +98,12 @@ describe('team rules', () => {
 })
 
 describe('bots', () => {
-  it('spreads faces over every shape, and gives a new bot one that nobody has', () => {
+  it('spreads faces over every piece, and gives a new bot one that nobody has', () => {
     const faces = Array.from({ length: 400 }, (_, i) => faceFor('h-' + i))
-    expect(new Set(faces.map(f => f.shape)).size).toBe(BOT_PIECES.length)
+    expect(new Set(faces.map(f => f.piece)).size).toBe(BOT_PIECES.length)
     const taken = BOT_FACES.slice(0, 3).map(face => ({ face }))
     expect(freshFace(taken)).toEqual(BOT_FACES[3])
-    expect(new Set(BOT_FACES.map(f => f.shape + f.color)).size).toBe(BOT_FACES.length)
+    expect(new Set(BOT_FACES.map(f => f.piece + f.color)).size).toBe(BOT_FACES.length)
     expect(BOT_FACES).toContainEqual(freshFace(BOT_FACES.map(face => ({ face }))))
   })
   it('tells what needs the user first, from all the terminals of a bot', () => {

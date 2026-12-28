@@ -1,36 +1,25 @@
-import { useMemo, type ReactNode } from 'react'
-import type { AgentId, BotFace as Face } from '@shared/contract'
+import type { AgentId, BotFace as Face, BotPiece } from '@shared/contract'
 import { useHarnesses } from '../state/harnesses'
-import { foldFace, isPiece, MODELS, type Animal } from '../state/origami'
 import { AgentMark } from './AgentMark'
-import { ChessPiece } from './ChessPiece'
 
-const INK = '#17151b'
-const stroke = (points: string) => <polyline points={points} fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-const dot = (r = 2.8) => <circle r={r} fill={INK} />
-const roof = stroke('-3.4,1.4 0,-1.8 3.4,1.4')
-const shut = stroke('-3.2,.4 3.2,.4')
-/** Around zero, the left one first. */
-const MOODS: Record<Face['mood'], [ReactNode, ReactNode]> = {
-  calm: [dot(), dot()], happy: [roof, roof], curious: [dot(2.3), dot(3.7)], wink: [dot(), shut], sleepy: [shut, shut],
-  sharp: [<polygon key="l" points="-4,-2.6 3.8,.6 1.6,3 -2.2,2.4" fill={INK} />, <polygon key="r" points="4,-2.6 -3.8,.6 -1.6,3 2.2,2.4" fill={INK} />]
+/** Two flat shapes each. The one that moves does it as the piece does on the board: across, slantwise or in a jump. */
+const PIECES: Record<BotPiece, { still: string; moves: string; how: string }> = {
+  king: { still: 'M12 31.500c6-5 14-5 20 0 6-5 14-5 20 0L47 56H17z', moves: 'M29 5h6v6h6v6h-6v6h-6v-6h-6v-6h6z', how: 'turn' },
+  queen: { still: 'M9 20l12.500 13L32 20l10.500 13L55 20l-6 36H15z', moves: 'M27 10a5 5 0 1 0 10 0a5 5 0 1 0-10 0z', how: 'sway' },
+  rook: { still: 'M18 31h28v25H18z', moves: 'M13 10h9v7h5.500v-7h9v7H42v-7h9v17H13z', how: 'across' },
+  bishop: { still: 'M15 51h34v5H15z', moves: 'M32 7c10 9 15 16 15 24a15 15 0 0 1-30 0c0-8 5-15 15-24zM36.500 17.500 28 33l3.500 2 8.500-15.500z', how: 'slant' },
+  knight: { still: 'M15 51h38v5H15z', moves: 'M29 8a21 21 0 0 1 21 21v18H22c0-7 7-9 9-15H12v-8z', how: 'jump' },
+  pawn: { still: 'M14 56a18 18 0 0 1 36 0z', moves: 'M21.500 22a10.500 10.500 0 1 0 21 0a10.500 10.500 0 1 0-21 0z', how: 'hop' }
 }
 
-function Folded({ shape, paper, mood, color }: Face & { shape: Animal }) {
-  const sides = useMemo(() => foldFace(shape, { paper, color }), [shape, paper, color])
-  const [x, y] = MODELS[shape].eyes
-  return <>
-    {/* The line closes the hair between two sides. */}
-    {sides.map(({ points, fill }, i) => <polygon key={i} points={points} fill={fill} stroke={fill} strokeWidth=".7" strokeLinejoin="round" />)}
-    {MOODS[mood].map((eye, i) => <g key={i} transform={`translate(${i ? 64 - x : x} ${y})`}><g className="bot-eye">{eye}</g></g>)}
-  </>
-}
-
-/** A chess piece in flat shapes, or an animal folded from paper. It moves while `moving`, and under the pointer. */
-export function BotFace({ face, size = 24, moving = false }: { face: Face; size?: number; moving?: boolean }) {
-  const { shape } = face
+/** A chess piece in one color. It moves while `moving`, and under the pointer. */
+export function BotFace({ face: { piece, color }, size = 24, moving = false }: { face: Face; size?: number; moving?: boolean }) {
+  const { still, moves, how } = PIECES[piece]
   return <svg className={'bot-face' + (moving ? ' moving' : '')} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-    {isPiece(shape) ? <ChessPiece piece={shape} color={face.color} /> : <Folded {...face} shape={shape} />}
+    {/* The line only takes the edge off the corners. */}
+    <g fill={color} stroke={color} strokeWidth="1.500" strokeLinejoin="round" fillRule="evenodd">
+      <path d={still} /><path d={moves} className={'bot-part ' + how} />
+    </g>
   </svg>
 }
 

@@ -1,4 +1,4 @@
-import { faceOf, type BotFace } from './bots'
+import { faceOf, type BotPiece } from './bots'
 import type { HarnessInput, HarnessMember } from './models'
 
 /** Windows takes command lines of up to 32 KB, and the first message goes in the same one. */
@@ -15,8 +15,8 @@ export const MAX_CHECKS = 4_000
 /** Where a new harness can start. The user edits the copy, so changing these changes nobody's. */
 export type HarnessPreset = { id: string; input: HarnessInput }
 
-const preset = (id: string, shape: BotFace['shape'], name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
-  id, input: { name, face: faceOf(shape), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
+const preset = (id: string, piece: BotPiece, name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
+  id, input: { name, face: faceOf(piece), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
 })
 
 const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ name, description, instructions, model: null, canEdit: false, ...rest })
@@ -122,5 +122,5 @@ End with the cause, the fix, and how you know that it works.`, { connectors: fal
 - Keep the tone, language and structure of the documents that are there. Change what exists before you add a new file.
 - Change documentation and comments only, never what the code does.
 
-End with what you changed and what is still not documented.`, { connectors: false, face: { ...faceOf('pawn'), color: '#3f9fd8' } })
+End with what you changed and what is still not documented.`, { connectors: false, face: faceOf('pawn', '#3f9fd8') })
 ]
