@@ -79,6 +79,31 @@ jobs:
         env:
           HIVE_APP: ${{ env.INSTALLED }}
           HIVE_NEXT: dist-next
+      # Over the released version, with only one process of Hive left, as after closing it without terminals.
+      # Without PSModulePath, as from the Start menu: with the one of PowerShell 7 the installer looks another way.
+      - name: Update with one process left
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hive = $env:INSTALLED
+          gh release download v0.1.42 --repo martinezmarcos/hive-ade --pattern 'Hive-Setup-*.exe' --dir released
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process -Wait (Get-Item released/*.exe).FullName /S
+          if ((Get-Item $hive).VersionInfo.ProductVersion -notlike '0.1.42*') { throw 'The released version is not installed' }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $left = Start-Process $hive '-e', '"setTimeout(()=>{},600000)"' -PassThru
+          Remove-Item Env:ELECTRON_RUN_AS_NODE
+          Start-Sleep 3
+          $count = @(Get-Process | Where-Object { $_.Path -eq $hive }).Count
+          if ($count -ne 1) { throw "Expected one process, found $count" }
+          $next = (Get-Item dist-next/Hive-Setup-*.exe).FullName
+          Remove-Item Env:PSModulePath
+          $setup = Start-Process $next '--updated', '/S' -PassThru
+          if (-not $setup.WaitForExit(120000)) { $setup.Kill(); throw 'The installer is stuck, most likely on its error' }
+          $version = (Get-Item $hive).VersionInfo.ProductVersion
+          if (-not $left.HasExited -or $version -notlike '9.9.9*') { throw "Not updated: $version" }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
