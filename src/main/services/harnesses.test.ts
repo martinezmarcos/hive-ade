@@ -109,7 +109,7 @@ describe('harnesses', () => {
     const { face: _, ...old } = INPUT
     const [one] = parseHarnesses([{ ...old, id: 'h-1' }])
     expect(one!.face).toEqual(faceFor('h-1'))
-    expect(parseHarnesses([{ ...INPUT, id: 'h-1', face: { ...BOT_FACES[1], body: 'cube' } }])[0]!.face).toEqual(faceFor('h-1'))
+    expect(parseHarnesses([{ ...INPUT, id: 'h-1', face: { ...BOT_FACES[1], animal: 'dragon' as never } }])[0]!.face).toEqual(faceFor('h-1'))
     expect(parseHarnesses([{ ...INPUT, id: 'h-1' }])[0]!.face).toEqual(BOT_FACES[0])
   })
 

@@ -1,25 +1,24 @@
-// The faces of bots. Drawn by Hive, so a face is only the names of its parts.
+// The faces of bots: animals drawn by Hive, so a face is only what it is made of.
 
-export const BOT_BODIES = ['cell', 'block', 'dome', 'round', 'capsule', 'drop', 'shield', 'bell'] as const
-export const BOT_EYES = ['dots', 'tall', 'happy', 'sleepy', 'wink', 'lens', 'scan', 'keen', 'spark'] as const
-export const BOT_TOPS = ['none', 'antenna', 'feelers', 'ears', 'headset', 'leaf', 'crown'] as const
-export const BOT_COLORS = ['#f2b134', '#f0785a', '#e8679f', '#9a7cf2', '#5f80f5', '#3fa9f0', '#2fb9a4', '#62b85f', '#c99a6b', '#8b97a9'] as const
+export const BOT_ANIMALS = ['cat', 'bear', 'fox', 'rabbit', 'frog', 'owl', 'penguin', 'bee', 'koala', 'dog', 'pig', 'octopus', 'chick', 'axolotl'] as const
+export const BOT_MOODS = ['calm', 'happy', 'curious', 'surprised', 'wink', 'sleepy', 'grumpy', 'proud'] as const
+export const BOT_COLORS = ['#f5b53d', '#f0763c', '#f290ab', '#e8679f', '#a27bf0', '#4f7fe0', '#3fa9f0', '#2fb9a4', '#6cc164', '#d99b5b', '#a98467', '#93a3b8'] as const
 
 export type BotFace = {
-  body: (typeof BOT_BODIES)[number]
-  eyes: (typeof BOT_EYES)[number]
-  top: (typeof BOT_TOPS)[number]
+  animal: (typeof BOT_ANIMALS)[number]
+  mood: (typeof BOT_MOODS)[number]
   /** #rrggbb. */
   color: string
 }
 
-const face = (body: BotFace['body'], eyes: BotFace['eyes'], top: BotFace['top'], color: number): BotFace => ({ body, eyes, top, color: BOT_COLORS[color]! })
-/** To choose from. Any part can be changed after. */
+const face = (animal: BotFace['animal'], mood: BotFace['mood'], color: string): BotFace => ({ animal, mood, color })
+/** One of each animal, to choose from. Any part can be changed after. */
 export const BOT_FACES: BotFace[] = [
-  face('cell', 'dots', 'feelers', 0), face('block', 'happy', 'antenna', 4), face('dome', 'lens', 'none', 1), face('round', 'wink', 'headset', 6),
-  face('capsule', 'scan', 'antenna', 3), face('drop', 'tall', 'none', 5), face('shield', 'keen', 'none', 9), face('bell', 'sleepy', 'leaf', 7),
-  face('block', 'spark', 'ears', 2), face('cell', 'lens', 'crown', 3), face('dome', 'happy', 'feelers', 8), face('round', 'tall', 'ears', 1)
+  face('cat', 'calm', '#f5b53d'), face('bear', 'calm', '#b9835a'), face('fox', 'wink', '#f0763c'), face('rabbit', 'calm', '#c9b3ea'), face('frog', 'happy', '#6cc164'),
+  face('owl', 'surprised', '#a98467'), face('penguin', 'calm', '#4f7fe0'), face('bee', 'happy', '#f7c52e'), face('koala', 'sleepy', '#93a3b8'), face('dog', 'curious', '#d99b5b'),
+  face('pig', 'proud', '#f290ab'), face('octopus', 'calm', '#a27bf0'), face('chick', 'surprised', '#ffd34d'), face('axolotl', 'happy', '#f59bb0')
 ]
+export const faceOf = (animal: BotFace['animal']): BotFace => BOT_FACES.find((f) => f.animal === animal)!
 
 /** Always the same one for the same text, for bots that never chose. */
 export function faceFor(seed: string): BotFace {
@@ -29,5 +28,5 @@ export function faceFor(seed: string): BotFace {
     // The low bits of short texts look alike.
     return from[((hash ^ (hash >>> 15)) >>> 0) % from.length]!
   }
-  return { body: pick('body', BOT_BODIES), eyes: pick('eyes', BOT_EYES), top: pick('top', BOT_TOPS), color: pick('color', BOT_COLORS) }
+  return { ...pick('animal', BOT_FACES), mood: pick('mood', ['calm', 'happy', 'curious', 'wink'] as const) }
 }
