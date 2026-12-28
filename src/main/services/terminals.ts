@@ -166,6 +166,8 @@ export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
   private readonly moving = new Set<string>()
+  /** What agents said while their terminal was starting. */
+  private readonly early = new Map<string, Signal>()
   private readonly opening = new Map<string, Promise<TerminalInfo>>()
   private leaving = false
   private looking: NodeJS.Timeout | null = null
@@ -279,9 +281,13 @@ export class Terminals {
   }
 
   /** What the agent says about itself wins over what its output suggests. */
-  private onSignal({ terminalId, state, sessionId, checks }: Signal): void {
+  private onSignal(signal: Signal): void {
+    const { terminalId, state, sessionId, checks } = signal
     const entry = this.known(terminalId)
-    if (!entry?.info.agent || entry.info.exitCode !== null || entry.dormant) return
+    if (!entry?.info.agent) return
+    // A quick one can speak before the host said that it started. What it said last is heard then.
+    if (entry.dormant && entry.starting) return void this.early.set(terminalId, signal)
+    if (entry.info.exitCode !== null || entry.dormant) return
     if (sessionId && sessionId !== entry.sessionId) {
       entry.sessionId = sessionId
       this.save()
@@ -437,7 +443,11 @@ export class Terminals {
   }
 
   private start(entry: Live, command?: string, prompt?: string, name?: string): Promise<void> {
-    entry.starting ??= this.spawn(entry, command, prompt, name).finally(() => (entry.starting = null))
+    entry.starting ??= this.spawn(entry, command, prompt, name).finally(() => {
+      entry.starting = null
+      const said = this.early.get(entry.info.id)
+      if (this.early.delete(entry.info.id)) this.onSignal(said!)
+    })
     return entry.starting
   }
 
