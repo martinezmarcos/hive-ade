@@ -537,15 +537,24 @@ p {
   max-width: 100%;
   align-self: stretch;
 }
+.tab-scroll > .scroll-viewport:is([data-before], [data-after]) {
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+  &[data-before] { --before: 22px; }
+  &[data-after] { --after: 22px; }
+}
 .tab-scroll .scroll-content {
   height: 100%;
   align-items: center;
+  /* Without it, the one under the pointer and the chosen one are drawn as one. */
+  gap: 4px;
 }
 .tab-item {
   flex: none;
   max-width: 190px;
   position: relative;
-  border-radius: 5px;
+  border-radius: 6px;
   height: 30px;
   color: var(--muted);
 }
