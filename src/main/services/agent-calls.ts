@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
-import { AGENT_IDS, HiveError, type Account, type AgentId, type HiveEvents } from '@shared/contract'
+import { AGENT_IDS, HiveError, type Account, type AgentId, type Harness, type HiveEvents } from '@shared/contract'
 import type { Emit } from './events'
 import { keepsAnswers } from './last-answer'
 import type { CalledAgent } from './terminals'
@@ -20,7 +20,11 @@ const MAX_ANSWER = 3_000
 const HELP = `Opens another coding agent in a pane beside this one.
 
   hive-agent <agent> [options] "what it has to do"
-  hive-agent list        the agents and accounts there are
+  hive-agent bot <name> "what it has to do"
+                         opens a bot of the user, with its own role and account
+  hive-agent list        the agents, accounts and bots there are
+  hive-agent tell <name> "more"
+                         goes on with one that is open and has finished
   hive-agent result <name> [--wait <minutes>] [--full]
                          waits until that agent is done, and prints what it answered
 
@@ -134,9 +138,16 @@ type Deps = {
   /** Those that are installed and turned on. */
   agents: () => Promise<AgentId[]>
   accounts: () => Promise<Account[]>
+  bots: {
+    find: (name: string, worktreeId: string) => Harness | null
+    /** Those that may work there. */
+    list: (worktreeId: string) => Harness[]
+  }
   terminals: {
     list: () => Promise<{ id: string; worktreeId: string; title: string; exitCode: number | null }[]>
-    openCalled: (input: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }) => Promise<{ id: string }>
+    openCalled: (input: { worktreeId: string; agentId: AgentId; accountId: string | null; harnessId?: string; name: string; prompt: string }) => Promise<{ id: string }>
+    /** False when it is in the box of the agent but was not sent. */
+    message: (id: string, worktreeId: string, text: string) => Promise<boolean>
     /** One that an agent opened in that worktree. */
     called: (worktreeId: string, name: string) => CalledAgent | null
   }
@@ -206,23 +217,35 @@ export class AgentCalls {
 
   async answer(caller: string, args: string[], socket = '', waiting = () => true): Promise<string> {
     if (!args.length || /^(-h|--help|help)$/.test(args[0]!)) return HELP
-    if (args[0] === 'list') return this.list()
+    if (args[0] === 'list') return this.list(caller)
+    if (args[0] === 'tell') return this.tell(caller, args.slice(1))
     if (args[0] === 'result') return this.result(caller, parseResult(args.slice(1)), waiting)
-    const call = parseCall(args)
+    const botName = args[0] === 'bot' ? args[1]?.trim() : undefined
+    if (args[0] === 'bot' && !botName) throw new HiveError('invalid', 'Say which bot: hive-agent bot <name> "what it has to do".')
     const open = (await this.deps.terminals.list()).filter((t) => t.exitCode === null)
     const from = open.find((t) => t.id === caller)
     if (!from) throw new HiveError('not-found', 'Hive does not know this terminal.')
+    const bot = botName === undefined ? null : this.deps.bots.find(botName, from.worktreeId)
+    if (botName !== undefined && !bot) {
+      const known = this.deps.bots.list(from.worktreeId).map((b) => b.name)
+      throw new HiveError('invalid', `There is no bot called ${botName} for this project.${known.length ? ` There are: ${known.join(', ')}.` : ''}`)
+    }
+    const call = bot ? { ...parseCall([bot.agentId, ...args.slice(2)]), name: bot.name } : parseCall(args)
+    if (bot && call.account) throw new HiveError('invalid', 'A bot has its own account.')
+    if (bot && !call.prompt) throw new HiveError('invalid', 'Say what it has to do.')
     const alive = [...this.opened].filter(([id]) => open.some((t) => t.id === id))
     this.opened = new Map(alive)
     if (alive.length >= MAX_OPEN) throw new HiveError('conflict', `Agents have ${MAX_OPEN} others open already. Close one first.`)
-    if (call.name && open.some((t) => t.title === call.name)) throw new HiveError('conflict', `There is already a terminal called ${call.name}.`)
+    // The user, or another agent, may be talking with the same bot. That is another conversation.
+    if (bot && open.some((t) => t.title === bot.name && this.opened.get(t.id) === caller)) throw new HiveError('conflict', `You opened ${bot.name} already. Go on with it: hive-agent tell '${bot.name}' "more".`)
+    if (!bot && call.name && open.some((t) => t.title === call.name)) throw new HiveError('conflict', `There is already a terminal called ${call.name}.`)
     let name = call.name
     for (let n = 1; !name; n++) if (!open.some((t) => t.title === `${call.agentId}-${n}`)) name = `${call.agentId}-${n}`
     const account = call.account === null ? null : await this.find(call.agentId, call.account)
     const report = call.agentId === 'claude' && !!call.prompt && canReport(socket)
     const readable = keepsAnswers(call.agentId)
     const prompt = call.prompt && readable ? `${call.prompt}\n\n${ending(report ? socket : null)}` : call.prompt
-    const { id } = await this.deps.terminals.openCalled({ worktreeId: from.worktreeId, agentId: call.agentId, accountId: account?.id ?? null, name, prompt })
+    const { id } = await this.deps.terminals.openCalled({ worktreeId: from.worktreeId, agentId: call.agentId, accountId: account?.id ?? null, name, prompt, ...(bot ? { harnessId: bot.id } : {}) })
     // After the last one it opened, so they stand in the order they came.
     const besideId = alive.filter(([, by]) => by === caller).at(-1)?.[0] ?? caller
     this.opened.set(id, caller)
@@ -268,11 +291,25 @@ export class AgentCalls {
     return found[0]
   }
 
-  private async list(): Promise<string> {
+  private async tell(caller: string, [name = '', ...words]: string[]): Promise<string> {
+    const text = words.join(' ').trim()
+    if (!name || !text) throw new HiveError('invalid', 'Say to whom and what: hive-agent tell <name> "more".')
+    const from = (await this.deps.terminals.list()).find((t) => t.id === caller)
+    if (!from) throw new HiveError('not-found', 'Hive does not know this terminal.')
+    const agent = this.deps.terminals.called(from.worktreeId, name)
+    if (!agent?.id || agent.state === 'exited') throw new HiveError('not-found', `No agent called ${name} is open here. Only those opened with hive-agent can be told more.`)
+    if (!(await this.deps.terminals.message(agent.id, from.worktreeId, text))) return `The message is in the pane of ${name}, but it was not sent. The user has to press Enter there.`
+    return `Sent to ${name}.${keepsAnswers(agent.agentId) ? ` To wait for its answer: hive-agent result '${name}'` : ''}`
+  }
+
+  private async list(caller: string): Promise<string> {
     const accounts = await this.deps.accounts()
-    return (await this.deps.agents()).map((id) => {
+    const from = (await this.deps.terminals.list()).find((t) => t.id === caller)
+    const bots = from ? this.deps.bots.list(from.worktreeId) : []
+    const agents = (await this.deps.agents()).map((id) => {
       const own = accounts.filter((a) => a.provider === id && a.status === 'signed-in')
       return [id, ...own.map((a) => `  --account '${a.label}'${a.active ? '  (in use)' : ''}`)].join('\n')
-    }).join('\n') || 'No agents are installed.'
+    })
+    return [agents.join('\n') || 'No agents are installed.', ...bots.map((b) => `bot '${b.name}'${b.description ? `  ${b.description}` : ''}`)].join('\n')
   }
 }

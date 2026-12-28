@@ -1,14 +1,15 @@
-import { BOT_FACES, HARNESS_PRESETS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type AgentState, type BotFace, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel, type TerminalInfo } from '@shared/contract'
+import { BOT_FACES, HARNESS_PRESETS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type AgentState, type BotAgent, type BotFace, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel, type TerminalInfo } from '@shared/contract'
 
-export function fittingHarnesses(harnesses: Harness[], projectId: string | undefined, claudeAvailable: boolean) {
-  return projectId && claudeAvailable ? harnesses.filter(h => h.projectId === null || h.projectId === projectId) : []
+/** `ready`: whether the agent of a bot is installed and on. */
+export function fittingHarnesses(harnesses: Harness[], projectId: string | undefined, ready: (agentId: BotAgent) => boolean) {
+  return projectId ? harnesses.filter(h => (h.projectId === null || h.projectId === projectId) && ready(h.agentId)) : []
 }
 
 export function harnessDraft(source?: HarnessInput | Harness, duplicate = false): HarnessInput {
-  const { name, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members } = source ?? {
-    name: '', face: BOT_FACES[0]!, description: '', projectId: null, instructions: '', model: null, accountId: null, canEdit: true, connectors: true, checks: '', retries: 3, members: []
+  const { name, agentId, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members } = source ?? {
+    name: '', agentId: 'claude', face: BOT_FACES[0]!, description: '', projectId: null, instructions: '', model: null, accountId: null, canEdit: true, connectors: true, checks: '', retries: 3, members: []
   }
-  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
+  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, agentId, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
 }
 
 /** Aliases that every Claude Code takes, for when it does not say which models it has. */
@@ -52,8 +53,21 @@ export function copyMember(source?: HarnessInput): HarnessMember {
   const { name, description, instructions, model, canEdit } = source ?? {
     name: '', description: '', instructions: '', model: null, canEdit: false
   }
-  return { name, description, instructions, model, canEdit }
+  return { botId: null, name, description, instructions, model, canEdit }
 }
+
+/** A bot of the user in a team. It is told apart by its id, so it changes there when it changes here. */
+export const linkMember = (bot: Harness): HarnessMember => ({ botId: bot.id, name: bot.name.slice(0, MAX_MEMBER_NAME), description: bot.description, instructions: '', model: null, canEdit: bot.canEdit })
+
+/** Why a bot cannot join a team, if it cannot. */
+export function linkError(bot: Harness, team: HarnessInput): string | undefined {
+  if (team.members.some(m => m.botId === bot.id)) return 'It is in the team.'
+  if (bot.projectId !== null && bot.projectId !== team.projectId) return 'It is for another project.'
+}
+
+/** Whether a bot works in a process of its own, beside the lead. `active` is the Claude login in use. */
+export const worksApart = (bot: Harness, team: HarnessInput, active: string | undefined) =>
+  bot.agentId !== 'claude' || (bot.accountId ?? active) !== (team.accountId ?? active) || bot.instructions.length > MAX_MEMBER_INSTRUCTIONS
 
 export const copyMemberError = (source: HarnessInput) =>
   source.instructions.length > MAX_MEMBER_INSTRUCTIONS ? `Instructions exceed ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
@@ -80,6 +94,6 @@ export function memberErrors(members: HarnessMember[], index: number) {
   return {
     name: !member.name.trim() ? 'Enter a name.' : !name ? 'Use a name with letters or numbers.' : member.name.trim().length > MAX_MEMBER_NAME ? `Use up to ${MAX_MEMBER_NAME} characters.` : members.some((other, i) => i < index && callName(other.name) === name) ? 'This name is already used.' : undefined,
     description: !member.description.trim() ? 'Say when to call it.' : member.description.trim().length > MAX_DESCRIPTION ? `Use up to ${MAX_DESCRIPTION} characters.` : undefined,
-    instructions: !member.instructions.trim() ? 'Enter instructions.' : member.instructions.trim().length > MAX_MEMBER_INSTRUCTIONS ? `Use up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
+    instructions: member.botId !== null ? undefined : !member.instructions.trim() ? 'Enter instructions.' : member.instructions.trim().length > MAX_MEMBER_INSTRUCTIONS ? `Use up to ${MAX_MEMBER_INSTRUCTIONS} characters.` : undefined
   }
 }

@@ -54,7 +54,8 @@ it.each([
 })
 
 it('chooses an agent or a harness, and leaves behind the harness of another project', () => {
-  for (const value of ['agent:codex', 'harness:h-1']) expect(workerOf(chooseWorker(value))).toBe(value)
+  for (const value of ['agent:codex', 'harness:h-1']) expect(workerOf(chooseWorker(value, []))).toBe(value)
+  expect(chooseWorker('harness:h-1', [{ id: 'h-1', agentId: 'codex' }])).toEqual({ agentId: 'codex', harnessId: 'h-1' })
   const harnesses = [{ id: 'own', projectId: 'p' }, { id: 'any', projectId: null }] as Harness[]
   const to = { id: 'q', isGitRepo: false }
   expect(inProject(card('a', { harnessId: 'own' }), to, harnesses)).toMatchObject({ projectId: 'q', harnessId: null, place: 'checkout' })

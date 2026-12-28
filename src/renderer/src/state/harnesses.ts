@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Harness } from '@shared/contract'
+import type { BotAgent, Harness } from '@shared/contract'
 import { hive } from '../api'
 import { watchSnapshot, type LoadFailure } from './snapshot'
 import type { useData } from './data'
@@ -22,9 +22,11 @@ export function connectHarnesses() {
   )
 }
 
+export const agentReady = ({ agents, settings }: Pick<ReturnType<typeof useData.getState>, 'agents' | 'settings'>) => (id: BotAgent) => settings.agents[id].enabled && agents.some(a => a.id === id && !!a.binaryPath)
+
 export function harnessesFor(worktreeId: string | undefined, harnesses: Harness[], { projects, agents, settings }: ReturnType<typeof useData.getState>) {
   const project = projects.find(p => p.worktrees.some(w => w.id === worktreeId))
-  return fittingHarnesses(harnesses, project?.id, settings.agents.claude.enabled && agents.some(a => a.id === 'claude' && !!a.binaryPath))
+  return fittingHarnesses(harnesses, project?.id, agentReady({ agents, settings }))
 }
 
 /** Where a bot starts when it has no conversation: here when it may, or else in its own project. */

@@ -14,7 +14,7 @@ import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { Harnesses } from './harnesses'
 import type { JsonFile } from './json-file'
-import { hasClaudeConversation, lastAnswer } from './last-answer'
+import { hasConversation, lastAnswer } from './last-answer'
 import type { Accounts } from './accounts/accounts'
 import { loginShell, type Env } from './shell-env'
 import type { ClosedTerminals, State, Talks, TerminalRecord } from './state'
@@ -99,7 +99,7 @@ type Live = {
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
 
 /** `answer` is null until it ends a turn. */
-export type CalledAgent = { agentId: AgentId; state: AgentState; answer: () => Promise<string | null> }
+export type CalledAgent = { /** Of its terminal, while it is open. */ id: string | null; agentId: AgentId; state: AgentState; answer: () => Promise<string | null> }
 
 type Deps = {
   store: JsonFile<State>
@@ -339,6 +339,8 @@ export class Terminals {
       : entry.codex && !entry.sessionId ? await newestCodexConversation(entry.codex.home, entry.info.cwd, entry.codex.since, taken).catch(() => null) : null
     if (!id || id === entry.sessionId) return
     entry.sessionId = id
+    // Codex has none before the first message.
+    this.rememberTalk(entry)
     this.save()
   }
 
@@ -460,8 +462,8 @@ export class Terminals {
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
-    const harness = entry.harnessId && this.deps.harnesses ? this.deps.harnesses.launch(entry.harnessId, info.id) : null
-    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, args: this.deps.signals?.args(info.agent.id, harness?.settings) ?? [], over: harness?.args ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
+    const harness = entry.harnessId && this.deps.harnesses ? this.deps.harnesses.launch(entry.harnessId, info.id, info.agent?.accountId ?? null) : null
+    const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, readOnly: info.agent.id === 'codex' && !!harness?.readOnly, args: this.deps.signals?.args(info.agent.id, harness?.settings) ?? [], over: harness?.args ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
     const program = resolveCommand(launch.file, launch.args, launch.env)
     if (info.agent) info.agent = { ...info.agent, accountId: launch.accountId }
     if (info.agent && entry.sessionId) entry.resumedAt = Date.now()
@@ -697,8 +699,8 @@ export class Terminals {
   }
 
   /** One that another agent asked for. */
-  openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
-    this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
+  openCalled = ({ name, accountId, harnessId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; harnessId?: string | undefined; name: string; prompt: string }): Promise<TerminalInfo> =>
+    this.create({ ...input, cols: 80, rows: 24, task: true, ...(accountId ? { accountId } : {}), ...(harnessId ? { harnessId } : {}) }, name)
 
   private rememberTalk({ harnessId, sessionId, info, task }: Live): void {
     const { talks } = this.deps
@@ -723,7 +725,8 @@ export class Terminals {
     // The one it last wrote in, and else the newest.
     const found = open.find((entry) => talk && entry.sessionId === talk.sessionId) ?? open.at(-1)
     if (found) return { ...found.info }
-    const size = { agentId: 'claude', harnessId: id, cols: 80, rows: 24 } as const
+    const { agentId } = this.deps.harnesses?.find(id) ?? { agentId: 'claude' as const }
+    const size = { agentId, harnessId: id, cols: 80, rows: 24 } as const
     const last = talk && (await this.talkThere(id, talk))
     if (last) return this.create({ ...size, worktreeId: talk.worktreeId, ...(last.accountId ? { accountId: last.accountId } : {}) }, undefined, talk.sessionId)
     if (!worktreeId) throw new HiveError('invalid', 'Select a worktree for it to work in.')
@@ -739,9 +742,10 @@ export class Terminals {
       return null
     }
     // The account of the bot wins. Without one, that of the conversation while Hive has it.
-    const login = this.deps.accounts?.forAgent('claude', harness?.accountId ?? accountId) ?? null
-    const env = { ...(await this.deps.env), ...this.deps.settings().agents.claude.env, ...login?.env }
-    return (await hasClaudeConversation(sessionId, env)) ? { accountId: login?.id ?? null } : null
+    const agentId = harness?.agentId ?? 'claude'
+    const login = this.deps.accounts?.forAgent(agentId, harness?.accountId ?? accountId) ?? null
+    const env = { ...(await this.deps.env), ...this.deps.settings().agents[agentId].env, ...login?.env }
+    return (await hasConversation(agentId, sessionId, env)) ? { accountId: login?.id ?? null } : null
   }
 
   /** One that another agent opened, by its name. The newest, also after it was closed. */
@@ -750,7 +754,7 @@ export class Terminals {
     if (!entry) return null
     const { id } = entry.info.agent!
     return {
-      agentId: id, state: this.live.has(entry.info.id) ? entry.info.agent!.state : 'exited',
+      id: this.live.has(entry.info.id) ? entry.info.id : null, agentId: id, state: this.live.has(entry.info.id) ? entry.info.agent!.state : 'exited',
       answer: async () => {
         await this.learnConversation(entry)
         if (!entry.sessionId) return null
@@ -768,7 +772,7 @@ export class Terminals {
     const kept = harnessId ?? (before?.info.agent?.id === agentId ? before?.harnessId : null)
     const harness = kept ? this.deps.harnesses?.find(kept) : null
     if (kept && !harness) throw new HiveError('not-found', 'That bot no longer exists.')
-    if (harness && agentId !== 'claude') throw new HiveError('invalid', 'Bots work with Claude Code only.')
+    if (harness && agentId !== harness.agentId) throw new HiveError('invalid', `${harness.name} works with ${this.deps.agents.nameOf(harness.agentId)}.`)
     if (harness?.projectId && harness.projectId !== worktree.projectId) throw new HiveError('invalid', `${harness.name} is for another project.`)
     const called = name !== undefined || (before?.called ?? false)
     const asked = accountId ?? harness?.accountId ?? null

@@ -42,7 +42,7 @@ export function SidebarBots() {
             <button onClick={() => run(openBot(bot))}>Continue</button>
             <button disabled={!harnessesFor(placeForBot(bot) ?? undefined, [bot], useData.getState()).length} onClick={() => {
               showView('work')
-              run(addTerminal(placeForBot(bot)!, 'claude', { harnessId: bot.id }))
+              run(addTerminal(placeForBot(bot)!, bot.agentId, { harnessId: bot.id }))
             }}>New conversation</button>
             <button onClick={() => showView('harnesses')}>All bots</button>
           </>)}>

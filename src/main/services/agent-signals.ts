@@ -50,7 +50,7 @@ const CLAUDE_HOOKS = {
 }
 /** What a harness adds. Its `stop` says the turn is done in place of the usual hook, because the turn may go on. */
 export type HarnessSettings = {
-  start: string | null; stop: string | null; deny: string[]
+  start: string | null; stop: string | null; deny: string[]; allow: string[]
   /** When one of these subagents ends, before its answer reaches the lead. */
   members: { stop: string; names: string[] } | null
 }
@@ -62,7 +62,7 @@ const claudeSettings = (harness?: HarnessSettings): string => JSON.stringify({
     ...(harness?.stop && { Stop: [command(harness.stop, CHECKS_TIMEOUT_S)] }),
     ...(harness?.members && { SubagentStop: [{ matcher: harness.members.names.join('|'), ...command(harness.members.stop, CHECKS_TIMEOUT_S) }] })
   },
-  ...(harness?.deny.length && { permissions: { deny: harness.deny } })
+  ...((harness?.deny.length || harness?.allow.length) && { permissions: { ...(harness.deny.length && { deny: harness.deny }), ...(harness.allow.length && { allow: harness.allow }) } })
 })
 
 /** Codex says these through the terminal. Any other notice is the end of a turn. */

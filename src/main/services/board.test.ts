@@ -247,7 +247,7 @@ describe('a card', () => {
     const { board, add } = setup()
     await expect(add({ title: '  ' })).rejects.toMatchObject({ code: 'invalid' })
     await expect(add({ title: 'x'.repeat(201) })).rejects.toMatchObject({ message: expect.stringContaining('200') })
-    await expect(add({ agentId: 'codex', harnessId: 'h' })).rejects.toMatchObject({ code: 'invalid' })
+    await expect(add({ agentId: 'opencode', harnessId: 'h' })).rejects.toMatchObject({ code: 'invalid' })
     const { id } = await add()
     await expect(board.api.move(id, 'nowhere' as 'todo', null)).rejects.toMatchObject({ code: 'invalid' })
     await expect(board.api.move('gone', 'todo', null)).rejects.toMatchObject({ code: 'not-found' })

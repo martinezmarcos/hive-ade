@@ -106,7 +106,7 @@ describe('automations', () => {
     const { id } = await automations.api.save(null, input({ harnessId: 'h-1' }))
     await automations.api.run(id)
     expect(started).toMatchObject([{ agentId: 'claude', harnessId: 'h-1', task: true }])
-    await expect(automations.api.save(null, input({ agentId: 'codex', harnessId: 'h-1' }))).rejects.toMatchObject({ code: 'invalid' })
+    await expect(automations.api.save(null, input({ agentId: 'opencode', harnessId: 'h-1' }))).rejects.toMatchObject({ code: 'invalid' })
     const { harnessId: _, ...old } = store.value.automations[0]!
     expect(parseAutomations({ automations: [old], runs: [] }).automations).toMatchObject([{ id, harnessId: null }])
   })

@@ -54,9 +54,9 @@ export const canStart = (terminal: TerminalInfo | undefined) => !terminal || ter
 
 /** Agents and harnesses share one list, so a choice says which kind it is. */
 export const workerOf = ({ agentId, harnessId }: Pick<CardInput, 'agentId' | 'harnessId'>) => harnessId ? 'harness:' + harnessId : 'agent:' + agentId
-export function chooseWorker(value: string): Pick<CardInput, 'agentId' | 'harnessId'> {
+export function chooseWorker(value: string, bots: Pick<Harness, 'id' | 'agentId'>[]): Pick<CardInput, 'agentId' | 'harnessId'> {
   const id = value.slice(value.indexOf(':') + 1)
-  return value.startsWith('harness:') ? { agentId: 'claude', harnessId: id } : { agentId: id as CardInput['agentId'], harnessId: null }
+  return value.startsWith('harness:') ? { agentId: bots.find(b => b.id === id)?.agentId ?? 'claude', harnessId: id } : { agentId: id as CardInput['agentId'], harnessId: null }
 }
 /** A harness for one project does not go with the card to another. */
 export const inProject = <T extends Pick<CardInput, 'projectId' | 'place' | 'harnessId'>>(card: T, project: { id: string; isGitRepo: boolean }, harnesses: Harness[]): T => ({

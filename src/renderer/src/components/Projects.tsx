@@ -195,7 +195,7 @@ export function Projects({ active }: { active?: string }) {
                           key={t.id}
                           className={'session-link ' + (t.agent?.state ?? '')}
                           aria-current={t.id === activeTerminal}
-                          title={(t.harness ? t.harness.name + ' · Claude Code · ' : '') + identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (checksLabel(t.checks) ?? t.agent?.state ?? identity.name))}
+                          title={(t.harness ? t.harness.name + ' · ' + (agents.find(a => a.id === identity.agent)?.name ?? '') + ' · ' : '') + identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (checksLabel(t.checks) ?? t.agent?.state ?? identity.name))}
                           onClick={() => run(showSession(w.id, t.id))}
                         >
                           {t.checks !== 'running' && <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />}

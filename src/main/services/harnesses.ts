@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { BOT_PIECES, faceFor, HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
+import { BOT_AGENTS, BOT_PIECES, faceFor, HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type BotAgent, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
 import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
@@ -11,14 +11,18 @@ import type { Env } from './shell-env'
 // It becomes an argument, where a leading dash would be a flag.
 const model = z.string().trim().regex(/^[\w@][\w.:@/[\]-]{0,99}$/).nullable()
 /** How the lead calls a member. */
-const callName = (name: string): string => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const callName = (name: string): string => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const member = z.object({
+  // Saved before bots could join a team, it has none.
+  botId: z.string().min(1).max(200).nullable().default(null),
   name: z.string().trim().min(1).max(MAX_MEMBER_NAME).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(MAX_DESCRIPTION),
-  instructions: z.string().trim().min(1).max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
-})
+  instructions: z.string().trim().max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
+}).refine((one) => one.botId !== null || one.instructions !== '', { path: ['instructions'] })
 const face = z.object({ piece: z.enum(BOT_PIECES), color: z.string().regex(/^#[\da-f]{6}$/i) })
 const input = z.object({
   face,
+  // Saved before there were bots of Codex, it is Claude Code.
+  agentId: z.enum(BOT_AGENTS).default('claude'),
   name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
   // Saved before it could be chosen, it has none.
   model, accountId: z.string().min(1).max(200).nullable().default(null),
@@ -119,9 +123,17 @@ say working
 exit 2
 `
 
+/** `apart`: it needs a process of its own, so the lead calls it with `hive-agent`. */
+type Mate = HarnessMember & { apart: boolean }
+
 /** The same for every team, so that instructions only have to say what each one is for. */
-const leading = (members: HarnessMember[]): string => `You lead a team. Its members, that you call with the Agent tool:
-${members.map((one) => `- ${callName(one.name)}${one.canEdit ? ' (edits files)' : ''}: ${one.description}`).join('\n')}
+const leading = (members: Mate[]): string => `You lead a team. Its members:
+${members.map((one) => `- ${one.apart ? `'${one.name}' (in its own pane${one.canEdit ? ', edits files' : ''})` : `${callName(one.name)}${one.canEdit ? ' (edits files)' : ''}`}: ${one.description}`).join('\n')}
+${members.some((one) => !one.apart) ? '\nCall them with the Agent tool.' : ''}${members.some((one) => one.apart) ? `
+Those in their own pane are other agents, that you call with commands:
+- hive-agent bot '<name>' 'what it has to do' opens it.
+- hive-agent result '<name>' --wait 60 waits until it is done and prints its answer. Run it in the background and go on.
+- hive-agent tell '<name>' 'more' goes on with one that is open. Then ask for its result again.` : ''}
 
 How the team works:
 - You are in charge, and you can do everything yourself. Do small things alone: each call costs time and tokens.
@@ -149,9 +161,10 @@ type Deps = {
   dir: string
   emit: Emit
   hasProject: (id: string) => boolean
-  /** Of Claude Code. */
-  hasAccount: (id: string) => boolean
+  hasAccount: (agentId: BotAgent, id: string) => boolean
   inUse: (id: string) => boolean
+  /** The login that an agent runs with when nothing else is asked. */
+  activeAccount: (agentId: BotAgent) => string | null
   models: HiveApi['harnesses']['models']
   open: HiveApi['harnesses']['open']
   removed: (id: string) => void
@@ -169,18 +182,50 @@ export class Harnesses {
 
   find = (id: string): Harness | null => this.deps.store.value.find((h) => h.id === id) ?? null
 
-  launch(id: string, terminalId: string): { args: string[]; env: Env; settings: HarnessSettings } {
+  /** Members as they are now. Those with another login, of another agent, or with too much to say for a command line go apart. */
+  private team({ accountId, members }: Harness, running: string | null): Mate[] {
+    const active = this.deps.activeAccount('claude')
+    const own = running ?? accountId ?? active
+    const names = new Set<string>()
+    return members.map((one) => {
+      const bot = one.botId === null ? null : this.find(one.botId)
+      const { name, instructions, model, canEdit } = bot ?? one
+      // Two bots may have been given the same name since.
+      let called = name
+      for (let n = 2; names.has(callName(called)); n++) called = `${name} ${n}`
+      names.add(callName(called))
+      const apart = !!bot && (bot.agentId !== 'claude' || (bot.accountId ?? active) !== own || instructions.length > MAX_MEMBER_INSTRUCTIONS)
+      return { ...one, name: apart ? name : called, instructions, model, canEdit, apart }
+    })
+  }
+
+  /** A bot by its name, as an agent writes it. Teams are not called: their lead would call others in turn. */
+  byName(name: string, projectId: string): Harness | null {
+    const fits = this.deps.store.value.filter((h) => !h.members.length && (h.projectId === null || h.projectId === projectId))
+    return fits.find((h) => h.name.toLowerCase() === name.trim().toLowerCase()) ?? fits.find((h) => callName(h.name) === callName(name)) ?? null
+  }
+  callable = (projectId: string): Harness[] => this.deps.store.value.filter((h) => !h.members.length && (h.projectId === null || h.projectId === projectId))
+
+  /** `accountId`: the login its terminal runs with. */
+  launch(id: string, terminalId: string, accountId: string | null = null): { args: string[]; env: Env; settings: HarnessSettings; readOnly: boolean } {
     const found = this.find(id)
     // Without it, one that must not edit would come back able to.
     if (!found) throw new HiveError('not-found', 'The bot of this terminal no longer exists.')
-    const { name, instructions, model, canEdit, connectors, checks, retries, members } = found
+    const { name, agentId, instructions, model, canEdit, connectors, checks, retries } = found
+    const mates = this.team(found, accountId)
+    const members = mates.filter((one) => !one.apart)
     const about = [
       `The user started you in Hive with a role of their own, "${name}". Its instructions:`,
       instructions,
-      ...(members.length ? [leading(members)] : []),
+      ...(mates.length ? [leading(mates)] : []),
       ...(connectors ? [] : ['You start without the MCP servers of the user. If the task needs one, tell them to turn on "Use my connectors" in this bot, under Bots in Hive.']),
       ...(checks ? [`When you end a turn that changed files, Hive runs these commands and gives you back what fails, so there is no need to run them all yourself before that:\n${checks}`] : [])
     ].join('\n\n')
+    if (agentId === 'codex') return {
+      // A text in JSON is one in TOML too.
+      args: ['-c', `developer_instructions=${JSON.stringify(about)}`, ...(model ? ['--model', model] : []), ...(canEdit ? [] : ['--sandbox', 'read-only'])],
+      env: {}, settings: { start: null, stop: null, deny: [], allow: [], members: null }, readOnly: !canEdit
+    }
     const editors = canEdit ? members.filter((one) => one.canEdit).map((one) => callName(one.name)) : []
     const team = Object.fromEntries(members.map((one) => [callName(one.name), {
       description: one.description, prompt: `${one.instructions}\n\n${ENDING}`, ...(one.model && { model: one.model }),
@@ -194,13 +239,28 @@ export class Harnesses {
         start: checks ? `sh ${quote(this.script)} start` : null, stop: checks ? `sh ${quote(this.script)} stop` : null,
         // A rule and not a flag: it also holds with full access.
         deny: canEdit ? [] : EDITING,
+        // The user put them in the team, so calling them is not asked again.
+        allow: mates.some((one) => one.apart) ? ['bot', 'result', 'tell'].map((word) => `Bash(hive-agent ${word} *)`) : [],
         members: checks && editors.length ? { stop: `sh ${quote(this.script)} member`, names: editors } : null
-      }
+      },
+      readOnly: !canEdit
     }
   }
 
   forget(terminalId: string): void {
     for (const name of readdirSync(this.deps.dir)) if (name.startsWith(`${terminalId}.`)) rmSync(join(this.deps.dir, name), { force: true })
+  }
+
+  private teamOf = (id: string | null): Harness | undefined => id === null ? undefined : this.deps.store.value.find((h) => h.members.some((one) => one.botId === id))
+
+  /** What a bot says of itself is not kept in the team, or it would get old there. */
+  private linked(one: HarnessMember, teamId: string | null, projectId: string | null): HarnessMember {
+    if (one.botId === null) return one
+    const bot = this.find(one.botId)
+    if (!bot || bot.id === teamId) throw new HiveError('invalid', `The bot of ${one.name} no longer exists. Take it out of the team.`)
+    if (bot.members.length) throw new HiveError('invalid', `${bot.name} is a team, and a team cannot join another one.`)
+    if (bot.projectId !== null && bot.projectId !== projectId) throw new HiveError('invalid', `${bot.name} is for another project.`)
+    return { botId: bot.id, name: bot.name.slice(0, MAX_MEMBER_NAME), description: one.description, instructions: '', model: null, canEdit: bot.canEdit }
   }
 
   private set(harnesses: Harness[]): void {
@@ -223,14 +283,21 @@ export class Harnesses {
       const before = id === null ? null : this.find(id)
       if (id !== null && !before) throw new HiveError('not-found', 'That bot no longer exists.')
       if (projectId && projectId !== before?.projectId && !this.deps.hasProject(projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
-      if (accountId && accountId !== before?.accountId && !this.deps.hasAccount(accountId)) throw new HiveError('not-found', 'That account is no longer here.')
-      const saved: Harness = { ...parsed.data, id: id ?? `h-${randomUUID()}` }
+      const { agentId } = parsed.data
+      if (accountId && (accountId !== before?.accountId || agentId !== before.agentId) && !this.deps.hasAccount(agentId, accountId)) throw new HiveError('not-found', 'That account is no longer here.')
+      const only = agentId === 'claude' ? {} : { model: null, checks: '', connectors: true }
+      const saved: Harness = { ...parsed.data, ...only, members: parsed.data.members.map((one) => this.linked(one, id, projectId)), id: id ?? `h-${randomUUID()}` }
+      if (saved.members.length && agentId !== 'claude') throw new HiveError('invalid', 'Only Claude Code can lead a team.')
+      if (saved.members.length && this.teamOf(id)) throw new HiveError('invalid', `${saved.name} is in the team ${this.teamOf(id)!.name}, so it cannot lead another one.`)
+      if (new Set(saved.members.map((one) => callName(one.name))).size !== saved.members.length) throw new HiveError('invalid', 'Two members have the same name.')
       this.set(before ? this.deps.store.value.map((h) => (h.id === id ? saved : h)) : [...this.deps.store.value, saved])
       return saved
     },
     remove: async (id) => {
       if (!this.find(id)) throw new HiveError('not-found', 'That bot no longer exists.')
       if (this.deps.inUse(id)) throw new HiveError('conflict', 'This bot has an open terminal. Close it first.')
+      const team = this.teamOf(id)
+      if (team) throw new HiveError('conflict', `This bot is in the team ${team.name}. Take it out first.`)
       this.set(this.deps.store.value.filter((h) => h.id !== id))
       this.deps.removed(id)
     },

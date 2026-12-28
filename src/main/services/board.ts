@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
-  AGENT_IDS, BOARD_COLUMNS, cardLead, cardOverlaps, cardPull, columnAfter, firstIn, HiveError, INBOX_PROVIDERS, isOpenWork, itemPrompt, MAX_CARD_NOTES, MAX_CARD_TITLE, moveCard,
+  AGENT_IDS, BOARD_COLUMNS, BOT_AGENTS, cardLead, cardOverlaps, cardPull, columnAfter, firstIn, HiveError, INBOX_PROVIDERS, isOpenWork, itemPrompt, MAX_CARD_NOTES, MAX_CARD_TITLE, moveCard,
   type AgentState, type BoardColumn, type Card, type CardOverlap, type HiveApi, type InboxDetail, type Project, type PullRequest, type Settings, type TerminalInfo, type Worktree
 } from '@shared/contract'
 import type { Emit } from './events'
@@ -193,7 +193,7 @@ export class Board {
           : long && issue.path[0] === 'notes' ? `The notes can have up to ${MAX_CARD_NOTES} characters.` : 'Give it a title and a project.')
       }
       const { data } = parsed
-      if (data.harnessId && data.agentId !== 'claude') throw new HiveError('invalid', 'Bots work with Claude Code only.')
+      if (data.harnessId && !(BOT_AGENTS as readonly string[]).includes(data.agentId)) throw new HiveError('invalid', 'Bots work with Claude Code and Codex only.')
       const before = id === null ? null : this.find(id)
       if (before?.projectId !== data.projectId && !this.deps.project(data.projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       if (before) {

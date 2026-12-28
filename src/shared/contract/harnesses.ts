@@ -16,10 +16,10 @@ export const MAX_CHECKS = 4_000
 export type HarnessPreset = { id: string; input: HarnessInput }
 
 const preset = (id: string, piece: BotPiece, name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
-  id, input: { name, face: faceOf(piece), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
+  id, input: { name, agentId: 'claude', face: faceOf(piece), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
 })
 
-const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ name, description, instructions, model: null, canEdit: false, ...rest })
+const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ botId: null, name, description, instructions, model: null, canEdit: false, ...rest })
 
 /** With members, they are teams. How a team works together is told by Hive to each one, so it is not repeated here. */
 export const HARNESS_PRESETS: HarnessPreset[] = [

@@ -1,16 +1,17 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { useEffect, useRef, useState } from 'react'
-import { HARNESS_PRESETS, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
+import { BOT_AGENTS, HARNESS_PRESETS, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type BotAgent, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { accountOptions, harnessAccounts } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
 import { useData } from '../state/data'
-import { checkCount, copyMember, copyMemberError, draftChanged, freshFace, harnessDraft, isTeam, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS } from '../state/harnessRules'
-import { harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harnesses'
+import { checkCount, copyMember, draftChanged, freshFace, linkError, linkMember, harnessDraft, isTeam, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS, worksApart } from '../state/harnessRules'
+import { agentReady, harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
 import { showView } from '../state/view'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
+import { AgentMark } from './AgentMark'
 import { BotFace } from './BotFace'
 import { FacePicker } from './FacePicker'
 import { HarnessGuide } from './HarnessGuide'
@@ -44,7 +45,7 @@ export function Harnesses() {
   const accounts = useAccounts(s => s.accounts)
   const activeId = accounts.find(a => a.provider === 'claude' && a.active)?.id
   const accountId = editing ? draft.accountId : null
-  const accountList = accountOptions(accounts, draft.accountId)
+  const accountList = accountOptions(accounts, draft.accountId, draft.agentId)
   // Each account has its own. The aliases are there when it cannot say, and they work.
   useEffect(() => {
     let current = true
@@ -104,6 +105,8 @@ export function Harnesses() {
     setAsking(false)
     if (answer) await perform(async () => { await hive.harnesses.remove(h.id) })
   }
+  const ready = agentReady(state)
+  const codex = draft.agentId === 'codex'
   const choosing = !editing && (presets || !shown.length)
   const set = (patch: Partial<HarnessInput>) => setDraft(d => ({ ...d, ...patch }))
   return <main className="view harness-view" aria-label="Bots" onKeyDown={e => {
@@ -163,48 +166,59 @@ export function Harnesses() {
             <label>Instructions<textarea rows={12} required maxLength={MAX_INSTRUCTIONS} value={draft.instructions} onChange={e => set({ instructions: e.target.value })} />
               {draft.instructions.length >= MAX_INSTRUCTIONS * 0.9 && <small className="view-note">{draft.instructions.length} / {MAX_INSTRUCTIONS}</small>}
             </label>
+            {!editing.team && (ready('codex') || codex) && <fieldset><legend>Agent</legend>
+              <Choice label="Agent" value={draft.agentId} options={BOT_AGENTS.map(id => ({ value: id, label: state.agents.find(a => a.id === id)?.name ?? id, icon: <AgentMark agent={id} size={14} /> }))}
+                onChange={id => set({ agentId: id as BotAgent, accountId: null, ...(id === 'claude' ? {} : { model: null, checks: '', connectors: true }) })} />
+              {codex && <p className="view-note">It uses the model and the connectors of your Codex. Checks are only for Claude Code.</p>}
+            </fieldset>}
             {!!accountList.length && <fieldset><legend>Account</legend>
               <Choice label="Account" value={draft.accountId ?? ''} options={accountList} onChange={id => set({ accountId: id || null })} />
-              {!!draft.members.length && <p className="view-note">The whole team works with it.</p>}
+              {!!draft.members.length && <p className="view-note">The members written here work with it too. Your bots keep their own.</p>}
             </fieldset>}
-            <fieldset><legend>Model</legend>
+            {!codex && <fieldset><legend>Model</legend>
               <Choice label="Model" value={draft.model ?? ''} options={modelOptions(models, draft.model, 'The usual one')} onChange={model => set({ model: model || null })} />
-            </fieldset>
+            </fieldset>}
             <fieldset><legend>Can edit files</legend>
               <Toggle label="Can edit files" on={draft.canEdit} onChange={canEdit => set({ canEdit })} />
-              {!draft.canEdit && <p className="view-note">It can still run commands, and those can write files.</p>}
+              {!draft.canEdit && <p className="view-note">{codex ? 'Codex keeps its commands from writing files too.' : 'It can still run commands, and those can write files.'}</p>}
             </fieldset>
-            <fieldset><legend>Use my connectors</legend>
+            {!codex && <fieldset><legend>Use my connectors</legend>
               <Toggle label="Use my connectors" on={draft.connectors} onChange={connectors => set({ connectors })} />
               <p className="view-note">Your MCP servers, such as Gmail or a browser. Turn them off for work that only needs the code: it starts sooner and spends fewer tokens.</p>
-            </fieldset>
+            </fieldset>}
             {editing.team && <fieldset className="harness-team"><legend>Team</legend>
               <p className="view-note">{'What you set above is for the lead. It talks with you, calls the others when it helps, and can do everything itself.'}</p>
-              {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
+              {!draft.canEdit && !!draft.members.length && <p className="view-note">The members written here cannot edit, because the lead cannot. Your bots that work beside it keep their own limits.</p>}
               {!!draft.members.length && <div className="harness-tree">
               <div className="harness-lead"><BotFace face={draft.face} size={20} /><strong>{draft.name.trim() || 'New team'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Usual model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
               {draft.members.map((member, index) => {
                 const errors = validateMembers ? memberErrors(draft.members, index) : null
                 const expanded = memberOpen === index
+                const bot = member.botId === null ? undefined : harnesses.find(h => h.id === member.botId)
+                const apart = !!bot && worksApart(bot, draft, activeId)
+                const { model: usedModel, canEdit: mayEdit } = bot ?? member
+                const login = bot && (bot.accountId ? harnessAccounts(accounts, bot)[0]!.label : undefined)
                 return <div className="harness-member" key={index}>
                   <button type="button" className="harness-member-row" data-member-row={index} aria-expanded={expanded}
                     onClick={() => setMemberOpen(expanded ? null : index)}>
-                    <span className="harness-member-text"><strong>{member.name || 'New member'}</strong>{!expanded && <small>{member.description}</small>}
+                    {bot && <BotFace face={bot.face} size={20} />}
+                    <span className="harness-member-text"><strong>{bot?.name ?? (member.name || 'New member')}</strong>{!expanded && <small>{member.description}</small>}
                       {!expanded && errors && Object.values(errors).some(Boolean) && <small className="form-error">Needs attention</small>}
                     </span>
-                    <span className="harness-tags"><span>{member.model ? modelName(models, member.model) : 'Lead’s model'}</span>{(!draft.canEdit || !member.canEdit) && <span>Read only</span>}</span>
+                    <span className="harness-tags">{bot?.agentId === 'codex' ? <span>Codex</span> : <span>{usedModel ? modelName(models, usedModel) : apart ? 'Usual model' : 'Lead’s model'}</span>}{login && <span>{login}</span>}{(!mayEdit || (!draft.canEdit && !apart)) && <span>Read only</span>}</span>
                     <Icon name="down" size={13} />
                   </button>
                   {expanded && <div className="harness-member-edit" data-member-edit={index}>
-                    <label>Name<input data-member-name={index} maxLength={MAX_MEMBER_NAME} value={member.name} aria-invalid={!!errors?.name} aria-describedby={errors?.name ? `member-${index}-name-error` : undefined}
+                    {member.botId !== null && <p className="view-note">{!bot ? 'This bot was removed. Take it out of the team.' : `One of your bots. ${apart ? 'It works in a pane of its own, with its own account.' : 'It works inside the lead.'} What you change in ${bot.name} changes here too.`}</p>}
+                    {member.botId === null && <label>Name<input data-member-name={index} maxLength={MAX_MEMBER_NAME} value={member.name} aria-invalid={!!errors?.name} aria-describedby={errors?.name ? `member-${index}-name-error` : undefined}
                       onChange={e => updateMember(index, { name: e.target.value })} />
                       {errors?.name && <small id={`member-${index}-name-error`} className="form-error">{errors.name}</small>}
-                    </label>
-                    <label>When to call it<input maxLength={MAX_DESCRIPTION} value={member.description} aria-invalid={!!errors?.description} aria-describedby={errors?.description ? `member-${index}-description-error` : undefined}
+                    </label>}
+                    <label>When to call it<input {...(member.botId !== null ? { 'data-member-name': index } : {})} maxLength={MAX_DESCRIPTION} value={member.description} aria-invalid={!!errors?.description} aria-describedby={errors?.description ? `member-${index}-description-error` : undefined}
                       onChange={e => updateMember(index, { description: e.target.value })} />
                       {errors?.description && <small id={`member-${index}-description-error`} className="form-error">{errors.description}</small>}
                     </label>
-                    <label>Instructions<textarea rows={6} maxLength={MAX_MEMBER_INSTRUCTIONS} value={member.instructions}
+                    {member.botId === null && <><label>Instructions<textarea rows={6} maxLength={MAX_MEMBER_INSTRUCTIONS} value={member.instructions}
                       aria-invalid={!!errors?.instructions} aria-describedby={errors?.instructions ? `member-${index}-instructions-error` : undefined} onChange={e => updateMember(index, { instructions: e.target.value })} />
                       {member.instructions.length >= MAX_MEMBER_INSTRUCTIONS * 0.9 && <small className="view-note">{member.instructions.length} / {MAX_MEMBER_INSTRUCTIONS}</small>}
                       {errors?.instructions && <small id={`member-${index}-instructions-error`} className="form-error">{errors.instructions}</small>}
@@ -214,7 +228,7 @@ export function Harnesses() {
                     </div>
                     <div className="harness-member-field"><span>Can edit files</span>
                       <Toggle label="Can edit files" on={member.canEdit} onChange={canEdit => updateMember(index, { canEdit })} />
-                    </div></div>
+                    </div></div></>}
                     <div className="harness-member-actions"><button type="button" onClick={closeMember}>Close</button>
                       <button type="button" className="harness-member-remove" onClick={() => removeMember(index)}>Remove {member.name.trim() || 'member'}</button></div>
                   </div>}
@@ -224,17 +238,18 @@ export function Harnesses() {
               <button type="button" data-add-member className="harness-add-member" disabled={draft.members.length >= MAX_MEMBERS || busy}
                 title={draft.members.length >= MAX_MEMBERS ? `A team can have up to ${MAX_MEMBERS} members.` : undefined}
                 onClick={e => openMenu(e, <>
-                  <button type="button" onClick={() => addMember(copyMember())}>Start empty</button>
-                  {harnesses.filter(h => h.id !== editing.id).map(h => <button type="button" key={h.id} disabled={!!copyMemberError(h)}
-                    title={copyMemberError(h)} onClick={() => addMember(copyMember(h))}>{h.name}</button>)}
+                  <button type="button" onClick={() => addMember(copyMember())}>Write one here</button>
+                  {harnesses.some(h => !isTeam(h)) && <><hr /><div className="harness-menu-heading">Your bots</div></>}
+                  {harnesses.filter(h => !isTeam(h) && h.id !== editing.id).map(h => <button type="button" key={h.id} disabled={!!linkError(h, draft)}
+                    title={linkError(h, draft)} onClick={() => addMember(linkMember(h))}><BotFace face={h.face} size={16} />{h.name}</button>)}
                   {!!presetMembers(harnesses, draft.name.trim()).length && <><hr /><div className="harness-menu-heading">Presets</div></>}
                   {presetMembers(harnesses, draft.name.trim()).map(p => <button type="button" key={p.name} onClick={() => addMember(copyMember(p))}>{p.name}</button>)}
                 </>)}><Icon name="add" size={14} />Add member</button>
               {draft.members.length >= MAX_MEMBERS && <p className="view-note">A team can have up to {MAX_MEMBERS} members.</p>}
             </fieldset>}
-            <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} maxLength={MAX_CHECKS} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
+            {!codex && <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} maxLength={MAX_CHECKS} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
               <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.{!!checkCount(draft.checks) && draft.canEdit && draft.members.some(m => m.canEdit) && ' They also run when a member that edits is done.'}</small>
-            </label>
+            </label>}
             {!!checkCount(draft.checks) && <fieldset><legend>Retries</legend>
               <Choice label="Retries" value={String(draft.retries)} options={Array.from({ length: 6 }, (_, i) => ({ value: String(i), label: String(i) }))} onChange={value => set({ retries: Number(value) })} />
               {draft.retries === 0 && <p className="view-note">It only tells you.</p>}
@@ -270,14 +285,14 @@ export function Harnesses() {
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
                   <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
-                    {h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!h.connectors && ' · No connectors'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
+                    {h.agentId === 'codex' && ' · Codex'}{h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!h.connectors && ' · No connectors'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
                   {!!h.members.length && <TeamLine team={h} />}
                 </button>
                 <button disabled={busy || !usable} title={usable ? 'Continue where you left it' : !place ? 'Add a project to open it.'
                   : 'Claude Code is not installed, or it is off in Settings.'} onClick={() => void perform(() => openBot(h))}>Open</button>
                 <Menu title={'Actions for ' + h.name}>
                   <button disabled={busy || !usable} onClick={() => void perform(async () => {
-                    await addTerminal(place!, 'claude', { harnessId: h.id })
+                    await addTerminal(place!, h.agentId, { harnessId: h.id })
                     showView('work')
                   })}>New conversation</button>
                   <button disabled={busy} onClick={() => begin(h.id, harnessDraft(h))}>Edit</button>

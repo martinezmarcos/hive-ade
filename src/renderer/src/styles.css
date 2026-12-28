@@ -3793,8 +3793,8 @@ button:disabled { box-shadow: none }
 .harness-member-text > small { margin-top: 2px; color: var(--muted); }
 .harness-member-text > .form-error { color: var(--red); padding: 0; }
 .harness-member-row .harness-tags { flex: none; max-width: 45%; justify-content: flex-end; }
-.harness-member-row > svg { flex: none; margin-top: 4px; transition: transform .15s ease-out; }
-.harness-member-row[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.harness-member-row > svg:last-child { flex: none; margin-top: 4px; transition: transform .15s ease-out; }
+.harness-member-row[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .harness-member-edit { padding: 4px 12px 14px 38px; animation: harness-member-in .15s ease-out; }
 @keyframes harness-member-in { from { opacity: 0; transform: translateY(-4px); } }
 .app[data-reduced="true"] :is(.harness-member-edit, .harness-member-row > svg) { animation: none; transition: none; }
@@ -3967,3 +3967,5 @@ button:disabled { box-shadow: none }
 @keyframes bot-hop { 0%, 60%, 100% { transform: none; } 25% { transform: translateY(-6px); } }
 .app[data-reduced="true"] .bot-part { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .bot-part { animation: none !important; } }
+.harness-team-line > span, .harness-tags > span { display: inline-flex; align-items: center; gap: 4px; }
+.harness-member-row > .bot-face { margin-top: 1px; }

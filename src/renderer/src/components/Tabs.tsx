@@ -49,7 +49,7 @@ export function Tabs({ worktree }: { worktree: string }) {
           const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
           const tooltip = [
             content && 'path' in content ? content.path : title,
-            term?.harness ? 'Claude Code' : '',
+            term?.harness ? agents.find(a => a.id === identity.agent)?.name ?? '' : '',
             unsaved ? 'Unsaved' : '',
             checksLabel(term?.checks) ?? state?.replace('needs-input', 'needs input'),
             item.pinned ? 'Pinned' : '',

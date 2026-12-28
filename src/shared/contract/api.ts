@@ -333,7 +333,7 @@ export type CreateTerminal = {
   command?: string
   /** The login the agent runs with. Without it, the one of its harness, or the one in use. Rejects with `not-found` when Hive no longer has it. */
   accountId?: string
-  /** Only with `claude`. Rejects with `invalid` in a project it is not for. `continueFrom` brings the one of that terminal. */
+  /** Only with the agent it is for. Rejects with `invalid` in a project it is not for. `continueFrom` brings the one of that terminal. */
   harnessId?: string
   /** Opened for one task, such as a card or an automation, so it is not the conversation the user has with its bot. */
   task?: boolean

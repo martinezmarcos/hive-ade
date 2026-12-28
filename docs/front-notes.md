@@ -226,7 +226,8 @@ What the user calls a bot, or a team when it has members, is a harness in the co
 - **Conversation**: `harnesses.open()` goes to the terminal where the bot last wrote, or resumes that conversation in the worktree where it was. Hive keeps the last one of each bot in `bot-talks.json`. One where nobody wrote does not count, and neither does what it does for a card or an automation (`task` in `terminals.create`). When one of its terminals waits for an answer, that one goes first. When the worktree or the conversation is gone, it starts in the selected worktree, or in the bot's own project.
 - **Sidebar**: bots keep the order of the list, five at first. The dot says the most urgent state of all the terminals of a bot.
 
-Not yet: members of a team are still written inside it, and run with the account of the lead.
+- **Teams** have members written in them, and bots of the user linked by id (`botId`), so a change to the bot is a change in every team. A bot in a team cannot be removed. One with the login of the lead runs inside it as a subagent. One with another login, of Codex, or with a long role works apart: the lead opens it with `hive-agent bot`, waits with `hive-agent result` and goes on with `hive-agent tell`, which are allowed for it beforehand. Hive decides which when the lead starts.
+- **Codex**: a bot can be one. Its role goes in `developer_instructions`, and read only is its own sandbox, without full access. Checks, the model, connectors and leading a team are only for Claude Code.
 
 `WorkerChoice` is how a card and an automation choose between an agent and a bot.
 

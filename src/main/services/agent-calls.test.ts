@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Account, HiveEvents } from '@shared/contract'
+import { faceOf, HARNESS_PRESETS, type Harness } from '@shared/contract'
 import { AgentCalls, parseCall, parseResult } from './agent-calls'
 import { createEvents } from './events'
 import type { CalledAgent } from './terminals'
@@ -15,17 +16,22 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const account = (id: string, label: string, status: Account['status'] = 'signed-in'): Account =>
   ({ id, provider: 'claude', label, email: `${id}@example.com`, plan: null, kind: 'managed', active: id === 'home', status })
 
+const BOTS: Harness[] = [{ ...HARNESS_PRESETS[0]!.input, members: [], id: 'h-rex', name: 'Rex', description: 'Reviews', agentId: 'codex', face: faceOf('rook') }]
+
 function start() {
   const { emit, on } = createEvents()
   const open = [{ id: 't-me', worktreeId: 'w', title: 'Shell', exitCode: null as number | null }]
   const asked: object[] = []
   const helpers = new Map<string, CalledAgent>()
+  const told: string[][] = []
   const placed: HiveEvents['terminal.opened'][] = []
   on('terminal.opened', (event) => placed.push(event))
   const calls = new AgentCalls(dir, {
     emit, nameOf: () => 'Claude Code', agents: async () => ['claude'],
     accounts: async () => [account('home', 'Home'), account('work', 'Work'), account('old', 'Old', 'signed-out')],
+    bots: { find: (name) => BOTS.find((b) => b.name.toLowerCase() === name.toLowerCase()) ?? null, list: () => BOTS },
     terminals: {
+      message: async (id, worktreeId, text) => { told.push([id, worktreeId, text]); return !text.includes('unsent') },
       list: async () => open,
       openCalled: async (input) => {
         asked.push(input)
@@ -36,8 +42,8 @@ function start() {
       called: (worktreeId, name) => (worktreeId === 'w' && helpers.get(name)) || null
     }
   })
-  const helper = (name: string, state: CalledAgent['state'], answer: string | null, agentId: CalledAgent['agentId'] = 'codex') => void helpers.set(name, { agentId, state, answer: async () => answer })
-  return { calls, open, asked, placed, helper }
+  const helper = (name: string, state: CalledAgent['state'], answer: string | null, agentId: CalledAgent['agentId'] = 'codex') => void helpers.set(name, { id: state === 'exited' ? null : `t-${name}`, agentId, state, answer: async () => answer })
+  return { calls, open, asked, placed, helper, told }
 }
 
 describe('what an agent asks for', () => {
@@ -87,6 +93,29 @@ it('asks a Claude Code agent to report to the session that opened it, when there
   }
   expect(await calls.answer('t-me', ['antigravity', 'look'])).toContain('cannot read the answers')
   expect((asked.at(-1) as { prompt: string }).prompt).toBe('look')
+})
+
+it('opens a bot with its own agent and role, once for each that asks', async () => {
+  const { calls, asked, open } = start()
+  expect(await calls.answer('t-me', ['bot', 'rex', 'look at', 'this'])).toContain("hive-agent result 'Rex'")
+  expect(asked).toMatchObject([{ agentId: 'codex', harnessId: 'h-rex', name: 'Rex', accountId: null, prompt: expect.stringMatching(/^look at this\n\n/) }])
+  await expect(calls.answer('t-me', ['bot', 'Rex', 'again'])).rejects.toThrow("hive-agent tell 'Rex'")
+  // Another agent has its own conversation with it.
+  await calls.answer(open[1]!.id, ['bot', 'Rex', 'other'])
+  await expect(calls.answer('t-me', ['bot', 'Max', 'x'])).rejects.toThrow('There are: Rex.')
+  await expect(calls.answer('t-me', ['bot', 'Rex'])).rejects.toThrow('what it has to do')
+  await expect(calls.answer('t-me', ['bot', 'Rex', '--account', 'Work', 'x'])).rejects.toThrow('own account')
+  expect(await calls.answer('t-me', ['list'])).toContain("bot 'Rex'  Reviews")
+})
+it('goes on with one that is open', async () => {
+  const { calls, helper, told } = start()
+  helper('Rex', 'done', 'ok')
+  helper('gone', 'exited', 'ok')
+  expect(await calls.answer('t-me', ['tell', 'Rex', 'fix', 'the first'])).toContain('Sent to Rex')
+  expect(told).toEqual([['t-Rex', 'w', 'fix the first']])
+  expect(await calls.answer('t-me', ['tell', 'Rex', 'unsent'])).toContain('press Enter')
+  for (const name of ['gone', 'other']) await expect(calls.answer('t-me', ['tell', name, 'x'])).rejects.toMatchObject({ code: 'not-found' })
+  await expect(calls.answer('t-me', ['tell', 'Rex'])).rejects.toMatchObject({ code: 'invalid' })
 })
 
 describe('the result of another agent', () => {
@@ -165,7 +194,7 @@ it.skipIf(process.platform === 'win32')('answers the command of a terminal, also
   await run(['claude', 'four'], 't-me', '/run/a.sock')
   expect(asked.at(-1)).toMatchObject({ prompt: expect.stringMatching(/^four\n\n.*"uds:\/run\/a\.sock"/) })
   expect(await run(['nope'])).toMatchObject({ code: 1, out: '', err: expect.stringContaining('no agent called') })
-  expect((await run(['list'])).out).toBe("claude\n  --account 'Home'  (in use)\n  --account 'Work'\n")
+  expect((await run(['list'])).out).toBe("claude\n  --account 'Home'  (in use)\n  --account 'Work'\nbot 'Rex'  Reviews\n")
   expect((await run(['help'], '')).code).toBe(2)
   calls.dispose()
 })
