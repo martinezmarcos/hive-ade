@@ -113,6 +113,13 @@ function claudeQuestion(id: string, input: Record<string, unknown>): AgentQuesti
 /** Claude Code writes these as if the user had typed them. */
 const NOT_A_PROMPT = /^\s*<(task-notification|local-command|command-name|command-message|system-reminder|bash-)/
 
+/** Something the user asked, and not the result of a tool or a note of Claude Code itself. */
+export function isClaudePrompt(entry: Record<string, unknown>): boolean {
+  if (entry.type !== 'user' || entry.isMeta === true || entry.isCompactSummary === true) return false
+  const { content } = record(entry.message)
+  return !list(content).some((block) => record(block).type === 'tool_result') && !NOT_A_PROMPT.test(contentText(content))
+}
+
 /** Reads one line of a Claude Code conversation. `full` keeps all the output, for the log of one step. */
 export function readClaudeStep(line: string, turn: Turn, full = false): void {
   if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return
@@ -156,7 +163,7 @@ export function readClaudeStep(line: string, turn: Turn, full = false): void {
     if (text.startsWith('[Request interrupted')) {
       for (const step of turn.steps) if (step.status === 'working') Object.assign(step, { status: 'stopped', endedAt: at })
       turn.question = null
-    } else if (entry.isMeta !== true && entry.isCompactSummary !== true && !NOT_A_PROMPT.test(text)) resetTurn(turn)
+    } else if (isClaudePrompt(entry)) resetTurn(turn)
     return
   }
   for (const block of results) {

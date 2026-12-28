@@ -106,7 +106,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     emit, nameOf: agents.nameOf,
     agents: async () => (await agents.api.list()).filter((a) => a.binaryPath && current().agents[a.id].enabled).map((a) => a.id),
     accounts: () => accounts.accounts.list(),
-    terminals: { list: () => terminals.api.list(), openCalled: (input) => terminals.openCalled(input) }
+    terminals: { list: () => terminals.api.list(), openCalled: (input) => terminals.openCalled(input), called: (worktreeId, name) => terminals.called(worktreeId, name) }
   })
   const harnessStore = new JsonFile(join(dataDir, 'harnesses.json'), parseHarnesses)
   const harnesses = new Harnesses({
