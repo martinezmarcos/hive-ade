@@ -1,5 +1,7 @@
 /** Domain models that cross the main/renderer boundary. Everything here must be structured-cloneable. */
 
+import type { BotFace } from './bots'
+
 // Agents and accounts
 
 export const PROVIDER_IDS = ['claude', 'codex', 'antigravity'] as const
@@ -205,7 +207,7 @@ export type TerminalInfo = {
   checks?: HarnessChecks | undefined
 }
 
-// Harnesses: a role for Claude Code, with its instructions, its limits and what has to pass before it is done.
+// Harnesses are what the user calls bots, and teams when they have members. A role for Claude Code, with its instructions, its limits and what has to pass before it is done.
 
 /** `failed`: it used every retry and they still do not pass. */
 export type HarnessChecks = 'running' | 'passed' | 'failed'
@@ -225,6 +227,7 @@ export type HarnessMember = {
 }
 export type HarnessInput = {
   name: string
+  face: BotFace
   /** One line for lists. */
   description: string
   /** Added to what Claude Code already knows. Up to `MAX_INSTRUCTIONS`. */
@@ -581,8 +584,8 @@ export type WorktreeLayout = {
 
 export type UiState = {
   activeWorktreeId: string | null
-  /** `agentsCollapsed`: the agents of OpenBot are folded. */
-  leftSidebar: { open: boolean; width: number; agentsCollapsed?: boolean | undefined }
+  /** `agentsCollapsed`: the agents of OpenBot are folded. `botsCollapsed`: those of Hive. */
+  leftSidebar: { open: boolean; width: number; agentsCollapsed?: boolean | undefined; botsCollapsed?: boolean | undefined }
   rightSidebar: { open: boolean; width: number; view: 'explorer' | 'search' | 'git' }
   zoom: number
   /** Settings has shown the two kinds of glass, and the user closed it. */

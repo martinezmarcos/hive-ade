@@ -15,6 +15,7 @@ import { terminalIdentity } from '../state/terminalIdentity'
 import { showView } from '../state/view'
 import { addProject, select, selected, showSession, worktrees } from '../state/projects'
 import { AgentMark } from './AgentMark'
+import { BotFace } from './BotFace'
 import { ask } from './Dialogs'
 import { baseName, dirName, FileMark } from './FileMark'
 import { Icon } from './Icons'
@@ -96,8 +97,8 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
     }),
     ...harnessesFor(worktreeId, useHarnesses.getState().harnesses, data()).flatMap(h =>
       harnessAccounts(accounts, h).map(({ accountId, label }) => ({
-        id: 'harness:' + h.id + ':' + (accountId ?? ''), label: 'New ' + h.name, group: 'Harnesses',
-        detail: [teamSizeLabel(h), label].filter(Boolean).join(' · ') || undefined, icon: <AgentMark agent="claude" />,
+        id: 'harness:' + h.id + ':' + (accountId ?? ''), label: 'New ' + h.name, group: 'Bots',
+        detail: [teamSizeLabel(h), label].filter(Boolean).join(' · ') || undefined, icon: <BotFace face={h.face} size={18} />,
         run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(accountId ? { accountId } : {}) })) }
       }))
     ),

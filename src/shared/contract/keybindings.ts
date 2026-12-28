@@ -26,7 +26,7 @@ export const KEYBINDINGS = {
   'inbox.open': { title: 'Open inbox', scope: 'global', keys: ['Mod+Shift+I'] },
   'board.open': { title: 'Open board', scope: 'global', keys: ['Mod+Shift+B'] },
   'automations.open': { title: 'Open automations', scope: 'global', keys: ['Mod+Shift+U'] },
-  'harnesses.open': { title: 'Open harnesses', scope: 'global', keys: ['Mod+Shift+J'] },
+  'harnesses.open': { title: 'Open bots', scope: 'global', keys: ['Mod+Shift+J'] },
   'accounts.open': { title: 'Open accounts', scope: 'global', keys: ['Mod+Shift+O'] },
   'stats.open': { title: 'Open stats', scope: 'global', keys: ['Mod+Shift+S'] },
   'sidebar.focusList': { title: 'Focus worktree list', scope: 'global', keys: ['Mod+Shift+0'] },

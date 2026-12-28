@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
+import { BOT_BODIES, BOT_EYES, BOT_TOPS, faceFor, HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
 import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
@@ -16,7 +16,9 @@ const member = z.object({
   name: z.string().trim().min(1).max(MAX_MEMBER_NAME).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(MAX_DESCRIPTION),
   instructions: z.string().trim().min(1).max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
 })
+const face = z.object({ body: z.enum(BOT_BODIES), eyes: z.enum(BOT_EYES), top: z.enum(BOT_TOPS), color: z.string().regex(/^#[\da-f]{6}$/i) })
 const input = z.object({
+  face,
   name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
   // Saved before it could be chosen, it has none.
   model, accountId: z.string().min(1).max(200).nullable().default(null),
@@ -25,7 +27,9 @@ const input = z.object({
   // Saved before there were teams, it has none.
   members: z.array(member).max(MAX_MEMBERS).refine((all) => new Set(all.map((one) => callName(one.name))).size === all.length, 'Two members have the same name.').default([])
 })
-const harness = input.extend({ id: z.string().min(1).max(200) })
+const known = z.string().min(1).max(200)
+// Saved before there were faces, it gets one of its own.
+const harness = z.looseObject({ id: known }).transform((item) => ({ ...item, face: face.safeParse(item['face']).data ?? faceFor(item.id) })).pipe(input.extend({ id: known }))
 /** Drops broken entries one by one, so a single bad record never takes the rest with it. */
 export const parseHarnesses = (raw: unknown): Harness[] =>
   z.array(z.unknown()).catch([]).parse(raw).flatMap((item) => harness.safeParse(item).data ?? [])
@@ -103,13 +107,13 @@ fi
 if [ "$tries" -ge "$HIVE_HARNESS_RETRIES" ]; then
   echo 0 > "$state.tries"
   say done failed
-  echo '{"systemMessage":"The checks of this harness do not pass."}'
+  echo '{"systemMessage":"The checks of this bot do not pass."}'
   exit 0
 fi
 echo $((tries+1)) > "$state.tries"
 say working
 {
-  echo "The checks of this harness failed with exit code $code. Fix the cause, without weakening the checks. If you cannot, say why."
+  echo "The checks of this bot failed with exit code $code. Fix the cause, without weakening the checks. If you cannot, say why."
   printf '%s\\n' "$output" | tail -c 6000
 } >&2
 exit 2
@@ -149,6 +153,8 @@ type Deps = {
   hasAccount: (id: string) => boolean
   inUse: (id: string) => boolean
   models: HiveApi['harnesses']['models']
+  open: HiveApi['harnesses']['open']
+  removed: (id: string) => void
 }
 
 /** Roles for Claude Code. It stays the user's own CLI: a harness is only how it is started. */
@@ -166,13 +172,13 @@ export class Harnesses {
   launch(id: string, terminalId: string): { args: string[]; env: Env; settings: HarnessSettings } {
     const found = this.find(id)
     // Without it, one that must not edit would come back able to.
-    if (!found) throw new HiveError('not-found', 'The harness of this terminal no longer exists.')
+    if (!found) throw new HiveError('not-found', 'The bot of this terminal no longer exists.')
     const { name, instructions, model, canEdit, connectors, checks, retries, members } = found
     const about = [
       `The user started you in Hive with a role of their own, "${name}". Its instructions:`,
       instructions,
       ...(members.length ? [leading(members)] : []),
-      ...(connectors ? [] : ['You start without the MCP servers of the user. If the task needs one, tell them to turn on "Use my connectors" in this harness.']),
+      ...(connectors ? [] : ['You start without the MCP servers of the user. If the task needs one, tell them to turn on "Use my connectors" in this bot, under Bots in Hive.']),
       ...(checks ? [`When you end a turn that changed files, Hive runs these commands and gives you back what fails, so there is no need to run them all yourself before that:\n${checks}`] : [])
     ].join('\n\n')
     const editors = canEdit ? members.filter((one) => one.canEdit).map((one) => callName(one.name)) : []
@@ -215,7 +221,7 @@ export class Harnesses {
       }
       const { projectId, accountId } = parsed.data
       const before = id === null ? null : this.find(id)
-      if (id !== null && !before) throw new HiveError('not-found', 'That harness no longer exists.')
+      if (id !== null && !before) throw new HiveError('not-found', 'That bot no longer exists.')
       if (projectId && projectId !== before?.projectId && !this.deps.hasProject(projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       if (accountId && accountId !== before?.accountId && !this.deps.hasAccount(accountId)) throw new HiveError('not-found', 'That account is no longer here.')
       const saved: Harness = { ...parsed.data, id: id ?? `h-${randomUUID()}` }
@@ -223,10 +229,15 @@ export class Harnesses {
       return saved
     },
     remove: async (id) => {
-      if (!this.find(id)) throw new HiveError('not-found', 'That harness no longer exists.')
-      if (this.deps.inUse(id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
+      if (!this.find(id)) throw new HiveError('not-found', 'That bot no longer exists.')
+      if (this.deps.inUse(id)) throw new HiveError('conflict', 'This bot has an open terminal. Close it first.')
       this.set(this.deps.store.value.filter((h) => h.id !== id))
+      this.deps.removed(id)
     },
-    models: (accountId) => this.deps.models(accountId)
+    models: (accountId) => this.deps.models(accountId),
+    open: async (id, worktreeId) => {
+      if (!this.find(id)) throw new HiveError('not-found', 'That bot no longer exists.')
+      return this.deps.open(id, worktreeId)
+    }
   }
 }

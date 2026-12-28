@@ -3,7 +3,11 @@ import type { Harness } from '@shared/contract'
 import { hive } from '../api'
 import { watchSnapshot, type LoadFailure } from './snapshot'
 import type { useData } from './data'
+import { data } from './data'
 import { fittingHarnesses } from './harnessRules'
+import { adoptTerminal, loadLayout } from './layout'
+import { selected, showSession } from './projects'
+import { showView } from './view'
 
 export const useHarnesses = create<{ harnesses: Harness[]; loaded: boolean; failure: LoadFailure | null }>(() => ({
   harnesses: [], loaded: false, failure: null
@@ -23,3 +27,19 @@ export function harnessesFor(worktreeId: string | undefined, harnesses: Harness[
   return fittingHarnesses(harnesses, project?.id, settings.agents.claude.enabled && agents.some(a => a.id === 'claude' && !!a.binaryPath))
 }
 
+/** Where a bot starts when it has no conversation: here when it may, or else in its own project. */
+export function placeForBot({ projectId }: Pick<Harness, 'projectId'>): string | null {
+  const here = selected()
+  const { projects } = data()
+  if (here && (!projectId || projects.some(p => p.id === projectId && p.worktrees.some(w => w.id === here.id)))) return here.id
+  return projects.find(p => p.id === projectId)?.worktrees[0]?.id ?? null
+}
+
+/** To the last conversation of a bot, wherever it is. */
+export async function openBot(bot: Harness) {
+  const { id, worktreeId } = await hive.harnesses.open(bot.id, placeForBot(bot))
+  await loadLayout(worktreeId)
+  adoptTerminal(worktreeId, id)
+  showView('work')
+  await showSession(worktreeId, id)
+}

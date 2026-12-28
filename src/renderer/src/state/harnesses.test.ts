@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
-import { checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
+import { BOT_BODIES, BOT_COLORS, BOT_EYES, BOT_FACES, BOT_TOPS, faceFor, HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
+import { botState, freshFace, isTeam, checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
 const local = { ...global, id: 'local', projectId: 'a' }
@@ -94,5 +94,25 @@ describe('team rules', () => {
     const models = [{ id: 'opus', name: 'Opus 5.6' }]
     expect(modelOptions(models, 'opus', 'The usual one').map(o => o.label)).toEqual(['The usual one', 'Opus 5.6'])
     expect(modelOptions(models, 'claude-old', 'The usual one').at(-1)).toEqual({ value: 'claude-old', label: 'claude-old' })
+  })
+})
+
+describe('bots', () => {
+  it('spreads faces over every part, and gives a new bot one that nobody has', () => {
+    const faces = Array.from({ length: 400 }, (_, i) => faceFor('h-' + i))
+    for (const [key, options] of [['body', BOT_BODIES], ['eyes', BOT_EYES], ['top', BOT_TOPS], ['color', BOT_COLORS]] as const) expect(new Set(faces.map(f => f[key])).size, key).toBe(options.length)
+    const taken = BOT_FACES.slice(0, 3).map(face => ({ face }))
+    expect(freshFace(taken)).toEqual(BOT_FACES[3])
+    expect(BOT_FACES).toContainEqual(freshFace(BOT_FACES.map(face => ({ face }))))
+  })
+  it('tells what needs the user first, from all the terminals of a bot', () => {
+    const terminal = (state: 'needs-input' | 'working' | 'done' | 'idle', id = 'a', exitCode: number | null = null) => ({ exitCode, harness: { id, name: '' }, agent: { id: 'claude' as const, state, accountId: null, since: 0 } })
+    expect(botState('a', [])).toBeNull()
+    expect(botState('a', [terminal('working', 'b'), terminal('done', 'a', 1)])).toBeNull()
+    expect(botState('a', [terminal('done'), terminal('working')])).toBe('working')
+    expect(botState('a', [terminal('working'), terminal('needs-input')])).toBe('needs-input')
+    expect(botState('a', [terminal('idle')])).toBe('idle')
+    expect(botState('a', [{ ...terminal('done'), checks: 'running' }])).toBe('working')
+    expect(isTeam(HARNESS_PRESETS[0]!.input)).toBe(true)
   })
 })

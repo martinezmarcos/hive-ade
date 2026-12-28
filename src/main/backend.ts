@@ -29,7 +29,7 @@ import { parseReviews, Review } from './services/review'
 import { Projects, worktreeId } from './services/projects'
 import { readShellEnv } from './services/shell-env'
 import { SourceControl } from './services/source-control'
-import { checkUi, parseClosed, parseState } from './services/state'
+import { checkUi, parseClosed, parseState, parseTalks } from './services/state'
 import { Terminals } from './services/terminals'
 import { Prices } from './services/stats/prices'
 import { parseScan, parseStats, Stats } from './services/stats/stats'
@@ -108,18 +108,20 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     accounts: () => accounts.accounts.list(),
     terminals: { list: () => terminals.api.list(), openCalled: (input) => terminals.openCalled(input), called: (worktreeId, name) => terminals.called(worktreeId, name) }
   })
+  const talks = new JsonFile(join(dataDir, 'bot-talks.json'), parseTalks)
   const harnessStore = new JsonFile(join(dataDir, 'harnesses.json'), parseHarnesses)
   const harnesses = new Harnesses({
     store: harnessStore, dir: join(dataDir, 'harness'), emit,
     hasProject: (id) => projects.list().some((p) => p.id === id),
     hasAccount: (id) => accounts.forAgent('claude', id)?.id === id,
     inUse: (id) => terminals.usesHarness(id),
+    open: (id, worktreeId) => terminals.openHarness(id, worktreeId), removed: (id) => terminals.forgetTalk(id),
     models: async (accountId) => {
       const { file, env } = await agents.locate('claude')
       return claudeModels(file, { ...env, ...accounts.forAgent('claude', accountId ?? null)?.env })
     }
   })
-  const terminals: Terminals = new Terminals({ store, closedStore, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, harnesses, worktree: (id) => projects.worktree(id) })
+  const terminals: Terminals = new Terminals({ store, closedStore, talks, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, harnesses, worktree: (id) => projects.worktree(id) })
 
   const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
 
@@ -441,6 +443,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       signals.dispose()
       terminals.dispose()
       closedStore.flush()
+      talks.flush()
       accountStore.flush()
       automationStore.flush()
       boardStore.flush()

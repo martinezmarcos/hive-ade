@@ -14,10 +14,10 @@ import type { Emit } from './events'
 import type { HostClient } from './host-client'
 import type { Harnesses } from './harnesses'
 import type { JsonFile } from './json-file'
-import { lastAnswer } from './last-answer'
+import { hasClaudeConversation, lastAnswer } from './last-answer'
 import type { Accounts } from './accounts/accounts'
 import { loginShell, type Env } from './shell-env'
-import type { ClosedTerminals, State, TerminalRecord } from './state'
+import type { ClosedTerminals, State, Talks, TerminalRecord } from './state'
 import type { AgentProcess } from './activity/processes'
 import { agentIn, foreground, quote, startAgain, typedAgent } from './typed-agent'
 
@@ -103,6 +103,8 @@ type Deps = {
   store: JsonFile<State>
   /** What was closed and can come back. Without it, that ends with Hive. */
   closedStore?: JsonFile<ClosedTerminals>
+  /** Where each bot left off. Without it, that ends with its terminal. */
+  talks?: JsonFile<Talks>
   /** Where the host keeps the screens of open terminals. Without it they end with the host. */
   screens?: string
   /** A folder with commands for what runs in a terminal. After the user's own in PATH. */
@@ -164,6 +166,7 @@ export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly closed = new Map<string, Closed>()
   private readonly moving = new Set<string>()
+  private readonly opening = new Map<string, Promise<TerminalInfo>>()
   private leaving = false
   private looking: NodeJS.Timeout | null = null
 
@@ -284,7 +287,9 @@ export class Terminals {
       this.save()
     }
     entry.ready = true
+    // Nobody wrote in it yet, so the bot still goes on with the one before.
     if (state === 'ready') return
+    this.rememberTalk(entry)
     if ((entry.info.checks ?? null) !== checks) {
       entry.info.checks = checks ?? undefined
       this.changed(entry)
@@ -683,6 +688,50 @@ export class Terminals {
   openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
     this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
 
+  private rememberTalk({ harnessId, sessionId, info }: Live): void {
+    const { talks } = this.deps
+    if (!talks || !harnessId || !sessionId) return
+    const talk = { worktreeId: info.worktreeId, sessionId, accountId: info.agent?.accountId ?? null }
+    if (JSON.stringify(talks.value[harnessId]) !== JSON.stringify(talk)) talks.set({ ...talks.value, [harnessId]: talk })
+  }
+  forgetTalk(harnessId: string): void {
+    const { [harnessId]: gone, ...rest } = this.deps.talks?.value ?? {}
+    if (gone) this.deps.talks!.set(rest)
+  }
+
+  /** Goes on with a bot where it was left. Pressed twice, it opens once. */
+  openHarness(id: string, worktreeId: string | null): Promise<TerminalInfo> {
+    const pending = this.opening.get(id) ?? this.resumeHarness(id, worktreeId).finally(() => this.opening.delete(id))
+    this.opening.set(id, pending)
+    return pending
+  }
+  private async resumeHarness(id: string, worktreeId: string | null): Promise<TerminalInfo> {
+    const open = [...this.live.values()].filter((entry) => entry.harnessId === id && entry.info.exitCode === null)
+    const talk = this.deps.talks?.value[id]
+    // The one it last wrote in, and else the newest.
+    const found = open.find((entry) => talk && entry.sessionId === talk.sessionId) ?? open.at(-1)
+    if (found) return { ...found.info }
+    const size = { agentId: 'claude', harnessId: id, cols: 80, rows: 24 } as const
+    const last = talk && (await this.talkThere(id, talk))
+    if (last) return this.create({ ...size, worktreeId: talk.worktreeId, ...(last.accountId ? { accountId: last.accountId } : {}) }, undefined, talk.sessionId)
+    if (!worktreeId) throw new HiveError('invalid', 'Select a worktree for it to work in.')
+    return this.create({ ...size, worktreeId })
+  }
+  /** Null when its worktree or its conversation is gone. */
+  private async talkThere(id: string, { worktreeId, sessionId, accountId }: Talks[string]): Promise<{ accountId: string | null } | null> {
+    const harness = this.deps.harnesses?.find(id)
+    try {
+      const { projectId } = this.deps.worktree(worktreeId)
+      if (harness?.projectId && harness.projectId !== projectId) return null
+    } catch {
+      return null
+    }
+    // The account of the bot wins. Without one, that of the conversation while Hive has it.
+    const login = this.deps.accounts?.forAgent('claude', harness?.accountId ?? accountId) ?? null
+    const env = { ...(await this.deps.env), ...this.deps.settings().agents.claude.env, ...login?.env }
+    return (await hasClaudeConversation(sessionId, env)) ? { accountId: login?.id ?? null } : null
+  }
+
   /** One that another agent opened, by its name. The newest, also after it was closed. */
   called(worktreeId: string, name: string): CalledAgent | null {
     const entry = [...this.closed.values()].map((c) => c.entry).concat([...this.live.values()]).findLast(({ info, called }) => called && info.agent && info.worktreeId === worktreeId && info.title === name)
@@ -700,27 +749,27 @@ export class Terminals {
   }
 
   /** With a name, another agent opened it. */
-  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId }: CreateTerminal, name?: string): Promise<TerminalInfo> {
+  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId }: CreateTerminal, name?: string, resume?: string): Promise<TerminalInfo> {
     const before = continueFrom ? this.find(continueFrom) : null
     if (before) await this.learnConversation(before)
     const worktree = this.deps.worktree(worktreeId)
     const kept = harnessId ?? (before?.info.agent?.id === agentId ? before?.harnessId : null)
     const harness = kept ? this.deps.harnesses?.find(kept) : null
-    if (kept && !harness) throw new HiveError('not-found', 'That harness no longer exists.')
-    if (harness && agentId !== 'claude') throw new HiveError('invalid', 'Harnesses work with Claude Code only.')
+    if (kept && !harness) throw new HiveError('not-found', 'That bot no longer exists.')
+    if (harness && agentId !== 'claude') throw new HiveError('invalid', 'Bots work with Claude Code only.')
     if (harness?.projectId && harness.projectId !== worktree.projectId) throw new HiveError('invalid', `${harness.name} is for another project.`)
     const called = name !== undefined || (before?.called ?? false)
     const asked = accountId ?? harness?.accountId ?? null
     const launch = agentId ? await this.deps.agents.launch(agentId, { accountId: asked, called }) : null
     // Otherwise it would spend another account than the one the user picked.
-    if (launch && asked && launch.accountId !== asked) throw new HiveError('not-found', accountId ? 'That account is no longer here.' : `The account of ${harness!.name} is no longer here. Choose another one in Harnesses.`)
+    if (launch && asked && launch.accountId !== asked) throw new HiveError('not-found', accountId ? 'That account is no longer here.' : `The account of ${harness!.name} is no longer here. Choose another one in Bots.`)
     const title = harness?.name ?? launch?.name ?? this.shell(await this.deps.env).name
     const entry = this.add(
       {
         id: `t-${randomUUID()}`, worktreeId, cwd: worktree.path, agentId: agentId ?? null,
         title: name ?? before?.info.title ?? title, renamed: before?.renamed ?? name !== undefined,
         cols: size(cols, 80), rows: size(rows, 24), accountId: launch?.accountId ?? null,
-        sessionId: before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null,
+        sessionId: resume ?? (before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null),
         typed: null, called, ...(kept ? { harnessId: kept } : {})
       },
       null

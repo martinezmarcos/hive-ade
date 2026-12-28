@@ -71,6 +71,10 @@ async function codexFile(root: string, session: string): Promise<string | null> 
   return name ? join(sessions, name) : null
 }
 
+/** Whether there is a conversation of Claude Code to go on with. One where nobody wrote leaves no file. */
+export const hasClaudeConversation = async (session: string, env: Env): Promise<boolean> =>
+  /^[\w-]+$/.test(session) && (await claudeFile(env['CLAUDE_CONFIG_DIR'] || join(env['HOME'] || homedir(), '.claude'), session)) !== null
+
 /** Agents whose conversations Hive can read. */
 export const keepsAnswers = (id: AgentId): boolean => id !== 'antigravity'
 
