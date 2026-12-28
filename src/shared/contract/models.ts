@@ -235,6 +235,8 @@ export type HarnessInput = {
   accountId: string | null
   /** False takes its editing tools away. Commands it runs can still write files: say so. */
   canEdit: boolean
+  /** The user's MCP servers. Without them it starts sooner, and each turn has thousands of tokens less to read. */
+  connectors: boolean
   /** Null offers it in every project. */
   projectId: string | null
   /** Commands that have to pass, one per line, run in the folder of the worktree when a turn changed files. Empty checks nothing. */

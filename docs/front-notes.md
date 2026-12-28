@@ -234,6 +234,10 @@ The selected Chat, Tasks or Team view is remembered per group for the renderer l
 
 Checked in a browser on the fake backend: dark and light, 1600, 1400 and 390 px, a task opened with the keyboard that stays open and focused through snapshots, an empty group, reading the chat, and the way to the lead's composer. Not checked: 20 members and 60 tasks on screen, and a real group while it works.
 
+### Connectors
+
+`connectors: false` starts Claude Code with `--strict-mcp-config`, so without the MCP servers of the user, the project and claude.ai. Measured with many of them on 2026-12-28: 28,500 tokens at the start instead of 56,500, and a first answer in half the time. Skills stay. Harnesses saved before have them on, and so does an empty one. The presets that only need the code have them off. The agent knows, and tells the user when a task needs one.
+
 ### Harness teams
 
 Harness drafts copy members independently of presets and saved harnesses. The form edits one member in place at a time, with focus on the name of a new member. Escape closes the open member before the existing discard flow. Removing a member edits the draft only. Copies take the five member fields from another saved harness or from a preset for one agent, without its own team or checks. Member name validation follows the runtime's normalized call names, so case, accents and punctuation cannot produce colliding members. Save reveals the first invalid member and focuses its first invalid field.

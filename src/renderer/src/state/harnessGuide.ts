@@ -59,6 +59,7 @@ export function guideSummary(draft: HarnessInput): string[] {
   return [
     draft.members.length ? `You talk with the lead. It calls ${draft.members.map(m => m.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} when it helps.` : 'You talk with it as with any agent. It already knows its role.',
     checks ? `When files change, Hive runs ${checks === 1 ? 'your check' : `your ${checks} checks`}. If something fails, the agent gets it back, up to ${draft.retries} times.` : 'Hive checks nothing by itself. You can add checks later.',
+    ...(draft.connectors ? [] : ['It starts without your connectors, such as Gmail, to spend fewer tokens. You can turn them on later.']),
     'Hive tells you when it is done or needs you.'
   ]
 }

@@ -21,7 +21,7 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, projectId: null, checks: '', retries: 1, members: [] }
+const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 1, members: [] }
 const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
@@ -55,6 +55,17 @@ describe('harnesses', () => {
     await expect(save({ ...MEMBER, model: '-x' })).rejects.toThrow('model')
     await expect(save({ ...MEMBER, instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS + 1) })).rejects.toThrow(String(MAX_MEMBER_INSTRUCTIONS))
     await expect(save(...Array.from({ length: MAX_MEMBERS + 1 }, (_, i) => ({ ...MEMBER, name: `m${i}` })))).rejects.toThrow(`up to ${MAX_MEMBERS}`)
+  })
+
+  it('starts without the connectors of the user only when asked, and says so to the agent', async () => {
+    const harnesses = create()
+    const launch = async (connectors: boolean) => harnesses.launch((await harnesses.api.save(null, { ...INPUT, connectors })).id, 't-1').args
+    expect(await launch(true)).not.toContain('--strict-mcp-config')
+    const args = await launch(false)
+    expect(args).toContain('--strict-mcp-config')
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('Use my connectors')
+    const { connectors: _, ...before } = INPUT
+    expect(parseHarnesses([{ ...before, id: 'h-old' }])).toMatchObject([{ id: 'h-old', connectors: true }])
   })
 
   it('gives the lead its team, and takes tools only from who must not edit', async () => {
