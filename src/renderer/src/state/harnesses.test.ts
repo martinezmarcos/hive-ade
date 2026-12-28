@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOT_ANIMALS, BOT_FACES, faceFor, HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
+import { BOT_FACES, BOT_SHAPES, faceFor, HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
 import { botState, freshFace, isTeam, checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
@@ -98,10 +98,9 @@ describe('team rules', () => {
 })
 
 describe('bots', () => {
-  it('spreads faces over every animal, and gives a new bot one that nobody has', () => {
+  it('spreads faces over every shape, and gives a new bot one that nobody has', () => {
     const faces = Array.from({ length: 400 }, (_, i) => faceFor('h-' + i))
-    expect(new Set(faces.map(f => f.animal)).size).toBe(BOT_ANIMALS.length)
-    expect(BOT_FACES.map(f => f.animal).sort()).toEqual([...BOT_ANIMALS].sort())
+    expect(new Set(faces.map(f => f.shape)).size).toBe(BOT_SHAPES.length)
     const taken = BOT_FACES.slice(0, 3).map(face => ({ face }))
     expect(freshFace(taken)).toEqual(BOT_FACES[3])
     expect(BOT_FACES).toContainEqual(freshFace(BOT_FACES.map(face => ({ face }))))

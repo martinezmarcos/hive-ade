@@ -15,15 +15,15 @@ export const MAX_CHECKS = 4_000
 /** Where a new harness can start. The user edits the copy, so changing these changes nobody's. */
 export type HarnessPreset = { id: string; input: HarnessInput }
 
-const preset = (id: string, animal: BotFace['animal'], name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
-  id, input: { name, face: faceOf(animal), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
+const preset = (id: string, shape: BotFace['shape'], name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
+  id, input: { name, face: faceOf(shape), description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
 })
 
 const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ name, description, instructions, model: null, canEdit: false, ...rest })
 
 /** With members, they are teams. How a team works together is told by Hive to each one, so it is not repeated here. */
 export const HARNESS_PRESETS: HarnessPreset[] = [
-  preset('ship-change', 'bee', 'Ship a Change', 'Builds a change, reviews it and tries it out before you see it. For changes that matter.', `You take a change from the request to done.
+  preset('ship-change', 'king', 'Ship a Change', 'Builds a change, reviews it and tries it out before you see it. For changes that matter.', `You take a change from the request to done.
 
 - Understand the request and the code it touches first. Ask the user when something important is not clear.
 - Write a short plan: what changes, where, and how you will know that it works.
@@ -88,7 +88,7 @@ Read the code, and run something when you can. Answer for each: CONFIRMED with w
 - Do not weaken, skip or delete a test to make it pass.
 
 End with a report: each bug with its severity, the exact steps, what was expected and what happened. Then what you tried that works, and what you could not try and why.`),
-  preset('data-analyst', 'octopus', 'Data Analyst', 'Answers questions from data, with the numbers and how it got them.', `You answer questions with data.
+  preset('data-analyst', 'elephant', 'Data Analyst', 'Answers questions from data, with the numbers and how it got them.', `You answer questions with data.
 
 - Look at the data before you use it: columns, types, units, date range, number of rows, missing values and duplicates. Say what is wrong with it.
 - Never change the original data. Databases are for reading only. Write what you derive to new files, in a folder called analysis unless the project has a place for it.

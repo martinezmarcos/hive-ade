@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { BOT_ANIMALS, BOT_MOODS, faceFor, HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
+import { BOT_MOODS, BOT_PAPERS, BOT_SHAPES, faceFor, HiveError, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HiveApi } from '@shared/contract'
 import { SUBAGENTS_RUNNING, type HarnessSettings } from './agent-signals'
 import type { Emit } from './events'
 import type { JsonFile } from './json-file'
@@ -16,7 +16,7 @@ const member = z.object({
   name: z.string().trim().min(1).max(MAX_MEMBER_NAME).refine((name) => callName(name) !== ''), description: z.string().trim().min(1).max(MAX_DESCRIPTION),
   instructions: z.string().trim().min(1).max(MAX_MEMBER_INSTRUCTIONS), model, canEdit: z.boolean()
 })
-const face = z.object({ animal: z.enum(BOT_ANIMALS), mood: z.enum(BOT_MOODS), color: z.string().regex(/^#[\da-f]{6}$/i) })
+const face = z.object({ shape: z.enum(BOT_SHAPES), paper: z.enum(BOT_PAPERS), mood: z.enum(BOT_MOODS), color: z.string().regex(/^#[\da-f]{6}$/i) })
 const input = z.object({
   face,
   name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
