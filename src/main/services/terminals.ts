@@ -92,6 +92,8 @@ type Live = {
   /** Another agent opened it, so it starts with the command for that. */
   called: boolean
   harnessId: string | null
+  /** For one task, and not the conversation of the user with its bot. */
+  task: boolean
 }
 /** Closed by the user, and still here in case they want it back. */
 type Closed = { entry: Live; timer: NodeJS.Timeout | null; ending: Promise<void> | null }
@@ -147,10 +149,10 @@ export const shellTitle = (title: string): string => {
   return path ? path.replace(/\/+$/, '').split('/').at(-1) || '/' : title
 }
 
-const recordOf = ({ info, renamed, sessionId, typed, called, harnessId }: Live): TerminalRecord => ({
+const recordOf = ({ info, renamed, sessionId, typed, called, harnessId, task }: Live): TerminalRecord => ({
   id: info.id, worktreeId: info.worktreeId, cwd: info.cwd, agentId: info.agent?.id ?? null,
   title: info.title, renamed, cols: info.cols, rows: info.rows,
-  accountId: info.agent?.accountId ?? null, sessionId, typed, ...(called ? { called } : {}), ...(harnessId ? { harnessId } : {})
+  accountId: info.agent?.accountId ?? null, sessionId, typed, ...(called ? { called } : {}), ...(harnessId ? { harnessId } : {}), ...(task ? { task } : {})
 })
 
 async function readScreen(path: string): Promise<{ screen: string | null; cwd: string | null }> {
@@ -222,7 +224,7 @@ export class Terminals {
         agent: record.agentId && { id: record.agentId, state: session?.exitCode != null ? 'exited' : 'idle', accountId: record.accountId, since: Date.now() },
         shellAgent: null, shellAccountId: null, ...(harness ? { harness: { id: harness.id, name: harness.name } } : {})
       },
-      harnessId: record.harnessId ?? null, soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
+      harnessId: record.harnessId ?? null, task: record.task ?? false, soon: null, renamed: record.renamed, dormant: !session, starting: null, prompted: false, quiet: null,
       lastOutput: 0, sessionId: record.sessionId, typed: record.typed, typedMissed: false, typedSession: null, resumedAt: 0,
       pid: session?.pid ?? null, codex: null, reports: false, ready: false, interrupted: false, drafting: !!session, attached: false, screen: null, folder: null, called: record.called ?? false
     }
@@ -688,9 +690,9 @@ export class Terminals {
   openCalled = ({ name, accountId, ...input }: { worktreeId: string; agentId: AgentId; accountId: string | null; name: string; prompt: string }): Promise<TerminalInfo> =>
     this.create({ ...input, cols: 80, rows: 24, ...(accountId ? { accountId } : {}) }, name)
 
-  private rememberTalk({ harnessId, sessionId, info }: Live): void {
+  private rememberTalk({ harnessId, sessionId, info, task }: Live): void {
     const { talks } = this.deps
-    if (!talks || !harnessId || !sessionId) return
+    if (!talks || !harnessId || !sessionId || task) return
     const talk = { worktreeId: info.worktreeId, sessionId, accountId: info.agent?.accountId ?? null }
     if (JSON.stringify(talks.value[harnessId]) !== JSON.stringify(talk)) talks.set({ ...talks.value, [harnessId]: talk })
   }
@@ -706,7 +708,7 @@ export class Terminals {
     return pending
   }
   private async resumeHarness(id: string, worktreeId: string | null): Promise<TerminalInfo> {
-    const open = [...this.live.values()].filter((entry) => entry.harnessId === id && entry.info.exitCode === null)
+    const open = [...this.live.values()].filter((entry) => entry.harnessId === id && !entry.task && entry.info.exitCode === null)
     const talk = this.deps.talks?.value[id]
     // The one it last wrote in, and else the newest.
     const found = open.find((entry) => talk && entry.sessionId === talk.sessionId) ?? open.at(-1)
@@ -749,7 +751,7 @@ export class Terminals {
   }
 
   /** With a name, another agent opened it. */
-  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId }: CreateTerminal, name?: string, resume?: string): Promise<TerminalInfo> {
+  private async create({ worktreeId, cols, rows, agentId, accountId, command, prompt, continueFrom, harnessId, task }: CreateTerminal, name?: string, resume?: string): Promise<TerminalInfo> {
     const before = continueFrom ? this.find(continueFrom) : null
     if (before) await this.learnConversation(before)
     const worktree = this.deps.worktree(worktreeId)
@@ -770,7 +772,7 @@ export class Terminals {
         title: name ?? before?.info.title ?? title, renamed: before?.renamed ?? name !== undefined,
         cols: size(cols, 80), rows: size(rows, 24), accountId: launch?.accountId ?? null,
         sessionId: resume ?? (before && before.info.agent?.id === agentId ? before.sessionId : agentId ? await this.newConversation(agentId) : null),
-        typed: null, called, ...(kept ? { harnessId: kept } : {})
+        typed: null, called, ...(kept ? { harnessId: kept } : {}), ...(task || before?.task ? { task: true } : {})
       },
       null
     )

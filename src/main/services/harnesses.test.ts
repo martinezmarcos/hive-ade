@@ -306,6 +306,11 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     say(first.id, 'ready session-one')
     say(first.id, 'working session-one')
     await vi.waitFor(() => expect(talks.value[id]).toEqual({ worktreeId: 'w-1', sessionId: 'session-one', accountId: 'main' }))
+    // Neither does what it does for a card or an automation.
+    const { id: errand } = await terminals.api.create({ ...open, harnessId: id, task: true })
+    say(errand, 'working session-task')
+    await vi.waitFor(async () => expect((await terminals.api.list()).find((t) => t.id === errand)!.agent!.state).toBe('working'))
+    expect(talks.value[id]!.sessionId).toBe('session-one')
     // Another one, where nobody wrote, takes nothing from it.
     const { id: silent } = await terminals.api.create({ ...open, harnessId: id })
     say(silent, 'ready session-two')

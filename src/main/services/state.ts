@@ -71,7 +71,8 @@ const terminalSchema = z.object({
   accountId: id.nullable().catch(null), sessionId: id.nullable().catch(null),
   typed: z.string().max(2000).nullable().catch(null),
   called: z.boolean().optional().catch(undefined),
-  harnessId: id.optional().catch(undefined)
+  harnessId: id.optional().catch(undefined),
+  task: z.boolean().optional().catch(undefined)
 })
 export type TerminalRecord = z.infer<typeof terminalSchema>
 

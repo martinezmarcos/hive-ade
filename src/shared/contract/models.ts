@@ -783,6 +783,8 @@ export type AutomationInput = {
   name: string
   prompt: string
   agentId: AgentId
+  /** The bot or team that does it, with `agentId: 'claude'`. */
+  harnessId: string | null
   projectId: string
   /** A fresh worktree for every run, or the project's own checkout. */
   place: 'new-worktree' | 'checkout'

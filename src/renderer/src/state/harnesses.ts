@@ -35,9 +35,11 @@ export function placeForBot({ projectId }: Pick<Harness, 'projectId'>): string |
   return projects.find(p => p.id === projectId)?.worktrees[0]?.id ?? null
 }
 
-/** To the last conversation of a bot, wherever it is. */
+/** To the last conversation of the user with a bot, wherever it is. */
 export async function openBot(bot: Harness) {
-  const { id, worktreeId } = await hive.harnesses.open(bot.id, placeForBot(bot))
+  // One that waits for an answer goes first, also when it works on a card or an automation.
+  const asks = data().terminals.find(t => t.harness?.id === bot.id && t.exitCode === null && t.agent?.state === 'needs-input')
+  const { id, worktreeId } = asks ?? await hive.harnesses.open(bot.id, placeForBot(bot))
   await loadLayout(worktreeId)
   adoptTerminal(worktreeId, id)
   showView('work')

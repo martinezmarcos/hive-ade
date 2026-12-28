@@ -122,7 +122,7 @@ export class Board {
     // Kept before the agent opens: when that fails, the next try goes on in this worktree.
     this.edit(id, { worktreeId: worktree.id, branch })
     const terminal = await this.deps.terminals.create({
-      worktreeId: worktree.id, agentId: card.agentId, cols: 120, rows: 32,
+      worktreeId: worktree.id, agentId: card.agentId, cols: 120, rows: 32, task: true,
       ...(card.harnessId ? { harnessId: card.harnessId } : {}),
       prompt: card.item ? itemPrompt(lead, card.item, PROVIDERS[card.item.provider].name, description) : lead
     })

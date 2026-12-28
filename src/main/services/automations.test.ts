@@ -66,7 +66,7 @@ function setup() {
   return { automations, store, started, branches, world, tickAt }
 }
 const input = (rest: Partial<AutomationInput> = {}): AutomationInput => ({
-  name: 'Triage', prompt: 'Look at the bugs', agentId: 'claude', projectId: 'p', place: 'checkout', enabled: true, trigger: schedule(), ...rest
+  name: 'Triage', prompt: 'Look at the bugs', agentId: 'claude', harnessId: null, projectId: 'p', place: 'checkout', enabled: true, trigger: schedule(), ...rest
 })
 
 describe('automations', () => {
@@ -99,6 +99,16 @@ describe('automations', () => {
     world.state = 'working'
     await tickAt('2026-01-02T10:00')
     expect(started).toHaveLength(1)
+  })
+
+  it('give the work to a bot, as a task of its own', async () => {
+    const { automations, started, store } = setup()
+    const { id } = await automations.api.save(null, input({ harnessId: 'h-1' }))
+    await automations.api.run(id)
+    expect(started).toMatchObject([{ agentId: 'claude', harnessId: 'h-1', task: true }])
+    await expect(automations.api.save(null, input({ agentId: 'codex', harnessId: 'h-1' }))).rejects.toMatchObject({ code: 'invalid' })
+    const { harnessId: _, ...old } = store.value.automations[0]!
+    expect(parseAutomations({ automations: [old], runs: [] }).automations).toMatchObject([{ id, harnessId: null }])
   })
 
   it('stay quiet when paused, but can be started by hand', async () => {
