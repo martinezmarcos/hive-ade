@@ -1,5 +1,6 @@
 import { useData } from '../../state/data'
-import { Field } from './Fields'
+import { Choice } from '../Choice'
+import { Field, Row } from './Fields'
 
 /** What the open window was made with. Only this screen changes it. */
 let running: string | undefined
@@ -31,6 +32,12 @@ export function Appearance({ restart }: { restart: () => void }) {
           names={{ windows: 'Windows behind' }}
           help="Windows behind needs Transparency effects on in Windows. Without them, it shows the wallpaper."
         />
+      )}
+      {live && !blursWindows && material === 'glass' && (
+        // Left out, it would look as if something were missing.
+        <Row label="Glass shows" keywords="appearance glassShows" help="To see the windows behind, you need Windows 11 22H2 or later.">
+          <Choice label="Glass shows" value="wallpaper" options={[{ value: 'wallpaper', label: 'Wallpaper' }]} onChange={() => {}} disabled />
+        </Row>
       )}
       <Field section="appearance" field="accent" label="Accent color" />
       <Field section="appearance" field="tintHue" label="Tint hue" range={[0, 360, 1, '°']} />

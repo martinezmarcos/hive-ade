@@ -260,6 +260,8 @@ Checked in the real app on Windows 11 with one display at 100%: dark and light, 
 
 `glassShows: windows`, the default, uses the acrylic of Windows 11 22H2 and later (`system.blursWindows`), switched live by main. Windows turns it flat grey without focus, so main tells it that the frame is still active (`keep-blur.ts`, through `koffi`). If that library does not load, `Backdrop` comes back while there is no focus. With Transparency effects off it is the wallpaper all the time. Contrast counts on any color behind, so this glass is less clear than over a dark wallpaper.
 
+Before 22H2, and on Windows 10, `Glass shows` is there but disabled, and says what it needs.
+
 `GlassIntro` shows both kinds at the top of Settings, only where the system can blur windows, until the user presses Got it (`ui.glassIntroSeen`).
 
 ## Board
