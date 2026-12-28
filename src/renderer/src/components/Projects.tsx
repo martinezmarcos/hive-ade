@@ -199,7 +199,7 @@ export function Projects({ active }: { active?: string }) {
                           onClick={() => run(showSession(w.id, t.id))}
                         >
                           {t.checks !== 'running' && <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />}
-                          <WorkerMark botId={t.harness?.id} agent={identity.agent} size={14} />
+                          <WorkerMark botId={t.harness?.id} agent={identity.agent} size={14} moving={t.agent?.state === 'working'} />
                           <span>{t.harness?.name ?? identity.title}</span>
                           <HarnessStatus checks={t.checks} compact />
                           {t.agent && (

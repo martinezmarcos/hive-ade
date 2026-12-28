@@ -100,7 +100,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
-                  <WorkerMark botId={term?.harness?.id} agent={identity.agent} />
+                  <WorkerMark botId={term?.harness?.id} agent={identity.agent} moving={state === 'working'} />
                 )}
                 <span>{title}</span>
                 <HarnessStatus checks={term?.checks} compact />

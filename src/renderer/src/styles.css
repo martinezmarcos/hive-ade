@@ -3927,7 +3927,7 @@ button:disabled { box-shadow: none }
 .board-actions > span:first-child { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 
 /* Bots */
-.bot-face { flex: none; display: block; }
+.bot-face { flex: none; display: block; overflow: visible; }
 /* The agents of OpenBot give way first, then the bots, so that the projects are always seen. */
 .sidebar-bots { flex-shrink: 1; max-height: none; }
 .sidebar-bots ~ .sidebar-agents { flex-shrink: 8; }
@@ -3950,3 +3950,14 @@ button:disabled { box-shadow: none }
 .face-color > i { width: 18px; height: 18px; border-radius: 50%; }
 .editor-form .face-row input[type="color"] { width: 34px; height: 26px; margin: 0; padding: 2px; }
 @media (max-width: 620px) { .face-parts > div:not(.face-actions) { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+/* Only while a bot works, under the pointer and in its editor: something that always moves is not seen any more, and keeps the computer awake. */
+.bot-part, .bot-eye { transform-box: view-box; }
+.bot-eye { transform-box: fill-box; transform-origin: center; }
+:is(.bot-face.moving, :is(.session-link, .tab, .connection, .templates button, .face-row button, .pane-heading):hover .bot-face) {
+  & .bot-part { animation: bot-float 1.5s ease-in-out infinite; animation-delay: calc(var(--turn) * .12s); }
+  & .bot-eye { animation: bot-blink 3.4s linear infinite; }
+}
+@keyframes bot-float { 0%, 100% { transform: none; } 45% { transform: translateY(calc(var(--far) * 1px)); } }
+@keyframes bot-blink { 0%, 44%, 50%, 100% { transform: none; } 47% { transform: scaleY(.1); } }
+.app[data-reduced="true"] :is(.bot-part, .bot-eye) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .bot-part, .bot-eye { animation: none !important; } }

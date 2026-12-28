@@ -46,7 +46,7 @@ export function SidebarBots() {
             }}>New conversation</button>
             <button onClick={() => showView('harnesses')}>All bots</button>
           </>)}>
-          <BotFace face={bot.face} size={20} /><span className="sidebar-agent-name">{bot.name}</span>
+          <BotFace face={bot.face} size={20} moving={state === 'working'} /><span className="sidebar-agent-name">{bot.name}</span>
           {state && state !== 'idle' && state !== 'starting' && <StateIcon state={state} />}
         </button>
       })}

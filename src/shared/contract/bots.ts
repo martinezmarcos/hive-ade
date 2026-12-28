@@ -1,9 +1,9 @@
-// The faces of bots: folded paper, drawn by Hive. A face is only what it is folded from.
+// The faces of bots, drawn by Hive: animals folded from paper, and chess pieces in parts that float.
 
 export const BOT_ANIMALS = ['cat', 'fox', 'rabbit', 'bear', 'owl', 'frog', 'elephant', 'dog', 'mouse', 'deer', 'lion', 'penguin'] as const
 export const BOT_PIECES = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'] as const
 export const BOT_SHAPES = [...BOT_ANIMALS, ...BOT_PIECES] as const
-/** `blend` goes from its color to the next one, `tones` stays in it, and `two-sided` shows the white back of the paper. */
+/** `blend` goes from its color to the next one, `tones` stays in it, and `two-sided` has white in some parts. */
 export const BOT_PAPERS = ['blend', 'tones', 'two-sided'] as const
 export const BOT_MOODS = ['calm', 'happy', 'curious', 'wink', 'sleepy', 'sharp'] as const
 export const BOT_COLORS = ['#f2a93b', '#ee6a3a', '#ec7fa3', '#d65fb5', '#b59af0', '#5f80f0', '#4fa3e0', '#2fb5a6', '#58b86a', '#e0a35c', '#c08457', '#7f93b8'] as const

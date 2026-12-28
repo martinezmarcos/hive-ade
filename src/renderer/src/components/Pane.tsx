@@ -141,7 +141,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     >
       {(tab.root.type === 'split' || term?.harness) && (
         <div className={'pane-heading' + (term?.checks ? ' has-checks' : '')}>
-          {term && <WorkerMark botId={term.harness?.id} agent={identity.agent} />}
+          {term && <WorkerMark botId={term.harness?.id} agent={identity.agent} moving={state === 'working'} />}
           {term?.agent && term.checks !== 'running' && <i className={'dot ' + state} title={state} />}
           <strong title={term?.harness ? name + ' · Claude Code' : name}>{name}</strong>
           {term?.checks && <HarnessStatus checks={term.checks} />}
