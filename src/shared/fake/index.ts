@@ -83,7 +83,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       if (pull?.state === 'merged' && pull.number !== card.mergedPull) placeCard(card.id, 'done', firstIn(board, 'done'), { mergedPull: pull.number })
     }
   }
-  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }]
+  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-3' }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-4' }]
   const setHarnesses = (next: Harness[]) => {
     harnesses = next
     emit('harnesses.changed', harnesses)
@@ -311,7 +311,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       list: () => reply(() => [...terminals.values()].map((t) => t.info)),
       create: ({ worktreeId, cols, rows, agentId, accountId, command, harnessId }) =>
         reply(() => {
-          const harness = harnessId ? (harnesses.find((h) => h.id === harnessId) ?? missing('Harness')) : null
+          const harness = harnessId ? (harnesses.find((h) => h.id === harnessId) ?? missing('Bot')) : null
           const agent = agents.find((a) => a.id === agentId)
           if (agent && !agent.binaryPath) throw new HiveError('not-installed', `${agent.name} is not installed.`)
           const terminal = addTerminal(worktreeId, agentId, harness?.name ?? agent?.name ?? 'zsh')
@@ -777,6 +777,18 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       }
     },
     harnesses: {
+      open: (id, worktreeId) =>
+        reply(() => {
+          const harness = harnesses.find((h) => h.id === id) ?? missing('Bot')
+          const open = [...terminals.values()].findLast((t) => t.info.harness?.id === id)
+          if (open) return open.info
+          if (!worktreeId) throw new HiveError('invalid', 'Select a worktree for it to work in.')
+          const terminal = addTerminal(worktreeId, 'claude', harness.name)
+          terminal.info.harness = { id, name: harness.name }
+          setTimeout(() => setAgentState(terminal, 'idle'), 300)
+          emit('terminal.changed', terminal.info)
+          return terminal.info
+        }),
       list: () => reply(() => harnesses),
       save: (id, input) =>
         reply(() => {
@@ -787,7 +799,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         }),
       remove: (id) =>
         reply(() => {
-          if ([...terminals.values()].some((t) => t.info.harness?.id === id)) throw new HiveError('conflict', 'An open terminal works with this harness. Close it first.')
+          if ([...terminals.values()].some((t) => t.info.harness?.id === id)) throw new HiveError('conflict', 'This bot has an open terminal. Close it first.')
           setHarnesses(harnesses.filter((h) => h.id !== id))
         }),
       models: () => reply(() => [

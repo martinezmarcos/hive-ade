@@ -3,13 +3,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, HARNESS_PRESETS, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type HarnessInput, type HarnessMember, type TerminalInfo, type Worktree } from '@shared/contract'
+import { BOT_FACES, DEFAULT_SETTINGS, faceFor, HARNESS_PRESETS, HiveError, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, type HarnessInput, type HarnessMember, type TerminalInfo, type Worktree } from '@shared/contract'
 import type { SpawnSpec } from '../../pty-host/protocol'
 import { AgentSignals } from './agent-signals'
 import { Agents } from './agents'
 import { Harnesses, parseHarnesses } from './harnesses'
 import { JsonFile } from './json-file'
-import { parseState } from './state'
+import { parseState, parseTalks } from './state'
 import { Terminals } from './terminals'
 
 const windows = process.platform === 'win32'
@@ -21,11 +21,11 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-const INPUT: HarnessInput = { name: 'Backend', description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 1, members: [] }
+const INPUT: HarnessInput = { name: 'Backend', face: BOT_FACES[0]!, description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 1, members: [] }
 const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
-  hasProject: (id) => id === 'p-1' || id === 'p-2', hasAccount: (id) => id === 'work', inUse: () => inUse, models: async () => []
+  hasProject: (id) => id === 'p-1' || id === 'p-2', hasAccount: (id) => id === 'work', inUse: () => inUse, models: async () => [], open: async () => { throw new Error('not here') }, removed: () => {}
 })
 
 describe('harnesses', () => {
@@ -103,6 +103,14 @@ describe('harnesses', () => {
     inUse = false
     await api.remove(id)
     expect(await api.list()).toEqual([])
+  })
+
+  it('gives a face to those saved without one, always the same', () => {
+    const { face: _, ...old } = INPUT
+    const [one] = parseHarnesses([{ ...old, id: 'h-1' }])
+    expect(one!.face).toEqual(faceFor('h-1'))
+    expect(parseHarnesses([{ ...INPUT, id: 'h-1', face: { ...BOT_FACES[1], piece: 'dragon' as never } }])[0]!.face).toEqual(faceFor('h-1'))
+    expect(parseHarnesses([{ ...INPUT, id: 'h-1' }])[0]!.face).toEqual(BOT_FACES[0])
   })
 
   it('loses only the broken ones of a damaged file', () => {
@@ -225,17 +233,21 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     const settings = { ...DEFAULT_SETTINGS, agents: { ...DEFAULT_SETTINGS.agents, claude: { ...DEFAULT_SETTINGS.agents.claude, command: binary, args: ['--model', 'haiku'] } } }
     const specs: SpawnSpec[] = []
     const logins = ['main', 'work', 'other']
-    const env = Promise.resolve({ PATH: process.env['PATH'] ?? '' })
+    const env = Promise.resolve({ PATH: process.env['PATH'] ?? '', HOME: dir })
     const saved = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)
     const harnesses = create(saved)
     const store = new JsonFile(join(dir, 'state.json'), parseState)
+    const talks = new JsonFile(join(dir, 'talks.json'), parseTalks)
     const terminals = new Terminals({
-      store, env, settings: () => settings, emit: () => {}, harnesses, signals: new AgentSignals(join(dir, 'signals')),
+      store, talks, env, settings: () => settings, emit: () => {}, harnesses, signals: new AgentSignals(join(dir, 'signals')),
       agents: new Agents({ env, settings: () => settings, emit: () => {}, account: (_, asked) => { const id = asked && logins.includes(asked) ? asked : 'main'; return { id, env: { LOGIN: id } } } }),
-      worktree: (id) => ({ id, projectId: 'p-1', path: dir }) as Worktree,
+      worktree: (id) => {
+        if (id === 'w-gone') throw new HiveError('not-found', 'gone')
+        return { id, projectId: 'p-1', path: dir } as Worktree
+      },
       host: { ensure: async () => [], call: (async (method: string, spec: SpawnSpec) => (method === 'spawn' ? (specs.push(spec), { pid: 1 }) : { data: '', seq: 0 })) as never }
     })
-    return { harnesses, terminals, specs, logins, flush: () => (store.flush(), saved.flush()) }
+    return { harnesses, terminals, specs, logins, talks, flush: () => (store.flush(), saved.flush(), talks.flush()) }
   }
   const open = { worktreeId: 'w-1', cols: 80, rows: 24, agentId: 'claude' as const }
   const settingsOf = (spec: SpawnSpec) => JSON.parse(spec.args[spec.args.indexOf('--settings') + 1]!)
@@ -277,6 +289,54 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     logins.splice(1, 1)
     await expect(terminals.api.create({ ...open, harnessId })).rejects.toThrow('The account of Backend is no longer here')
     expect(specs).toHaveLength(4)
+  })
+
+  it('goes on with the last conversation of a bot, where it was and with the account it had', async () => {
+    const { harnesses, terminals, specs, talks } = app()
+    await terminals.restore()
+    const { id } = await harnesses.api.save(null, INPUT)
+    await expect(terminals.openHarness(id, null)).rejects.toMatchObject({ code: 'invalid' })
+    // Pressed twice, it opens once.
+    const [first, again] = await Promise.all([terminals.openHarness(id, 'w-1'), terminals.openHarness(id, 'w-1')])
+    expect(again.id).toBe(first.id)
+    expect((await terminals.openHarness(id, 'w-2')).id).toBe(first.id)
+    expect(specs).toHaveLength(1)
+
+    const say = (terminalId: string, text: string) => writeFileSync(join(dir, 'signals', terminalId), text)
+    say(first.id, 'ready session-one')
+    say(first.id, 'working session-one')
+    await vi.waitFor(() => expect(talks.value[id]).toEqual({ worktreeId: 'w-1', sessionId: 'session-one', accountId: 'main' }))
+    // Another one, where nobody wrote, takes nothing from it.
+    const { id: silent } = await terminals.api.create({ ...open, harnessId: id })
+    say(silent, 'ready session-two')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(talks.value[id]!.sessionId).toBe('session-one')
+    expect((await terminals.openHarness(id, 'w-2')).id).toBe(first.id)
+
+    for (const { id } of await terminals.api.list()) await terminals.api.close(id)
+    mkdirSync(join(dir, '.claude', 'projects', 'x'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'projects', 'x', 'session-one.jsonl'), '{}\n')
+    const back = await terminals.openHarness(id, 'w-2')
+    expect(back.worktreeId).toBe('w-1')
+    expect(specs.at(-1)!.args).toEqual(expect.arrayContaining(['--resume', 'session-one']))
+  })
+
+  it('starts a bot again when its conversation or its worktree is gone', async () => {
+    const { harnesses, terminals, specs, talks } = app()
+    const { id } = await harnesses.api.save(null, INPUT)
+    const opened = async () => {
+      const info = await terminals.openHarness(id, 'w-2')
+      await terminals.api.close(info.id)
+      return { at: info.worktreeId, resumed: (specs.at(-1)!.args as string[]).includes('--resume') }
+    }
+    talks.set({ [id]: { worktreeId: 'w-1', sessionId: 'session-gone', accountId: null } })
+    expect(await opened()).toEqual({ at: 'w-2', resumed: false })
+    mkdirSync(join(dir, '.claude', 'projects', 'x'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'projects', 'x', 'session-one.jsonl'), '{}\n')
+    talks.set({ [id]: { worktreeId: 'w-gone', sessionId: 'session-one', accountId: null } })
+    expect(await opened()).toEqual({ at: 'w-2', resumed: false })
+    terminals.forgetTalk(id)
+    expect(talks.value).toEqual({})
   })
 
   it('leaves one without it as it was', async () => {

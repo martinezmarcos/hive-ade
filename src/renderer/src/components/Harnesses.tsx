@@ -1,17 +1,18 @@
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { useEffect, useRef, useState } from 'react'
 import { HARNESS_PRESETS, MAX_CHECKS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_INSTRUCTIONS, MAX_MEMBERS, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type Harness, type HarnessInput, type HarnessMember } from '@shared/contract'
 import { hive } from '../api'
 import { accountOptions, harnessAccounts } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
 import { useData } from '../state/data'
-import { checkCount, copyMember, copyMemberError, draftChanged, harnessDraft, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS } from '../state/harnessRules'
-import { harnessesFor, useHarnesses } from '../state/harnesses'
+import { checkCount, copyMember, copyMemberError, draftChanged, freshFace, harnessDraft, isTeam, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS } from '../state/harnessRules'
+import { harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harnesses'
 import { addTerminal } from '../state/layout'
-import { selected } from '../state/projects'
 import { showView } from '../state/view'
-import { AgentMark } from './AgentMark'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
+import { BotFace } from './BotFace'
+import { FacePicker } from './FacePicker'
 import { HarnessGuide } from './HarnessGuide'
 import { Icon } from './Icons'
 import { LoadNote } from './LoadNote'
@@ -19,14 +20,17 @@ import { Menu, openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
 import { TeamLine } from './TeamLine'
 
-type Editing = { id: string | null; initial: HarnessInput }
+type Editing = { id: string | null; initial: HarnessInput; team: boolean }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function Harnesses() {
   const { harnesses, loaded, failure } = useHarnesses()
   const state = useData()
-  const worktree = selected(state)
-  const available = harnessesFor(worktree?.id, harnesses, state)
+  const [chosenKind, setKind] = useState<'bots' | 'teams' | null>(null)
+  // The one with something in it, until the user says.
+  const teams = (chosenKind ?? (harnesses.length && harnesses.every(isTeam) ? 'teams' : 'bots')) === 'teams'
+  const shown = harnesses.filter(h => isTeam(h) === teams)
+  const kind = teams ? 'team' : 'bot'
   const [editing, setEditing] = useState<Editing | null>(null)
   const [draft, setDraft] = useState<HarnessInput>(harnessDraft)
   const [presets, setPresets] = useState(false)
@@ -66,10 +70,10 @@ export function Harnesses() {
   }
   const updateMember = (index: number, patch: Partial<HarnessMember>) =>
     set({ members: draft.members.map((member, i) => i === index ? { ...member, ...patch } : member) })
-  const begin = (id: string | null, initial: HarnessInput) => {
+  const begin = (id: string | null, initial: HarnessInput, team = isTeam(initial)) => {
     setError('')
     setGuide(false)
-    setEditing({ id, initial })
+    setEditing({ id, initial, team })
     setDraft(harnessDraft(initial))
     setMemberOpen(null)
     setValidateMembers(false)
@@ -100,9 +104,9 @@ export function Harnesses() {
     setAsking(false)
     if (answer) await perform(async () => { await hive.harnesses.remove(h.id) })
   }
-  const choosing = !editing && (presets || !harnesses.length)
+  const choosing = !editing && (presets || !shown.length)
   const set = (patch: Partial<HarnessInput>) => setDraft(d => ({ ...d, ...patch }))
-  return <main className="view harness-view" aria-label="Harnesses" onKeyDown={e => {
+  return <main className="view harness-view" aria-label="Bots" onKeyDown={e => {
     // Escape is local navigation in this editor, like closing a picker.
     if ((editing || presets) && !e.defaultPrevented && !document.querySelector('dialog[open], :popover-open:not([role=tooltip])') && e.key === 'Escape') {
       e.preventDefault()
@@ -112,15 +116,19 @@ export function Harnesses() {
     }
   }}>
     <header className="view-head">
-      {(editing || presets || guide) && <button className="back" onClick={() => void back()} disabled={busy}><Icon name="back" size={15} />Harnesses</button>}
-      <h1 title={editing?.initial.name}>{editing ? editing.id ? editing.initial.name : 'New harness' : guide ? 'Set up a harness' : presets ? 'New harness' : 'Harnesses'}</h1>
+      {(editing || presets || guide) && <button className="back" onClick={() => void back()} disabled={busy}><Icon name="back" size={15} />{teams ? 'Teams' : 'Bots'}</button>}
+      <h1 title={editing?.initial.name}>{editing ? editing.id ? editing.initial.name : editing.team ? 'New team' : 'New bot' : guide ? 'Set up a bot or a team' : presets ? 'New ' + kind : 'Bots'}</h1>
+      {!editing && !presets && !guide && loaded && <SegmentedControl className="segments" aria-label="What to show" value={teams ? 'teams' : 'bots'} onValueChange={value => { if (value) setKind(value as 'bots' | 'teams'); setError('') }}>
+        <SegmentedControlIndicator className="segment-mark" />
+        <SegmentedControlItem value="bots">Bots</SegmentedControlItem><SegmentedControlItem value="teams">Teams</SegmentedControlItem>
+      </SegmentedControl>}
       <span className="spacer" />
       {!editing && !choosing && !guide && <button onClick={() => { setGuide(true); setError('') }}>Guide me</button>}
-      {!editing && !choosing && !guide && <button onClick={() => { setPresets(true); setError('') }}><Icon name="add" size={14} />New harness</button>}
+      {!editing && !choosing && !guide && <button onClick={() => { setPresets(true); setError('') }}><Icon name="add" size={14} />New {kind}</button>}
     </header>
     <ScrollArea className="view-scroll">
       <div className="view-column">
-        {!loaded ? <LoadNote failure={failure} loading="Loading harnesses…" /> : editing ? (
+        {!loaded ? <LoadNote failure={failure} loading="Loading bots…" /> : editing ? (
           <form ref={form} className="editor-form harness-form" aria-busy={busy} onSubmit={e => {
             e.preventDefault()
             setValidateMembers(true)
@@ -130,12 +138,19 @@ export function Harnesses() {
               focus(`[data-member-edit="${invalid}"] [aria-invalid="true"]`)
               return
             }
+            if (editing.team && !draft.members.length) {
+              setError('Add at least one member to the team.')
+              focus('[data-add-member]')
+              return
+            }
             void perform(async () => {
               await hive.harnesses.save(editing.id, draft)
               setEditing(null)
               setPresets(false)
+              setKind(editing.team ? 'teams' : 'bots')
             })
           }}>
+            <FacePicker face={draft.face} onChange={face => set({ face })} />
             <label>Name<input autoFocus required maxLength={MAX_HARNESS_NAME} value={draft.name} onChange={e => set({ name: e.target.value })} /></label>
             <label>Description<input maxLength={MAX_DESCRIPTION} value={draft.description} onChange={e => set({ description: e.target.value })} /></label>
             <fieldset><legend>Project</legend>
@@ -163,11 +178,11 @@ export function Harnesses() {
               <Toggle label="Use my connectors" on={draft.connectors} onChange={connectors => set({ connectors })} />
               <p className="view-note">Your MCP servers, such as Gmail or a browser. Turn them off for work that only needs the code: it starts sooner and spends fewer tokens.</p>
             </fieldset>
-            <fieldset className="harness-team"><legend>Team</legend>
-              <p className="view-note">{draft.members.length ? 'The lead talks with you, calls the others when it helps, and can do everything itself.' : 'Alone for now. With members, this harness leads them, and can still do everything itself.'}</p>
+            {editing.team && <fieldset className="harness-team"><legend>Team</legend>
+              <p className="view-note">{'What you set above is for the lead. It talks with you, calls the others when it helps, and can do everything itself.'}</p>
               {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
               {!!draft.members.length && <div className="harness-tree">
-              <div className="harness-lead"><i aria-hidden="true" /><strong>{draft.name.trim() || 'New harness'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Usual model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
+              <div className="harness-lead"><BotFace face={draft.face} size={20} /><strong>{draft.name.trim() || 'New team'}</strong><span className="harness-tags"><span className="lead">Lead</span><span>{draft.model ? modelName(models, draft.model) : 'Usual model'}</span>{!draft.canEdit && <span>Read only</span>}</span></div>
               {draft.members.map((member, index) => {
                 const errors = validateMembers ? memberErrors(draft.members, index) : null
                 const expanded = memberOpen === index
@@ -216,7 +231,7 @@ export function Harnesses() {
                   {presetMembers(harnesses, draft.name.trim()).map(p => <button type="button" key={p.name} onClick={() => addMember(copyMember(p))}>{p.name}</button>)}
                 </>)}><Icon name="add" size={14} />Add member</button>
               {draft.members.length >= MAX_MEMBERS && <p className="view-note">A team can have up to {MAX_MEMBERS} members.</p>}
-            </fieldset>
+            </fieldset>}
             <label>Checks<textarea className="harness-commands" spellCheck={false} rows={4} maxLength={MAX_CHECKS} value={draft.checks} onChange={e => set({ checks: e.target.value })} />
               <small className="view-note">One command per line. They run in the worktree when a turn changed files{!!checkCount(draft.checks) && draft.projectId === null && ', in every project you open it in'}.{!!checkCount(draft.checks) && draft.canEdit && draft.members.some(m => m.canEdit) && ' They also run when a member that edits is done.'}</small>
             </label>
@@ -231,44 +246,47 @@ export function Harnesses() {
           </form>
         ) : guide ? <HarnessGuide leave={() => { setGuide(false); setPresets(false) }} edit={initial => begin(null, initial)} /> : choosing ? <>
           <section className="harness-welcome">
-            <div><strong>{harnesses.length ? 'Not sure which one?' : 'Set up your first harness'}</strong>
-              <p>Say what you want done, and Hive prepares the agent and finds the checks of your project.</p></div>
+            <div><strong>{teams ? 'Several bots, one goal' : 'One agent, one focus'}</strong>
+              <p>{teams ? 'A lead talks with you and gives work to the others. ' : 'It keeps its role, its face and its conversation. '}Say what you want done, and Hive prepares it for you.</p></div>
             <button className="primary" onClick={() => setGuide(true)}>Guide me</button>
           </section>
-          {[true, false].map(team => <section key={String(team)} aria-label={team ? 'Team presets' : 'Presets for one agent'}>
-            <h2 className="view-section">{team ? 'Teams' : 'One agent'}</h2>
+          <section aria-label="Presets">
             <div className="templates harness-presets">
-              {HARNESS_PRESETS.filter(p => !!p.input.members.length === team).map(p => <button key={p.id} onClick={() => begin(null, harnessDraft(p.input))}>
-                <strong>{p.input.name}</strong><span>{p.input.description}</span>
-                {team && <TeamLine team={p.input} />}
+              {HARNESS_PRESETS.filter(p => isTeam(p.input) === teams).map(p => <button key={p.id} onClick={() => begin(null, harnessDraft(p.input))}>
+                <strong><BotFace face={p.input.face} size={22} />{p.input.name}</strong><span>{p.input.description}</span>
+                {teams && <TeamLine team={p.input} />}
               </button>)}
-              {!team && <button onClick={() => begin(null, harnessDraft())}><strong>Start empty</strong></button>}
+              <button onClick={() => begin(null, { ...harnessDraft(), face: freshFace(harnesses) }, teams)}><strong>Start empty</strong></button>
             </div>
-          </section>)}
+          </section>
         </> : <>
           <ul className="connections harness-list">
-            {harnesses.map(h => <li key={h.id}>
+            {shown.map(h => {
+              const place = placeForBot(h)
+              const usable = !!harnessesFor(place ?? undefined, [h], state).length
+              return <li key={h.id}>
               <div className="connection">
-                <AgentMark agent="claude" />
+                <BotFace face={h.face} size={30} />
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
                   <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
                     {h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!h.connectors && ' · No connectors'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
                   {!!h.members.length && <TeamLine team={h} />}
                 </button>
-                <button disabled={busy || !available.some(a => a.id === h.id)} title={available.some(a => a.id === h.id) ? 'Open in active worktree' : !worktree ? 'Select a worktree to open it.'
-                  : h.projectId !== null && !state.projects.some(p => p.id === h.projectId && p.worktrees.some(w => w.id === worktree.id)) ? 'It is for another project. Select a worktree of that one.'
-                  : 'Claude Code is not installed, or it is off in Settings.'} onClick={() => void perform(async () => {
-                  await addTerminal(worktree!.id, 'claude', { harnessId: h.id })
-                  showView('work')
-                })}>Open</button>
+                <button disabled={busy || !usable} title={usable ? 'Continue where you left it' : !place ? 'Add a project to open it.'
+                  : 'Claude Code is not installed, or it is off in Settings.'} onClick={() => void perform(() => openBot(h))}>Open</button>
                 <Menu title={'Actions for ' + h.name}>
+                  <button disabled={busy || !usable} onClick={() => void perform(async () => {
+                    await addTerminal(place!, 'claude', { harnessId: h.id })
+                    showView('work')
+                  })}>New conversation</button>
                   <button disabled={busy} onClick={() => begin(h.id, harnessDraft(h))}>Edit</button>
-                  <button disabled={busy} onClick={() => begin(null, harnessDraft(h, true))}>Duplicate</button>
+                  <button disabled={busy} onClick={() => begin(null, { ...harnessDraft(h, true), face: freshFace(harnesses) })}>Duplicate</button>
                   <button disabled={busy} onClick={() => void remove(h)}>Remove</button>
                 </Menu>
               </div>
-            </li>)}
+            </li>
+            })}
           </ul>
           {error && <p className="form-error" role="alert">{error}</p>}
         </>}

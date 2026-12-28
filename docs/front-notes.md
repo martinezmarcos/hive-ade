@@ -218,6 +218,16 @@ Agent chats, channels and threads share the history component, including bounded
 
 Checked in a browser on the fake backend, in both themes at 1440×900 and at 390×800: a channel, a thread and its owner, a refused and an accepted model, the focus after Escape, a new chat, and both controls while the agent works.
 
+## Bots and teams
+
+What the user calls a bot, or a team when it has members, is a harness in the code and in the contract. The view has one list for each. The word harness is not shown any more.
+
+- **Faces** are Hive's own (`contract/bots.ts`, `BotFace.tsx`): the six chess pieces in flat shapes of any color, as vectors. New bots get a piece that no other has. One part of a piece moves as the piece does on the board, only while its bot works, under the pointer and in the editor. A harness saved before faces gets one from its id, so it is always the same. `WorkerMark` shows the face where the mark of Claude Code was: sessions, tabs, panes, cards and menus.
+- **Conversation**: `harnesses.open()` goes to the terminal where the bot last wrote, or resumes that conversation in the worktree where it was. Hive keeps the last one of each bot in `bot-talks.json`. One where nobody wrote does not count. When the worktree or the conversation is gone, it starts in the selected worktree, or in the bot's own project.
+- **Sidebar**: bots keep the order of the list, five at first. The dot says the most urgent state of all the terminals of a bot.
+
+Not yet: members of a team are still written inside it, and run with the account of the lead. Bots in automations are not there either.
+
 ## Harnesses
 
 The Harnesses view follows the Automations layout and watches the harness snapshot. Presets, duplicates and new empty drafts are unsaved until Create. The list opens a compatible harness in the selected worktree with the active Claude account. Tab, Home, palette and split menus offer compatible harnesses with the same account choices as Claude Code. A terminal keeps the harness name from its snapshot, and its check state has a labeled indicator in the pane, tab and project sidebar. Escape and the form's back and cancel buttons ask before discarding a changed draft.

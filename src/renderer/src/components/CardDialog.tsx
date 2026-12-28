@@ -7,6 +7,7 @@ import { run, useData } from '../state/data'
 import { fittingHarnesses } from '../state/harnessRules'
 import { useHarnesses } from '../state/harnesses'
 import { AgentMark } from './AgentMark'
+import { BotFace } from './BotFace'
 import { Choice } from './Choice'
 import { ask } from './Dialogs'
 import { Icon } from './Icons'
@@ -45,10 +46,10 @@ export function CardDialog({ editing, card, close, actions }: { editing: Editing
   const worker = workerOf(draft)
   const workers = [
     ...usable.map(a => ({ value: 'agent:' + a.id, label: a.name, icon: <AgentMark agent={a.id} size={14} /> })),
-    ...fitting.map(h => ({ value: 'harness:' + h.id, label: h.name, icon: <Icon name="harness" size={14} /> }))
+    ...fitting.map(h => ({ value: 'harness:' + h.id, label: h.name, icon: <BotFace face={h.face} size={16} /> }))
   ]
   if (!workers.some(w => w.value === worker))
-    workers.push({ value: worker, label: harnesses.find(h => h.id === draft.harnessId)?.name ?? 'Harness removed', icon: <Icon name="harness" size={14} /> })
+    workers.push({ value: worker, label: harnesses.find(h => h.id === draft.harnessId)?.name ?? 'Bot removed', icon: <Icon name="bot" size={14} /> })
   // Its worktree and its agent are in that project.
   const settled = card !== undefined && card.startedAt !== null
   const startable = !card || (card.column !== 'done' && canStart(terminals.find(t => t.id === card.terminalId)))

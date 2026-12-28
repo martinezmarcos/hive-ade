@@ -1,9 +1,10 @@
 import { checksLabel } from '../state/harnessRules'
 import { HarnessStatus } from './HarnessStatus'
 import { SidebarAgents } from './SidebarAgents'
+import { SidebarBots } from './SidebarBots'
+import { WorkerMark } from './BotFace'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useState } from 'react'
-import { AgentMark } from './AgentMark'
 import { hive } from '../api'
 import { action, hint } from '../state/actions'
 import { run, useData } from '../state/data'
@@ -64,7 +65,7 @@ export function Projects({ active }: { active?: string }) {
           <span>Automations</span>
         </button>
         <button aria-current={view === 'harnesses'} title={hint('harnesses.open')} onClick={() => showView('harnesses')}>
-          <Icon name="harness" /><span>Harnesses</span>
+          <Icon name="bot" /><span>Bots</span>
         </button>
         <button aria-current={view === 'accounts'} title={hint('accounts.open')} onClick={() => showView('accounts')}>
           <Icon name="user" />
@@ -78,6 +79,7 @@ export function Projects({ active }: { active?: string }) {
           <span>Stats &amp; usage</span>
         </button>
       </nav>
+      <SidebarBots />
       <SidebarAgents />
       <header className="side-heading">
         <h2>Projects</h2>
@@ -197,7 +199,7 @@ export function Projects({ active }: { active?: string }) {
                           onClick={() => run(showSession(w.id, t.id))}
                         >
                           {t.checks !== 'running' && <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />}
-                          <AgentMark agent={identity.agent} size={14} />
+                          <WorkerMark botId={t.harness?.id} agent={identity.agent} size={14} moving={t.agent?.state === 'working'} />
                           <span>{t.harness?.name ?? identity.title}</span>
                           <HarnessStatus checks={t.checks} compact />
                           {t.agent && (

@@ -48,7 +48,7 @@ const width = z.number().min(100).max(2000)
 const uiSchema: z.ZodType<UiState> = z.object({
   activeWorktreeId: id.nullable(),
   glassIntroSeen: z.boolean().optional(),
-  leftSidebar: z.object({ open: z.boolean(), width, agentsCollapsed: z.boolean().optional() }),
+  leftSidebar: z.object({ open: z.boolean(), width, agentsCollapsed: z.boolean().optional(), botsCollapsed: z.boolean().optional() }),
   rightSidebar: z.object({ open: z.boolean(), width, view: z.enum(['explorer', 'search', 'git']) }),
   zoom: z.number().min(0.5).max(3)
 })
@@ -103,6 +103,11 @@ const closedSchema = listOf(z.object({ terminal: terminalSchema, screen: z.strin
 /** Terminals that can be reopened, the last one closed last. Apart from the state, because their screens are large. */
 export type ClosedTerminals = z.infer<typeof closedSchema>
 export const parseClosed = (raw: unknown): ClosedTerminals => closedSchema.parse(raw)
+
+const talksSchema = mapOf(z.object({ worktreeId: id, sessionId: id, accountId: id.nullable() }))
+/** The last conversation of each bot, by its id. */
+export type Talks = z.infer<typeof talksSchema>
+export const parseTalks = (raw: unknown): Talks => talksSchema.parse(raw)
 
 function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value)

@@ -1,14 +1,14 @@
-import { HARNESS_PRESETS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel } from '@shared/contract'
+import { BOT_FACES, HARNESS_PRESETS, MAX_DESCRIPTION, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS, MAX_MEMBER_NAME, type AgentState, type BotFace, type HarnessMember, type Harness, type HarnessChecks, type HarnessInput, type HarnessModel, type TerminalInfo } from '@shared/contract'
 
 export function fittingHarnesses(harnesses: Harness[], projectId: string | undefined, claudeAvailable: boolean) {
   return projectId && claudeAvailable ? harnesses.filter(h => h.projectId === null || h.projectId === projectId) : []
 }
 
 export function harnessDraft(source?: HarnessInput | Harness, duplicate = false): HarnessInput {
-  const { name, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members } = source ?? {
-    name: '', description: '', projectId: null, instructions: '', model: null, accountId: null, canEdit: true, connectors: true, checks: '', retries: 3, members: []
+  const { name, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members } = source ?? {
+    name: '', face: BOT_FACES[0]!, description: '', projectId: null, instructions: '', model: null, accountId: null, canEdit: true, connectors: true, checks: '', retries: 3, members: []
   }
-  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
+  return { name: duplicate ? name.slice(0, MAX_HARNESS_NAME - ' copy'.length).trimEnd() + ' copy' : name, face, description, projectId, instructions, model, accountId, canEdit, connectors, checks, retries, members: (members ?? []).map(member => ({ ...member })) }
 }
 
 /** Aliases that every Claude Code takes, for when it does not say which models it has. */
@@ -26,6 +26,21 @@ export const modelOptions = (models: HarnessModel[], chosen: string | null, none
 
 export const draftChanged = (initial: HarnessInput, draft: HarnessInput) =>
   JSON.stringify(harnessDraft(initial)) !== JSON.stringify(harnessDraft(draft))
+
+/** One that leads others is a team, with one goal. One alone is a bot, with one focus. */
+export const isTeam = (h: Pick<HarnessInput, 'members'>) => h.members.length > 0
+
+/** One that no other has, while there are any left. */
+export const freshFace = (taken: Pick<HarnessInput, 'face'>[]): BotFace => {
+  const same = (face: BotFace) => (h: Pick<HarnessInput, 'face'>) => h.face.piece === face.piece && h.face.color === face.color
+  return BOT_FACES.find(face => !taken.some(same(face))) ?? BOT_FACES[taken.length % BOT_FACES.length]!
+}
+
+/** What a bot is doing, from its terminals. Null when none is open. */
+export function botState(id: string, terminals: Pick<TerminalInfo, 'harness' | 'agent' | 'exitCode' | 'checks'>[]): AgentState | null {
+  const states = terminals.filter(t => t.harness?.id === id && t.exitCode === null).map(t => t.checks === 'running' ? 'working' : t.agent?.state)
+  return (['needs-input', 'working', 'done'] as const).find(state => states.includes(state)) ?? (states.length ? 'idle' : null)
+}
 
 export const checkCount = (checks: string) => checks.split('\n').filter(line => line.trim()).length
 

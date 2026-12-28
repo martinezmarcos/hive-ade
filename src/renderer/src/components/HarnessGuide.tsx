@@ -98,7 +98,7 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
     <div className="harness-guide-step" key={step}>
       {step === 0 && <>
         <h2 ref={title} tabIndex={-1}>What do you want an agent to do?</h2>
-        <p>A harness is a role that you set up once. It tells Claude Code how to work, and what has to pass before it is done.</p>
+        <p>A bot has one focus, and a team is several with one goal. You set it up once: how it works, and what has to pass before it is done.</p>
         <div className="templates harness-goals">
           {GOALS.map(g => <button key={g.preset} aria-pressed={goal === g} onClick={() => { setGoal(g); setStep(1) }}>
             <strong>{g.title}{!!presetOf(g).members.length && <small>Team</small>}</strong><span>{g.detail}</span>
@@ -134,7 +134,7 @@ export function HarnessGuide({ leave, edit }: { leave: () => void; edit: (draft:
         <label className="harness-guide-field"><span>What should it do first?</span>
           <textarea rows={3} disabled={!canOpen} placeholder={`Such as: ${goal.example}`} value={first} onChange={e => setFirst(e.target.value)} />
           <small className="view-note">{canOpen ? `It starts in ${[...new Set([project?.name, worktree!.name])].filter(Boolean).join(', ')}. Leave it empty to write in its terminal.`
-            : worktree ? 'Claude Code is not installed, or it is off in Settings. You can create the harness and open it later.' : 'Add a project to open it. You can create the harness now.'}</small>
+            : worktree ? 'Claude Code is not installed, or it is off in Settings. You can create it and open it later.' : 'Add a project to open it. You can create it now.'}</small>
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <footer>

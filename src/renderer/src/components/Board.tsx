@@ -8,7 +8,7 @@ import { useHarnesses } from '../state/harnesses'
 import { addProject, removeTree } from '../state/projects'
 import { usePulls } from '../state/pulls'
 import { ago } from '../state/time'
-import { AgentMark } from './AgentMark'
+import { WorkerMark } from './BotFace'
 import { CardDialog, type Editing } from './CardDialog'
 import { nextColumn, useCardDrag } from './cardDrag'
 import { Choice } from './Choice'
@@ -227,7 +227,7 @@ function CardTile({ card, column, around, dragged, single, press, move, edit }: 
         </button>
       )}
       <footer>
-        <span className="board-worker" title={worker}><AgentMark agent={card.agentId} size={14} /><span>{status ? status.label : worker}</span>
+        <span className="board-worker" title={worker}><WorkerMark botId={card.harnessId} agent={card.agentId} size={14} /><span>{status ? status.label : worker}</span>
           {status && status.tone !== 'quiet' && !starting && age !== 'now' && <time dateTime={new Date(since!).toISOString()}>{age}</time>}
         </span>
         {start ? <button disabled={starting || !project} onClick={() => run(startCard(card.id))}>{card.startedAt === null ? 'Start' : 'Start again'}</button>

@@ -261,8 +261,13 @@ export interface HiveApi {
      */
     overlaps(): Promise<CardOverlap[]>
   }
-  /** `HARNESS_PRESETS` has some to start from. */
+  /** Bots and teams. `HARNESS_PRESETS` has some to start from. */
   harnesses: {
+    /**
+     * Goes on with its last conversation: in the terminal where it is open, or in a new one, in the worktree where it
+     * was. Without one it starts in `worktreeId`, and rejects with `invalid` when that is null.
+     */
+    open(id: string, worktreeId: string | null): Promise<TerminalInfo>
     list(): Promise<Harness[]>
     /** A null id creates one. Agents that are open keep what they started with until they start again. */
     save(id: string | null, input: HarnessInput): Promise<Harness>

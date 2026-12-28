@@ -1,5 +1,6 @@
 import { checksLabel } from '../state/harnessRules'
 import { HarnessStatus } from './HarnessStatus'
+import { WorkerMark } from './BotFace'
 import { HarnessMenu } from './HarnessMenu'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
@@ -99,7 +100,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
-                  <AgentMark agent={identity.agent} />
+                  <WorkerMark botId={term?.harness?.id} agent={identity.agent} moving={state === 'working'} />
                 )}
                 <span>{title}</span>
                 <HarnessStatus checks={term?.checks} compact />
