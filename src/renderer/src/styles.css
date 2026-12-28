@@ -3451,6 +3451,8 @@ button.link {
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1 }
 button:disabled, [aria-disabled=true] { opacity: 1; cursor: default }
 button:disabled { box-shadow: none }
+/* There is nothing to open. */
+.settings .choice:disabled > svg:last-child { display: none }
 .app .flow-primary:disabled { color: var(--ink); background: transparent; border-style: solid }
 .app .code .cm-searchMatch-selected { outline: 1px solid var(--accent-ink) }
 .app .code .cm-selectionMatch, .app .code .cm-matchingBracket { outline: 1px solid var(--line) }

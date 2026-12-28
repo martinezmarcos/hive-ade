@@ -217,8 +217,17 @@ it('goes from settings back to the terminal with Escape', async () => {
 })
 
 it.runIf(windows)('shows both kinds of glass in settings until the user closes it', async () => {
-  if (!(await call<SystemInfo>('system', 'info')).blursWindows) return
   const settings = page.locator('main.settings')
+  if (!(await call<SystemInfo>('system', 'info')).blursWindows) {
+    await page.keyboard.press('Control+,')
+    const row = settings.locator('.setting-row', { hasText: 'Glass shows' })
+    await row.getByText('you need Windows 11 22H2').waitFor()
+    const choice = row.locator('.choice')
+    expect(await choice.textContent()).toContain('Wallpaper')
+    expect(await choice.isDisabled()).toBe(true)
+    await page.keyboard.press('Escape')
+    return void (await settings.waitFor({ state: 'detached' }))
+  }
   const intro = settings.locator('.glass-intro')
   const shows = async () => (await call<Settings>('settings', 'get')).appearance.glassShows
   const open = () => page.keyboard.press('Control+,')
