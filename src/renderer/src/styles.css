@@ -547,12 +547,14 @@ p {
 .tab-scroll .scroll-content {
   height: 100%;
   align-items: center;
+  /* Without it, the one under the pointer and the chosen one are drawn as one. */
+  gap: 4px;
 }
 .tab-item {
   flex: none;
   max-width: 190px;
   position: relative;
-  border-radius: 5px;
+  border-radius: 6px;
   height: 30px;
   color: var(--muted);
 }
