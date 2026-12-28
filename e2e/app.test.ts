@@ -51,6 +51,18 @@ async function launch(): Promise<void> {
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
   await page.locator('.wordmark').first().waitFor()
+  // What is typed right after Hive opens was lost twice on Windows, and 600 tries did not say why. This tells where the keys went.
+  await page.evaluate(() => {
+    const keys: string[] = ((window as unknown as { keyLog: string[] }).keyLog = [])
+    const note = (what: string, target: EventTarget | null) => {
+      const { tagName, className } = (target ?? {}) as HTMLElement
+      keys.push(`${Math.round(performance.now())} ${what} ${tagName}.${String(className).slice(0, 40)}`)
+      if (keys.length > 80) keys.shift()
+    }
+    addEventListener('keydown', (e) => note(`${e.key}${e.defaultPrevented ? ' (taken)' : ''}`, e.target), true)
+    addEventListener('focusin', (e) => note('focus', e.target), true)
+    addEventListener('focusout', (e) => note('blur', e.target), true)
+  })
 }
 
 /** Playwright also waits for the output to close, and what Hive started can keep that open after it ends. */
@@ -94,7 +106,7 @@ afterEach(async ({ task }) => {
     }
   })()
   const about = await Promise.race([
-    Promise.all([terminals(), page.locator('body').innerText()]).catch(String),
+    Promise.all([terminals(), page.locator('body').innerText(), page.evaluate(() => (window as unknown as { keyLog?: string[] }).keyLog)]).catch(String),
     new Promise((resolve) => setTimeout(resolve, 3_000, 'no answer'))
   ])
   console.error(task.name, JSON.stringify({ about, problems, log }, null, 1))
