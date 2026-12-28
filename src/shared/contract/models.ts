@@ -207,34 +207,40 @@ export type TerminalInfo = {
   checks?: HarnessChecks | undefined
 }
 
-// Harnesses are what the user calls bots, and teams when they have members. A role for Claude Code, with its instructions, its limits and what has to pass before it is done.
+// Harnesses are what the user calls bots, and teams when they have members. A role for an agent, with its instructions, its limits and what has to pass before it is done.
 
 /** `failed`: it used every retry and they still do not pass. */
 export type HarnessChecks = 'running' | 'passed' | 'failed'
 
 /** Somebody a harness can give work to. It starts without the conversation, and gives back one answer. */
 export type HarnessMember = {
+  /** A bot of the user, that brings its own name, instructions, model, account and limits as they are when it is called. Null is one written here. */
+  botId: string | null
   /** Unique in its team. */
   name: string
   /** What it is for: the lead reads it to decide whom to call. */
   description: string
-  /** Up to `MAX_MEMBER_INSTRUCTIONS`. */
+  /** Up to `MAX_MEMBER_INSTRUCTIONS`. Empty for a bot. */
   instructions: string
   /** Null is the model of the lead. */
   model: string | null
   /** As in `HarnessInput`. When the harness itself cannot edit, neither can its members. */
   canEdit: boolean
 }
+/** Agents that a bot can be. Only `claude` can lead a team, have checks, choose a model or go without connectors. */
+export const BOT_AGENTS = ['claude', 'codex'] as const
+export type BotAgent = (typeof BOT_AGENTS)[number]
 export type HarnessInput = {
   name: string
+  agentId: BotAgent
   face: BotFace
   /** One line for lists. */
   description: string
-  /** Added to what Claude Code already knows. Up to `MAX_INSTRUCTIONS`. */
+  /** Added to what the agent already knows. Up to `MAX_INSTRUCTIONS`. */
   instructions: string
   /** An alias such as `opus`, or a whole model id. Null is the one the user has. */
   model: string | null
-  /** The Claude login it runs with, its members too: they share its process. Null is the one in use when it starts. */
+  /** The login it runs with, and the members written in it. Null is the one in use when it starts. */
   accountId: string | null
   /** False takes its editing tools away. Commands it runs can still write files: say so. */
   canEdit: boolean

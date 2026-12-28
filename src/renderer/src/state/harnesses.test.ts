@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOT_FACES, BOT_PIECES, faceFor, HARNESS_PRESETS, MAX_HARNESS_NAME, MAX_MEMBER_INSTRUCTIONS } from '@shared/contract'
-import { botState, freshFace, isTeam, checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
+import { botState, linkError, linkMember, worksApart, freshFace, isTeam, checkCount, checksLabel, copyMember, copyMemberError, draftChanged, fittingHarnesses, harnessDraft, memberErrors, modelOptions, presetMembers, teamLeadLabel, teamSizeLabel } from './harnessRules'
 
 const global = { ...harnessDraft(HARNESS_PRESETS[0]!.input), id: 'global' }
 const local = { ...global, id: 'local', projectId: 'a' }
@@ -9,10 +9,10 @@ const removed = { ...global, id: 'removed', projectId: 'gone' }
 describe('harness rules', () => {
   it('offers global and matching harnesses only with an available Claude and a worktree project', () => {
     const harnesses = [global, local, removed]
-    expect(fittingHarnesses(harnesses, 'a', true)).toEqual([global, local])
-    expect(fittingHarnesses(harnesses, 'b', true)).toEqual([global])
-    expect(fittingHarnesses(harnesses, 'a', false)).toEqual([])
-    expect(fittingHarnesses(harnesses, undefined, true)).toEqual([])
+    expect(fittingHarnesses(harnesses, 'a', () => true)).toEqual([global, local])
+    expect(fittingHarnesses(harnesses, 'b', () => true)).toEqual([global])
+    expect(fittingHarnesses(harnesses, 'a', () => false)).toEqual([])
+    expect(fittingHarnesses(harnesses, undefined, () => true)).toEqual([])
   })
 
   it('copies a preset or saved harness into an independent input and detects edits', () => {
@@ -69,7 +69,7 @@ describe('team rules', () => {
 
   it('copies only member fields and refuses long source instructions', () => {
     const source = { ...preset, instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS) }
-    expect(copyMember(source)).toEqual({
+    expect(copyMember(source)).toEqual({ botId: null,
       name: source.name, instructions: source.instructions, description: source.description,
       model: source.model, canEdit: source.canEdit
     })
@@ -115,5 +115,25 @@ describe('bots', () => {
     expect(botState('a', [terminal('idle')])).toBe('idle')
     expect(botState('a', [{ ...terminal('done'), checks: 'running' }])).toBe('working')
     expect(isTeam(HARNESS_PRESETS[0]!.input)).toBe(true)
+  })
+})
+describe('bots in a team', () => {
+  const team = harnessDraft()
+  const bot = { ...harnessDraft(), id: 'b', name: 'Rex', instructions: 'x', description: 'Reviews' }
+  it('are linked once, and only in a project they are for', () => {
+    expect(linkMember(bot)).toMatchObject({ botId: 'b', name: 'Rex', description: 'Reviews', instructions: '' })
+    expect(memberErrors([linkMember(bot)], 0).instructions).toBeUndefined()
+    expect(linkError(bot, team)).toBeUndefined()
+    expect(linkError(bot, { ...team, members: [linkMember(bot)] })).toContain('in the team')
+    expect(linkError({ ...bot, projectId: 'p' }, team)).toContain('another project')
+    expect(linkError({ ...bot, projectId: 'p' }, { ...team, projectId: 'p' })).toBeUndefined()
+  })
+  it('work apart with another login, another agent or a long role', () => {
+    expect(worksApart(bot, team, 'home')).toBe(false)
+    expect(worksApart({ ...bot, accountId: 'home' }, team, 'home')).toBe(false)
+    expect(worksApart({ ...bot, accountId: 'work' }, team, 'home')).toBe(true)
+    expect(worksApart(bot, { ...team, accountId: 'work' }, 'home')).toBe(true)
+    expect(worksApart({ ...bot, agentId: 'codex' }, team, 'home')).toBe(true)
+    expect(worksApart({ ...bot, instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS + 1) }, team, 'home')).toBe(true)
   })
 })

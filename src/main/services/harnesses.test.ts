@@ -21,11 +21,11 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
-const INPUT: HarnessInput = { name: 'Backend', face: BOT_FACES[0]!, description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 1, members: [] }
-const MEMBER: HarnessMember = { name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
+const INPUT: HarnessInput = { name: 'Backend', agentId: 'claude', face: BOT_FACES[0]!, description: '', instructions: 'Stay in src/main.', model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 1, members: [] }
+const MEMBER: HarnessMember = { botId: null, name: 'Añadidor', description: 'Writes code', instructions: 'Write it.', model: 'haiku', canEdit: true }
 const create = (store = new JsonFile(join(dir, 'harnesses.json'), parseHarnesses)) => new Harnesses({
   store, dir: join(dir, "it's here"), emit: () => {},
-  hasProject: (id) => id === 'p-1' || id === 'p-2', hasAccount: (id) => id === 'work', inUse: () => inUse, models: async () => [], open: async () => { throw new Error('not here') }, removed: () => {}
+  hasProject: (id) => id === 'p-1' || id === 'p-2', hasAccount: (_, id) => id === 'work', activeAccount: () => 'main', inUse: () => inUse, models: async () => [], open: async () => { throw new Error('not here') }, removed: () => {}
 })
 
 describe('harnesses', () => {
@@ -93,6 +93,53 @@ describe('harnesses', () => {
     // Every quote and backslash may need one more there.
     const size = harnesses.launch(id, 't-1').args.reduce((sum, arg) => sum + arg.replace(/["\\]/g, '__').length + 3, 0)
     expect(size).toBeLessThan(32_767 - 4_000)
+  })
+
+  it('calls the bots of a team inside the lead, or beside it when they need a process of their own', async () => {
+    const harnesses = create()
+    const bot = (more: Partial<HarnessInput>) => harnesses.api.save(null, { ...INPUT, ...more })
+    const [same, other, codex, long] = [await bot({ name: 'Ana', instructions: 'Be Ana.', canEdit: false }), await bot({ name: 'Work One', accountId: 'work' }), await bot({ name: 'Rex', agentId: 'codex' }), await bot({ name: 'Long', instructions: 'x'.repeat(MAX_MEMBER_INSTRUCTIONS + 1) })]
+    const link = (h: { id: string; name: string }): HarnessMember => ({ ...MEMBER, botId: h.id, name: h.name, description: `Call ${h.name}` })
+    const team = await harnesses.api.save(null, { ...INPUT, name: 'Team', members: [link(same), link(other), link(codex), link(long)] })
+    // Kept as a link, so that it does not get old.
+    expect(team.members[0]).toEqual({ botId: same.id, name: 'Ana', description: 'Call Ana', instructions: '', model: null, canEdit: false })
+    const launch = (accountId: string | null = null) => {
+      const { args, settings } = harnesses.launch(team.id, 't-1', accountId)
+      return { inside: Object.keys(JSON.parse(args[args.indexOf('--agents') + 1]!)), about: args[args.indexOf('--append-system-prompt') + 1]!, allow: settings.allow, args }
+    }
+    const first = launch('main')
+    expect(first.inside).toEqual(['ana'])
+    expect(first.about).toMatch(/'Rex' \(in its own pane, edits files\): Call Rex[\s\S]*hive-agent bot/)
+    expect(first.allow).toContain('Bash(hive-agent bot *)')
+    // With the login of the lead it needs no process of its own, and the other way round.
+    expect(launch('work').inside).toEqual(['work-one'])
+
+    await harnesses.api.save(same.id, { ...INPUT, name: 'Ana Maria', instructions: 'Be better.', canEdit: false })
+    expect(launch('main').inside).toEqual(['ana-maria'])
+    expect(launch('main').args.join()).toContain('Be better.')
+    await expect(harnesses.api.remove(same.id)).rejects.toThrow('in the team Team')
+    await expect(harnesses.api.save(same.id, { ...INPUT, members: [MEMBER] })).rejects.toThrow('in the team Team')
+    await expect(harnesses.api.save(null, { ...INPUT, members: [link(team)] })).rejects.toThrow('is a team')
+    await expect(harnesses.api.save(null, { ...INPUT, members: [{ ...link(same), botId: 'gone' }] })).rejects.toThrow('no longer exists')
+    const own = await bot({ name: 'Own', projectId: 'p-1' })
+    await expect(harnesses.api.save(null, { ...INPUT, members: [link(own)] })).rejects.toThrow('another project')
+    expect(harnesses.byName('ana maria', 'p-1')?.id).toBe(same.id)
+    expect(harnesses.byName('Team', 'p-1')).toBeNull()
+    expect(harnesses.byName('Own', 'p-2')).toBeNull()
+  })
+
+  it('starts a bot of Codex with its role, and with a sandbox when it must not edit', async () => {
+    const harnesses = create()
+    const save = (more: Partial<HarnessInput>) => harnesses.api.save(null, { ...INPUT, agentId: 'codex', ...more })
+    const { id, checks, model, connectors } = await save({ instructions: 'Say "hi"\nand go.', checks: 'npm test', model: 'opus', connectors: false, canEdit: false })
+    expect({ checks, model, connectors }).toEqual({ checks: '', model: null, connectors: true })
+    const { args, readOnly, env } = harnesses.launch(id, 't-1')
+    expect(args[1]).toMatch(/^developer_instructions=".*Say \\"hi\\"\\nand go\."$/)
+    expect(args.slice(2)).toEqual(['--sandbox', 'read-only'])
+    expect({ readOnly, env }).toEqual({ readOnly: true, env: {} })
+    await expect(save({ members: [MEMBER] })).rejects.toThrow('Only Claude Code can lead')
+    const { agentId: _, ...old } = INPUT
+    expect(parseHarnesses([{ ...old, id: 'h-1' }])).toMatchObject([{ agentId: 'claude' }])
   })
 
   it('stays while a terminal works with it', async () => {
@@ -354,7 +401,7 @@ describe.skipIf(windows)('a terminal with a harness', () => {
   it('refuses another agent, and a project it is not for', async () => {
     const { harnesses, terminals, specs } = app()
     const { id } = await harnesses.api.save(null, INPUT)
-    await expect(terminals.api.create({ ...open, agentId: 'codex', harnessId: id })).rejects.toMatchObject({ code: 'invalid' })
+    await expect(terminals.api.create({ ...open, agentId: 'codex', harnessId: id })).rejects.toThrow('Backend works with Claude Code')
     const own = await harnesses.api.save(null, { ...INPUT, projectId: 'p-1' })
     await terminals.api.create({ ...open, harnessId: own.id })
     const other = await harnesses.api.save(null, { ...INPUT, projectId: 'p-2' })

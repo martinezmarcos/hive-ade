@@ -1,4 +1,4 @@
-import type { Account, AgentId, Harness, HarnessInput, ProviderId, TerminalInfo } from '@shared/contract'
+import type { Account, AgentId, Harness, BotAgent, HarnessInput, ProviderId, TerminalInfo } from '@shared/contract'
 
 export type UsageAccount = {
   provider: ProviderId
@@ -50,17 +50,17 @@ const nameOf = (accounts: Account[], id: string) => {
 }
 
 /** The ways to open a harness: with the account it has, or with any when it has none. Without an `accountId`, Hive decides. */
-export function harnessAccounts(accounts: Account[], { accountId }: Pick<HarnessInput, 'accountId'>): { accountId?: string; label?: string }[] {
+export function harnessAccounts(accounts: Account[], { accountId, agentId }: Pick<HarnessInput, 'accountId' | 'agentId'>): { accountId?: string; label?: string }[] {
   if (accountId) return [{ label: nameOf(accounts, accountId) }]
-  const choices = accountChoices(accounts, 'claude')
+  const choices = accountChoices(accounts, agentId)
   return choices.length ? choices.map(a => ({ accountId: a.id, label: a.label })) : [{}]
 }
 
 /** For the account of a harness. Empty when there is nothing to choose. One that was saved stays, so opening it never changes it. */
-export function accountOptions(accounts: Account[], chosen: string | null): { value: string; label: string }[] {
-  const choices = accountChoices(accounts, 'claude')
+export function accountOptions(accounts: Account[], chosen: string | null, agentId: BotAgent = 'claude'): { value: string; label: string }[] {
+  const choices = accountChoices(accounts, agentId)
   if (!choices.length && !chosen) return []
-  const active = accounts.find(a => a.provider === 'claude' && a.active)
+  const active = accounts.find(a => a.provider === agentId && a.active)
   return [
     { value: '', label: active ? `The one in use (${active.label})` : 'The one in use' },
     ...choices.map(a => ({ value: a.id, label: a.label })),

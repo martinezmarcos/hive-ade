@@ -83,7 +83,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       if (pull?.state === 'merged' && pull.number !== card.mergedPull) placeCard(card.id, 'done', firstIn(board, 'done'), { mergedPull: pull.number })
     }
   }
-  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-3' }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-4' }]
+  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-3' }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-4' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-5', name: 'Second Opinion', agentId: 'codex', connectors: true, face: { piece: 'bishop', color: '#36ab98' } }]
   const setHarnesses = (next: Harness[]) => {
     harnesses = next
     emit('harnesses.changed', harnesses)

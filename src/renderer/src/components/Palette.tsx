@@ -99,7 +99,7 @@ export function sessionItems(worktreeId: string, after?: () => void): Item[] {
       harnessAccounts(accounts, h).map(({ accountId, label }) => ({
         id: 'harness:' + h.id + ':' + (accountId ?? ''), label: 'New ' + h.name, group: 'Bots',
         detail: [teamSizeLabel(h), label].filter(Boolean).join(' · ') || undefined, icon: <BotFace face={h.face} size={18} />,
-        run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, 'claude', { harnessId: h.id, ...(accountId ? { accountId } : {}) })) }
+        run: () => { after?.(); showView('work'); run(addTerminal(worktreeId, h.agentId, { harnessId: h.id, ...(accountId ? { accountId } : {}) })) }
       }))
     ),
     ...settings.general.quickCommands.map((entry, index) => ({

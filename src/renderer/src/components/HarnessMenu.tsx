@@ -16,7 +16,7 @@ export function HarnessMenu({ worktree, direction }: { worktree?: string; direct
     <div className="harness-menu-heading">Bots</div>
     {harnesses.flatMap(h => harnessAccounts(accounts, h).map(({ accountId, label }) =>
       <button key={h.id + ':' + (accountId ?? '')}
-        onClick={() => run(addTerminal(worktree, 'claude', { harnessId: h.id, ...(direction ? { direction } : {}), ...(accountId ? { accountId } : {}) }))}>
+        onClick={() => run(addTerminal(worktree, h.agentId, { harnessId: h.id, ...(direction ? { direction } : {}), ...(accountId ? { accountId } : {}) }))}>
         <BotFace face={h.face} size={18} />{direction ? 'Split with ' : ''}{h.name}
         {(label || h.members.length > 0) && <small>{[teamSizeLabel(h), label].filter(Boolean).join(' · ')}</small>}
       </button>

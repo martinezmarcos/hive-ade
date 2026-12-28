@@ -6,7 +6,7 @@ import type { Env } from './shell-env'
 
 /** The login an agent runs with. `env` points its CLI at that login's folder. */
 export type AgentAccount = { id: string; env: Env }
-type Extra = { prompt?: string | undefined; /** Put before the user's own arguments. */ args?: string[]; /** Put after them, so these win. */ over?: string[]; accountId?: string | null; resume?: string | null; /** Another agent opened it. */ called?: boolean; /** For agents that can be given one. */ name?: string | undefined }
+type Extra = { prompt?: string | undefined; /** Put before the user's own arguments. */ args?: string[]; /** Put after them, so these win. */ over?: string[]; accountId?: string | null; resume?: string | null; /** Another agent opened it. */ called?: boolean; /** Never with full access, whatever the user chose for the agent. */ readOnly?: boolean; /** For agents that can be given one. */ name?: string | undefined }
 
 type Definition = { name: string; binary: string; installHint: string; fullAccess: string[]; /** Opens the session with a first message. */ prompt: (text: string) => string[]; resume?: (id: string) => string[]; named?: (name: string) => string[] }
 
@@ -89,7 +89,7 @@ export class Agents {
   }
 
   /** Looks the binary up again each time, so a CLI installed a minute ago just works. */
-  async launch(id: AgentId, { prompt, args: extra = [], over = [], accountId = null, resume, called, name }: Extra = {}): Promise<{ name: string; file: string; args: string[]; env: Env; accountId: string | null }> {
+  async launch(id: AgentId, { prompt, args: extra = [], over = [], accountId = null, resume, called, name, readOnly }: Extra = {}): Promise<{ name: string; file: string; args: string[]; env: Env; accountId: string | null }> {
     const agent = Object.hasOwn(AGENTS, id) ? AGENTS[id] : null
     if (!agent) throw new HiveError('invalid', 'Unknown agent.')
     const own = this.deps.settings().agents[id]
@@ -101,9 +101,9 @@ export class Agents {
     if (!found) throw new HiveError('not-installed', line ? `${line[0]} was not found. It is the command for ${agent.name} in Hive's settings.` : `${agent.name} is not installed. Install it with: ${hintFor(id)}`)
     // A leading dash would be read as a flag.
     const first = prompt?.replace(/^[\s-]+/, '').replaceAll('\0', '').slice(0, MAX_PROMPT)
-    const full = !line && own.permissions === 'full-access' && (id !== 'opencode' || (await this.isOpenCode2()))
+    const full = !readOnly && !line && own.permissions === 'full-access' && (id !== 'opencode' || (await this.isOpenCode2()))
     const args = [
-      ...found.args, ...(full ? agent.fullAccess : []), ...extra, ...(line ? line.slice(1) : own.args), ...over, ...(name ? (agent.named?.(name) ?? []) : []), ...(resume ? (agent.resume?.(resume) ?? []) : []), ...(first ? agent.prompt(first) : [])
+      ...found.args, ...(full ? agent.fullAccess : []), ...extra, ...(line ? line.slice(1) : own.args).filter((arg) => !readOnly || !agent.fullAccess.includes(arg)), ...over, ...(name ? (agent.named?.(name) ?? []) : []), ...(resume ? (agent.resume?.(resume) ?? []) : []), ...(first ? agent.prompt(first) : [])
     ]
     return { name: agent.name, file: found.file, args, env: { ...base, ...found.env }, accountId: account?.id ?? null }
   }

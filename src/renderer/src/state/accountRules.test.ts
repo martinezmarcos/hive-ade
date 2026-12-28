@@ -88,10 +88,10 @@ it('leaves agents whose harness has its own account out of a switch', () => {
 })
 
 it('opens a harness with its own account, or offers all of them', () => {
-  expect(harnessAccounts(accounts, { accountId: null })).toEqual([activeClaude, otherClaude].map(a => ({ accountId: a.id, label: a.label })))
-  expect(harnessAccounts([activeClaude], { accountId: null })).toEqual([{}])
-  expect(harnessAccounts(accounts, { accountId: otherClaude.id })).toEqual([{ label: otherClaude.label }])
-  expect(harnessAccounts(accounts, { accountId: 'gone' })).toEqual([{ label: 'Account removed' }])
+  expect(harnessAccounts(accounts, { agentId: 'claude', accountId: null })).toEqual([activeClaude, otherClaude].map(a => ({ accountId: a.id, label: a.label })))
+  expect(harnessAccounts([activeClaude], { agentId: 'claude', accountId: null })).toEqual([{}])
+  expect(harnessAccounts(accounts, { agentId: 'claude', accountId: otherClaude.id })).toEqual([{ label: otherClaude.label }])
+  expect(harnessAccounts(accounts, { agentId: 'claude', accountId: 'gone' })).toEqual([{ label: 'Account removed' }])
 })
 
 it('offers accounts for a harness only when there is something to choose, and keeps the saved one', () => {
