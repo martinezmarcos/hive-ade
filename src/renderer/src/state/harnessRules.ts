@@ -30,9 +30,9 @@ export const draftChanged = (initial: HarnessInput, draft: HarnessInput) =>
 /** One that leads others is a team, with one goal. One alone is a bot, with one focus. */
 export const isTeam = (h: Pick<HarnessInput, 'members'>) => h.members.length > 0
 
-/** From the pool, one that no other has while there are any left. */
+/** One that no other has, while there are any left. */
 export const freshFace = (taken: Pick<HarnessInput, 'face'>[]): BotFace => {
-  const same = (face: BotFace) => (h: Pick<HarnessInput, 'face'>) => h.face.shape === face.shape
+  const same = (face: BotFace) => (h: Pick<HarnessInput, 'face'>) => h.face.shape === face.shape && h.face.color === face.color
   return BOT_FACES.find(face => !taken.some(same(face))) ?? BOT_FACES[taken.length % BOT_FACES.length]!
 }
 

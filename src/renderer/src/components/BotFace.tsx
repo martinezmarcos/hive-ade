@@ -3,7 +3,7 @@ import type { AgentId, BotFace as Face } from '@shared/contract'
 import { useHarnesses } from '../state/harnesses'
 import { foldFace, isPiece, MODELS, type Animal } from '../state/origami'
 import { AgentMark } from './AgentMark'
-import { ChessPiece, pieceEyes } from './ChessPiece'
+import { ChessPiece } from './ChessPiece'
 
 const INK = '#17151b'
 const stroke = (points: string) => <polyline points={points} fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -16,23 +16,21 @@ const MOODS: Record<Face['mood'], [ReactNode, ReactNode]> = {
   sharp: [<polygon key="l" points="-4,-2.6 3.8,.6 1.6,3 -2.2,2.4" fill={INK} />, <polygon key="r" points="4,-2.6 -3.8,.6 -1.6,3 2.2,2.4" fill={INK} />]
 }
 
-function Folded({ shape, paper, color }: { shape: Animal } & Pick<Face, 'paper' | 'color'>) {
+function Folded({ shape, paper, mood, color }: Face & { shape: Animal }) {
   const sides = useMemo(() => foldFace(shape, { paper, color }), [shape, paper, color])
-  // The line closes the hair between two sides.
-  return sides.map(({ points, fill }, i) => <polygon key={i} points={points} fill={fill} stroke={fill} strokeWidth=".7" strokeLinejoin="round" />)
+  const [x, y] = MODELS[shape].eyes
+  return <>
+    {/* The line closes the hair between two sides. */}
+    {sides.map(({ points, fill }, i) => <polygon key={i} points={points} fill={fill} stroke={fill} strokeWidth=".7" strokeLinejoin="round" />)}
+    {MOODS[mood].map((eye, i) => <g key={i} transform={`translate(${i ? 64 - x : x} ${y})`}><g className="bot-eye">{eye}</g></g>)}
+  </>
 }
 
-/** An animal folded from one sheet, or a chess piece in parts that float. It moves while `moving`, and under the pointer. */
+/** A chess piece in flat shapes, or an animal folded from paper. It moves while `moving`, and under the pointer. */
 export function BotFace({ face, size = 24, moving = false }: { face: Face; size?: number; moving?: boolean }) {
-  const { shape, paper, mood, color } = face
-  const { eyes: [x, y], one } = isPiece(shape) ? pieceEyes(shape) : { eyes: MODELS[shape].eyes, one: false }
-  const [left, right] = MOODS[mood]
-  const eyes = <>
-    <g transform={`translate(${x} ${y})`}><g className="bot-eye">{left}</g></g>
-    {!one && <g transform={`translate(${64 - x} ${y})`}><g className="bot-eye">{right}</g></g>}
-  </>
+  const { shape } = face
   return <svg className={'bot-face' + (moving ? ' moving' : '')} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-    {isPiece(shape) ? <ChessPiece piece={shape} paper={paper} color={color} eyes={eyes} /> : <><Folded shape={shape} paper={paper} color={color} />{eyes}</>}
+    {isPiece(shape) ? <ChessPiece piece={shape} color={face.color} /> : <Folded {...face} shape={shape} />}
   </svg>
 }
 

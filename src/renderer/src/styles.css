@@ -3951,13 +3951,23 @@ button:disabled { box-shadow: none }
 .editor-form .face-row input[type="color"] { width: 34px; height: 26px; margin: 0; padding: 2px; }
 @media (max-width: 620px) { .face-parts > div:not(.face-actions) { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 /* Only while a bot works, under the pointer and in its editor: something that always moves is not seen any more, and keeps the computer awake. */
-.bot-part, .bot-eye { transform-box: view-box; }
-.bot-eye { transform-box: fill-box; transform-origin: center; }
+.bot-part, .bot-eye { transform-box: fill-box; transform-origin: center; }
 :is(.bot-face.moving, :is(.session-link, .tab, .connection, .templates button, .face-row button, .pane-heading):hover .bot-face) {
-  & .bot-part { animation: bot-float 1.5s ease-in-out infinite; animation-delay: calc(var(--turn) * .12s); }
+  & .bot-part { animation: 2.6s cubic-bezier(.6, 0, .2, 1) infinite; }
   & .bot-eye { animation: bot-blink 3.4s linear infinite; }
+  & .turn { animation-name: bot-turn; }
+  & .sway { animation-name: bot-sway; }
+  & .across { animation-name: bot-across; }
+  & .slant { animation-name: bot-slant; }
+  & .jump { animation-name: bot-jump; }
+  & .hop { animation-name: bot-hop; }
 }
-@keyframes bot-float { 0%, 100% { transform: none; } 45% { transform: translateY(calc(var(--far) * 1px)); } }
+@keyframes bot-turn { 0%, 15% { transform: none; } 50%, 100% { transform: rotate(90deg); } }
+@keyframes bot-sway { 0%, 80%, 100% { transform: none; } 25% { transform: translateX(-9px); } 55% { transform: translateX(9px); } }
+@keyframes bot-across { 0%, 70%, 100% { transform: none; } 25%, 45% { transform: translateX(6px); } }
+@keyframes bot-slant { 0%, 70%, 100% { transform: none; } 25%, 45% { transform: translate(4px, -4px); } }
+@keyframes bot-jump { 0%, 75%, 100% { transform: none; } 22% { transform: translateY(-6px); } 38%, 50% { transform: translate(-5px, -6px); } }
+@keyframes bot-hop { 0%, 60%, 100% { transform: none; } 25% { transform: translateY(-6px); } }
 @keyframes bot-blink { 0%, 44%, 50%, 100% { transform: none; } 47% { transform: scaleY(.1); } }
 .app[data-reduced="true"] :is(.bot-part, .bot-eye) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .bot-part, .bot-eye { animation: none !important; } }

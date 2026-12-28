@@ -59,9 +59,6 @@ export function secondColor(color: string): string {
   return toHex(toRgb([(next + 1) % 1, clamp(s * .78), clamp(l * .87)]))
 }
 
-/** A color with more light above .62, and in shade below. */
-export const shade = (color: string, light: number): string => toHex(lit(fromHex(color), light))
-
 /** Paper by a window: shade goes to blue and light goes to yellow. */
 function lit(color: RGB, light: number): RGB {
   const [hue, s, l] = toHsl(toHex(color))
