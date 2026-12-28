@@ -20,7 +20,8 @@ const input = z.object({
   name: z.string().trim().min(1).max(MAX_HARNESS_NAME), description: z.string().trim().max(MAX_DESCRIPTION), instructions: z.string().trim().min(1).max(MAX_INSTRUCTIONS),
   // Saved before it could be chosen, it has none.
   model, accountId: z.string().min(1).max(200).nullable().default(null),
-  canEdit: z.boolean(), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(MAX_CHECKS), retries: z.number().int().min(0).max(5),
+  // Saved before it could be chosen, it has them.
+  canEdit: z.boolean(), connectors: z.boolean().default(true), projectId: z.string().min(1).nullable(), checks: z.string().trim().max(MAX_CHECKS), retries: z.number().int().min(0).max(5),
   // Saved before there were teams, it has none.
   members: z.array(member).max(MAX_MEMBERS).refine((all) => new Set(all.map((one) => callName(one.name))).size === all.length, 'Two members have the same name.').default([])
 })
@@ -166,11 +167,12 @@ export class Harnesses {
     const found = this.find(id)
     // Without it, one that must not edit would come back able to.
     if (!found) throw new HiveError('not-found', 'The harness of this terminal no longer exists.')
-    const { name, instructions, model, canEdit, checks, retries, members } = found
+    const { name, instructions, model, canEdit, connectors, checks, retries, members } = found
     const about = [
       `The user started you in Hive with a role of their own, "${name}". Its instructions:`,
       instructions,
       ...(members.length ? [leading(members)] : []),
+      ...(connectors ? [] : ['You start without the MCP servers of the user. If the task needs one, tell them to turn on "Use my connectors" in this harness.']),
       ...(checks ? [`When you end a turn that changed files, Hive runs these commands and gives you back what fails, so there is no need to run them all yourself before that:\n${checks}`] : [])
     ].join('\n\n')
     const editors = canEdit ? members.filter((one) => one.canEdit).map((one) => callName(one.name)) : []
@@ -180,7 +182,7 @@ export class Harnesses {
       disallowedTools: ['Agent', 'Task', ...(one.canEdit ? [] : EDITING)]
     }]))
     return {
-      args: [...(members.length ? ['--agents', JSON.stringify(team)] : []), '--append-system-prompt', about, ...(model ? ['--model', model] : [])],
+      args: [...(members.length ? ['--agents', JSON.stringify(team)] : []), '--append-system-prompt', about, ...(model ? ['--model', model] : []), ...(connectors ? [] : ['--strict-mcp-config'])],
       env: checks ? { HIVE_HARNESS_STATE: join(this.deps.dir, terminalId), HIVE_HARNESS_CHECKS: checks.replaceAll('\r\n', '\n'), HIVE_HARNESS_RETRIES: String(retries) } : {},
       settings: {
         start: checks ? `sh ${quote(this.script)} start` : null, stop: checks ? `sh ${quote(this.script)} stop` : null,

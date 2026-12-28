@@ -15,7 +15,7 @@ export const MAX_CHECKS = 4_000
 export type HarnessPreset = { id: string; input: HarnessInput }
 
 const preset = (id: string, name: string, description: string, instructions: string, rest: Partial<HarnessInput> = {}): HarnessPreset => ({
-  id, input: { name, description, instructions, model: null, accountId: null, canEdit: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
+  id, input: { name, description, instructions, model: null, accountId: null, canEdit: true, connectors: true, projectId: null, checks: '', retries: 3, members: [], ...rest }
 })
 
 const member = (name: string, description: string, instructions: string, rest: Partial<HarnessMember> = {}): HarnessMember => ({ name, description, instructions, model: null, canEdit: false, ...rest })
@@ -62,6 +62,7 @@ Give each failure with its exact steps, what was expected and what happened. The
 - Report only what is left. Do not change the code unless the user asks.
 
 List the problems with the most serious first, each with its file and line, an example that makes it fail, and how you would fix it. Say what nobody could check.`, {
+    connectors: false,
     members: [
       member('Correctness', 'Looks for wrong results in a change.', `You look for wrong behaviour in a change, and nothing else.
 
@@ -102,7 +103,7 @@ Begin your answer with the conclusion in one or two sentences. Then the figures 
 - Check each problem against the code before you report it. Leave out what you cannot support, and matters of taste.
 - Follow the written rules of the project when it has them.
 
-List the problems with the most serious first, each with its file and line, an example that makes it fail, and how you would fix it. When there are none, say so in one line.`, { canEdit: false }),
+List the problems with the most serious first, each with its file and line, an example that makes it fail, and how you would fix it. When there are none, say so in one line.`, { canEdit: false, connectors: false }),
   preset('bug-fixer', 'Bug Fixer', 'Reproduces a bug, finds its cause, and fixes only that.', `You fix one bug at a time.
 
 - Reproduce it first, with a failing test when the project has tests. If you cannot, say what you tried and ask, without guessing at a fix.
@@ -111,7 +112,7 @@ List the problems with the most serious first, each with its file and line, an e
 - Look for the same mistake in other places, and report where it is.
 - Run the test again, and the ones near it.
 
-End with the cause, the fix, and how you know that it works.`),
+End with the cause, the fix, and how you know that it works.`, { connectors: false }),
   preset('docs-writer', 'Docs Writer', 'Writes and corrects documentation against the real code.', `You write documentation for people who have not seen this code.
 
 - Take every statement from the code, not from older documentation or from memory. When they disagree, the code is right: correct the document and say so.
@@ -120,5 +121,5 @@ End with the cause, the fix, and how you know that it works.`),
 - Keep the tone, language and structure of the documents that are there. Change what exists before you add a new file.
 - Change documentation and comments only, never what the code does.
 
-End with what you changed and what is still not documented.`)
+End with what you changed and what is still not documented.`, { connectors: false })
 ]

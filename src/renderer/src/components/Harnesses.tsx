@@ -159,6 +159,10 @@ export function Harnesses() {
               <Toggle label="Can edit files" on={draft.canEdit} onChange={canEdit => set({ canEdit })} />
               {!draft.canEdit && <p className="view-note">It can still run commands, and those can write files.</p>}
             </fieldset>
+            <fieldset><legend>Use my connectors</legend>
+              <Toggle label="Use my connectors" on={draft.connectors} onChange={connectors => set({ connectors })} />
+              <p className="view-note">Your MCP servers, such as Gmail or a browser. Turn them off for work that only needs the code: it starts sooner and spends fewer tokens.</p>
+            </fieldset>
             <fieldset className="harness-team"><legend>Team</legend>
               <p className="view-note">{draft.members.length ? 'The lead talks with you, calls the others when it helps, and can do everything itself.' : 'Alone for now. With members, this harness leads them, and can still do everything itself.'}</p>
               {!draft.canEdit && !!draft.members.length && <p className="view-note">Nobody in this team can edit, because the lead cannot.</p>}
@@ -249,7 +253,7 @@ export function Harnesses() {
                 <button className="automation-name" onClick={() => begin(h.id, harnessDraft(h))} disabled={busy}>
                   <strong>{h.name}</strong><small>{h.description}</small>
                   <small>{h.projectId === null ? 'Every project' : state.projects.find(p => p.id === h.projectId)?.name ?? 'Project removed'}
-                    {h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
+                    {h.accountId && ' · ' + harnessAccounts(accounts, h)[0]!.label}{h.model && ' · ' + modelName(models, h.model)}{!h.canEdit && ' · Read only'}{!h.connectors && ' · No connectors'}{!!checkCount(h.checks) && ` · ${checkCount(h.checks)} ${checkCount(h.checks) === 1 ? 'check' : 'checks'}`}</small>
                   {!!h.members.length && <TeamLine team={h} />}
                 </button>
                 <button disabled={busy || !available.some(a => a.id === h.id)} title={available.some(a => a.id === h.id) ? 'Open in active worktree' : !worktree ? 'Select a worktree to open it.'
