@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { claudeAnswer, codexAnswer, lastAnswer } from './last-answer'
+import { claudeAnswer, codexAnswer, hasConversation, lastAnswer } from './last-answer'
 
 let home: string
 beforeEach(() => void (home = mkdtempSync(join(tmpdir(), 'hive-answer-'))))
@@ -65,5 +65,7 @@ it('reads OpenCode, with its parts apart or inside the message', async () => {
   part.run('m6', 1, JSON.stringify({ type: 'text', text: 'New way.' }))
   part.run('m6', 0, JSON.stringify({ type: 'reasoning', text: 'hm' }))
   expect(await read()).toBe('New way.')
+  expect(await hasConversation('opencode', 'ses_1', { HOME: home })).toBe(true)
+  expect(await hasConversation('opencode', 'ses_9', { HOME: home })).toBe(false)
   db.close()
 })

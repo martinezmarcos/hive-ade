@@ -161,7 +161,7 @@ export class Automations {
     save: async (id, value) => {
       const parsed = input.safeParse(value)
       if (!parsed.success) throw new HiveError('invalid', 'Give it a name, what to do, and when.')
-      if (parsed.data.harnessId && !(BOT_AGENTS as readonly string[]).includes(parsed.data.agentId)) throw new HiveError('invalid', 'Bots work with Claude Code and Codex only.')
+      if (parsed.data.harnessId && !(BOT_AGENTS as readonly string[]).includes(parsed.data.agentId)) throw new HiveError('invalid', 'Bots work with Claude Code, Codex and OpenCode only.')
       if (!this.deps.project(parsed.data.projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       if (id !== null) this.find(id)
       const saved: Automation = { ...parsed.data, id: id ?? `a-${randomUUID()}`, nextRunAt: parsed.data.enabled ? nextRunAt(parsed.data.trigger, this.now()) : null }

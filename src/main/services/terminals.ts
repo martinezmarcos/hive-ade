@@ -462,6 +462,7 @@ export class Terminals {
     if (!(await isFolder(info.cwd))) {
       throw new HiveError('not-found', `${info.cwd} no longer exists.`)
     }
+    if (entry.harnessId && info.agent?.id === 'opencode' && !(await this.deps.agents.isOpenCode2())) throw new HiveError('invalid', 'Bots need OpenCode 2 or newer. Update it with: opencode upgrade')
     const harness = entry.harnessId && this.deps.harnesses ? this.deps.harnesses.launch(entry.harnessId, info.id, info.agent?.accountId ?? null) : null
     const launch = info.agent ? await this.deps.agents.launch(info.agent.id, { prompt, name, called: entry.called, readOnly: info.agent.id === 'codex' && !!harness?.readOnly, args: this.deps.signals?.args(info.agent.id, harness?.settings) ?? [], over: harness?.args ?? [], accountId: info.agent.accountId, resume: entry.sessionId }) : { ...this.shell(await this.deps.env), env: { ...(await this.deps.env), ...this.deps.accounts?.forShell(await this.deps.env) }, accountId: null }
     const program = resolveCommand(launch.file, launch.args, launch.env)

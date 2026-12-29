@@ -142,6 +142,28 @@ describe('harnesses', () => {
     expect(parseHarnesses([{ ...old, id: 'h-1' }])).toMatchObject([{ agentId: 'claude' }])
   })
 
+  it('starts a bot of OpenCode with its role beside the prompt of OpenCode, and no way to allow editing', async () => {
+    const harnesses = create()
+    const save = (more: Partial<HarnessInput>) => harnesses.api.save(null, { ...INPUT, agentId: 'opencode', ...more })
+    const { id, checks, model, connectors } = await save({ instructions: 'Say "hi".', checks: 'npm test', model: 'openrouter/qwen/qwen3:free', connectors: false, canEdit: false })
+    expect({ checks, model, connectors }).toEqual({ checks: '', model: 'openrouter/qwen/qwen3:free', connectors: true })
+    const { args, env, readOnly } = harnesses.launch(id, 't-1')
+    // Without it the config of this terminal would be ignored by the server that all share.
+    expect(args).toEqual(['--standalone'])
+    expect(readOnly).toBe(true)
+    const config = JSON.parse(env['OPENCODE_CONFIG_CONTENT']!)
+    const deny = [{ action: 'edit', resource: '*', effect: 'deny' }]
+    expect(config).toMatchObject({ model: 'openrouter/qwen/qwen3:free', permissions: deny, agents: { build: { permissions: deny } } })
+    expect(config.agents.build).not.toHaveProperty('system')
+    expect(readFileSync(config.instructions[0], 'utf8')).toContain('Say "hi".')
+    harnesses.forget('t-1')
+    expect(existsSync(config.instructions[0])).toBe(false)
+
+    const open = harnesses.launch((await save({})).id, 't-2')
+    expect(Object.keys(JSON.parse(open.env['OPENCODE_CONFIG_CONTENT']!))).toEqual(['instructions'])
+    await expect(save({ members: [MEMBER] })).rejects.toThrow('Only Claude Code can lead')
+  })
+
   it('stays while a terminal works with it', async () => {
     const { api } = create()
     const { id } = await api.save(null, INPUT)
@@ -277,7 +299,7 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     const binary = join(dir, 'claude')
     writeFileSync(binary, '#!/bin/sh\n')
     chmodSync(binary, 0o755)
-    const settings = { ...DEFAULT_SETTINGS, agents: { ...DEFAULT_SETTINGS.agents, claude: { ...DEFAULT_SETTINGS.agents.claude, command: binary, args: ['--model', 'haiku'] } } }
+    const settings = { ...DEFAULT_SETTINGS, agents: { ...DEFAULT_SETTINGS.agents, claude: { ...DEFAULT_SETTINGS.agents.claude, command: binary, args: ['--model', 'haiku'] }, opencode: { ...DEFAULT_SETTINGS.agents.opencode, command: join(dir, 'opencode') } } }
     const specs: SpawnSpec[] = []
     const logins = ['main', 'work', 'other']
     const env = Promise.resolve({ PATH: process.env['PATH'] ?? '', HOME: dir })
@@ -406,6 +428,29 @@ describe.skipIf(windows)('a terminal with a harness', () => {
     expect(await terminals.api.create(open)).not.toHaveProperty('harness')
     expect(settingsOf(specs[0]!)).not.toHaveProperty('permissions')
     expect(specs[0]!.args).not.toContain('--append-system-prompt')
+  })
+
+  it('starts OpenCode 2 as a bot on a server of its own, and refuses an older one', async () => {
+    const install = (version: string) => {
+      writeFileSync(join(dir, 'opencode'), `#!/bin/sh\necho ${version}\n`)
+      chmodSync(join(dir, 'opencode'), 0o755)
+    }
+    install('2.6.7')
+    const first = app()
+    const { id: harnessId } = await first.harnesses.api.save(null, { ...INPUT, agentId: 'opencode' })
+    await first.terminals.api.create({ ...open, agentId: 'opencode', harnessId, prompt: 'go' })
+    const [spec] = first.specs
+    expect(spec!.args).toEqual(expect.arrayContaining(['--standalone', '--session', '--prompt', 'go']))
+    expect(JSON.parse(spec!.env['OPENCODE_CONFIG_CONTENT']!).instructions).toHaveLength(1)
+    await first.terminals.api.create({ ...open, agentId: 'opencode' })
+    expect(first.specs[1]!.args).not.toContain('--standalone')
+    expect(first.specs[1]!.env).not.toHaveProperty('OPENCODE_CONFIG_CONTENT')
+    first.flush()
+
+    install('1.9.0')
+    const old = app()
+    await expect(old.terminals.api.create({ ...open, agentId: 'opencode', harnessId })).rejects.toThrow('Bots need OpenCode 2')
+    expect(old.specs).toHaveLength(0)
   })
 
   it('refuses another agent, and a project it is not for', async () => {

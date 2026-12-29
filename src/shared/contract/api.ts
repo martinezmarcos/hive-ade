@@ -1,5 +1,5 @@
 import type {
-  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, BoardColumn, Card, CardInput, CardOverlap, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
+  Account, AccountUsage, AgentActivity, AgentId, AgentInfo, Automation, AutomationInput, AutomationRun, AutomationsState, BoardColumn, BotAgent, Card, CardInput, CardOverlap, DiffSource, FileContent, FileDiff, FileEntry, GitBranch, GitCommit,
   GitStatus, Harness, HarnessInput, HarnessModel, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
@@ -273,8 +273,11 @@ export interface HiveApi {
     save(id: string | null, input: HarnessInput): Promise<Harness>
     /** Rejects with `conflict` while an open terminal works with it. */
     remove(id: string): Promise<void>
-    /** Asks Claude Code, in about a second. Rejects when it is not installed or does not say; its aliases work anyway. Without an account, for the one in use. */
-    models(accountId?: string): Promise<HarnessModel[]>
+    /**
+     * Asks the agent, in about a second. Rejects when it is not installed or does not say; the aliases of Claude Code work
+     * anyway. Without an account, for the one in use. Codex has none to choose, and gives an empty list.
+     */
+    models(agentId: BotAgent, accountId?: string): Promise<HarnessModel[]>
   }
   updates: {
     get(): Promise<UpdateState>

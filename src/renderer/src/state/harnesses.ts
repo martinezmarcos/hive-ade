@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { BotAgent, Harness } from '@shared/contract'
+import { canBeBot, type BotAgent, type Harness } from '@shared/contract'
 import { hive } from '../api'
 import { watchSnapshot, type LoadFailure } from './snapshot'
 import type { useData } from './data'
@@ -22,7 +22,7 @@ export function connectHarnesses() {
   )
 }
 
-export const agentReady = ({ agents, settings }: Pick<ReturnType<typeof useData.getState>, 'agents' | 'settings'>) => (id: BotAgent) => settings.agents[id].enabled && agents.some(a => a.id === id && !!a.binaryPath)
+export const agentReady = ({ agents, settings }: Pick<ReturnType<typeof useData.getState>, 'agents' | 'settings'>) => (id: BotAgent) => settings.agents[id].enabled && agents.some(a => a.id === id && canBeBot(a))
 
 export function harnessesFor(worktreeId: string | undefined, harnesses: Harness[], { projects, agents, settings }: ReturnType<typeof useData.getState>) {
   const project = projects.find(p => p.worktrees.some(w => w.id === worktreeId))

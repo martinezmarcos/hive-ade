@@ -226,6 +226,19 @@ export class Harnesses {
       args: ['-c', `developer_instructions=${JSON.stringify(about)}`, ...(model ? ['--model', model] : []), ...(canEdit ? [] : ['--sandbox', 'read-only'])],
       env: {}, settings: { start: null, stop: null, deny: [], allow: [], members: null }, readOnly: !canEdit
     }
+    if (agentId === 'opencode') {
+      // A file, because as the prompt of an agent it would replace the one of OpenCode.
+      const role = join(this.deps.dir, `${terminalId}.md`)
+      writeFileSync(role, about, { mode: 0o600 })
+      const permissions = [{ action: 'edit', resource: '*', effect: 'deny' }]
+      const config = {
+        instructions: [role], ...(model && { model }),
+        // The last rule wins, and those of an agent come after the general ones. A project may allow editing in both.
+        ...(!canEdit && { permissions, agents: { build: { permissions } } })
+      }
+      // Its background server is one for all, and would not read what is only for this terminal.
+      return { args: ['--standalone'], env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config) }, settings: { start: null, stop: null, deny: [], allow: [], members: null }, readOnly: !canEdit }
+    }
     const editors = canEdit ? members.filter((one) => one.canEdit).map((one) => callName(one.name)) : []
     const team = Object.fromEntries(members.map((one) => [callName(one.name), {
       description: one.description, prompt: `${one.instructions}\n\n${ENDING}`, ...(one.model && { model: one.model }),
@@ -285,7 +298,7 @@ export class Harnesses {
       if (projectId && projectId !== before?.projectId && !this.deps.hasProject(projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       const { agentId } = parsed.data
       if (accountId && (accountId !== before?.accountId || agentId !== before.agentId) && !this.deps.hasAccount(agentId, accountId)) throw new HiveError('not-found', 'That account is no longer here.')
-      const only = agentId === 'claude' ? {} : { model: null, checks: '', connectors: true }
+      const only = agentId === 'claude' ? {} : { ...(agentId === 'codex' && { model: null }), checks: '', connectors: true }
       const saved: Harness = { ...parsed.data, ...only, members: parsed.data.members.map((one) => this.linked(one, id, projectId)), id: id ?? `h-${randomUUID()}` }
       if (saved.members.length && agentId !== 'claude') throw new HiveError('invalid', 'Only Claude Code can lead a team.')
       if (saved.members.length && this.teamOf(id)) throw new HiveError('invalid', `${saved.name} is in the team ${this.teamOf(id)!.name}, so it cannot lead another one.`)
@@ -301,7 +314,7 @@ export class Harnesses {
       this.set(this.deps.store.value.filter((h) => h.id !== id))
       this.deps.removed(id)
     },
-    models: (accountId) => this.deps.models(accountId),
+    models: (agentId, accountId) => this.deps.models(agentId, accountId),
     open: async (id, worktreeId) => {
       if (!this.find(id)) throw new HiveError('not-found', 'That bot no longer exists.')
       return this.deps.open(id, worktreeId)
