@@ -227,9 +227,12 @@ export type HarnessMember = {
   /** As in `HarnessInput`. When the harness itself cannot edit, neither can its members. */
   canEdit: boolean
 }
-/** Agents that a bot can be. Only `claude` can lead a team, have checks, choose a model or go without connectors. */
-export const BOT_AGENTS = ['claude', 'codex'] as const
+/** Agents that a bot can be. Only `claude` can lead a team, have checks or go without connectors, and `codex` uses its own model. */
+export const BOT_AGENTS = ['claude', 'codex', 'opencode'] as const
 export type BotAgent = (typeof BOT_AGENTS)[number]
+/** Whether the installed version can be a bot. OpenCode takes a role from version 2. */
+export const canBeBot = ({ id, binaryPath, version }: Pick<AgentInfo, 'id' | 'binaryPath' | 'version'>): boolean =>
+  !!binaryPath && (BOT_AGENTS as readonly string[]).includes(id) && (id !== 'opencode' || parseInt(version ?? '', 10) >= 2)
 export type HarnessInput = {
   name: string
   agentId: BotAgent
@@ -238,7 +241,7 @@ export type HarnessInput = {
   description: string
   /** Added to what the agent already knows. Up to `MAX_INSTRUCTIONS`. */
   instructions: string
-  /** An alias such as `opus`, or a whole model id. Null is the one the user has. */
+  /** An alias such as `opus`, or a whole model id. In OpenCode, `provider/model`. Null is the one the user has. */
   model: string | null
   /** The login it runs with, and the members written in it. Null is the one in use when it starts. */
   accountId: string | null
@@ -256,7 +259,7 @@ export type HarnessInput = {
   members: HarnessMember[]
 }
 export type Harness = HarnessInput & { id: string }
-/** One that the installed Claude Code offers to an account. */
+/** One that the installed Claude Code offers to an account, or OpenCode from the providers of the user. */
 export type HarnessModel = {
   /** For `HarnessInput.model`: an alias, which follows new versions, or a whole model id. */
   id: string

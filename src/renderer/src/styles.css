@@ -2114,6 +2114,7 @@ mark {
   position: relative;
   isolation: isolate;
   display: inline-flex;
+  gap: 3px;
   padding: 2px;
   border-radius: 7px;
   background: var(--wash);
@@ -2122,8 +2123,9 @@ mark {
     padding: 0 10px;
     color: var(--muted);
     font-size: 0.93em;
+    /* Only the text: the mark slides over the place where a background would be. */
     &:hover:not([aria-checked=true], :disabled) {
-      background: var(--hover);
+      background: none;
       color: var(--ink);
     }
     &[aria-checked='true'] {
@@ -3740,7 +3742,9 @@ button:disabled { box-shadow: none }
 .harness-view .view-head { flex-wrap: wrap; height: auto; min-height: 49px; padding-block: 7px; gap: 8px; }
 .harness-view .view-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .harness-view .view-column { padding-inline: clamp(12px, 4vw, 24px); }
-.harness-list .automation-name small { overflow-wrap: anywhere; }
+.harness-list .automation-name small { overflow-wrap: anywhere; margin-top: 3px; }
+.harness-list .automation-name small + small { color: color-mix(in srgb, var(--ink) 62%, transparent); }
+.harness-list .automation-name small svg { display: inline-block; vertical-align: -2px; }
 .harness-status { white-space: nowrap; }
 
 .openbot-group-picture { position: relative; width: 18px; height: 18px; flex: none }

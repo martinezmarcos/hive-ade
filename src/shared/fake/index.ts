@@ -83,7 +83,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       if (pull?.state === 'merged' && pull.number !== card.mergedPull) placeCard(card.id, 'done', firstIn(board, 'done'), { mergedPull: pull.number })
     }
   }
-  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-3' }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-4' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-5', name: 'Second Opinion', agentId: 'codex', connectors: true, face: { piece: 'bishop', color: '#36ab98' } }]
+  let harnesses: Harness[] = [{ ...HARNESS_PRESETS.find((p) => p.id === 'qa-analyst')!.input, id: 'h-1', projectId: 'p-shop', checks: 'npm test' }, { ...HARNESS_PRESETS.find((p) => p.id === 'ship-change')!.input, id: 'h-2' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-3' }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-4' }, { ...HARNESS_PRESETS.find((p) => p.id === 'code-reviewer')!.input, id: 'h-5', name: 'Second Opinion', agentId: 'codex', connectors: true, face: { piece: 'bishop', color: '#36ab98' } }, { ...HARNESS_PRESETS.find((p) => p.id === 'bug-fixer')!.input, id: 'h-6', name: 'Night Shift', agentId: 'opencode', model: 'deepseek/deepseek-chat', connectors: true, checks: '', face: { piece: 'knight', color: '#e0a03c' } }]
   const setHarnesses = (next: Harness[]) => {
     harnesses = next
     emit('harnesses.changed', harnesses)
@@ -804,7 +804,9 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           if ([...terminals.values()].some((t) => t.info.harness?.id === id)) throw new HiveError('conflict', 'This bot has an open terminal. Close it first.')
           setHarnesses(harnesses.filter((h) => h.id !== id))
         }),
-      models: () => reply(() => [
+      models: (agentId) => reply(() => agentId === 'codex' ? [] : agentId === 'opencode' ? [
+        'deepseek/deepseek-chat', 'deepseek/deepseek-reasoner', 'moonshotai/kimi-k2', 'openrouter/qwen/qwen3-coder', 'zai/glm-5'
+      ].map((id) => ({ id, name: id })) : [
         { id: 'opus', name: 'Opus 5.6' }, { id: 'sonnet', name: 'Sonnet 5.6' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'haiku', name: 'Haiku 5.5' },
         { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' }
       ])

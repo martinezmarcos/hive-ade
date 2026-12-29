@@ -193,7 +193,7 @@ export class Board {
           : long && issue.path[0] === 'notes' ? `The notes can have up to ${MAX_CARD_NOTES} characters.` : 'Give it a title and a project.')
       }
       const { data } = parsed
-      if (data.harnessId && !(BOT_AGENTS as readonly string[]).includes(data.agentId)) throw new HiveError('invalid', 'Bots work with Claude Code and Codex only.')
+      if (data.harnessId && !(BOT_AGENTS as readonly string[]).includes(data.agentId)) throw new HiveError('invalid', 'Bots work with Claude Code, Codex and OpenCode only.')
       const before = id === null ? null : this.find(id)
       if (before?.projectId !== data.projectId && !this.deps.project(data.projectId)) throw new HiveError('not-found', 'That project is no longer in Hive.')
       if (before) {

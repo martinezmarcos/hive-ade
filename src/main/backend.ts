@@ -16,6 +16,7 @@ import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
 import { createEvents } from './services/events'
 import { claudeModels } from './services/claude-models'
+import { openCodeModels } from './services/opencode-models'
 import { Harnesses, parseHarnesses } from './services/harnesses'
 import { Inbox, parseInbox } from './services/inbox/inbox'
 import { Files } from './services/files'
@@ -118,8 +119,10 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     activeAccount: (agentId) => accounts.forAgent(agentId, null)?.id ?? null,
     inUse: (id) => terminals.usesHarness(id),
     open: (id, worktreeId) => terminals.openHarness(id, worktreeId), removed: (id) => terminals.forgetTalk(id),
-    models: async (accountId) => {
-      const { file, env } = await agents.locate('claude')
+    models: async (agentId, accountId) => {
+      if (agentId === 'codex') return []
+      const { file, env } = await agents.locate(agentId)
+      if (agentId === 'opencode') return openCodeModels(file, env)
       return claudeModels(file, { ...env, ...accounts.forAgent('claude', accountId ?? null)?.env })
     }
   })

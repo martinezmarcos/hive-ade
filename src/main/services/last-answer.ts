@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentId } from '@shared/contract'
+import type { AgentId, BotAgent } from '@shared/contract'
 import { tailOf } from './activity/follow'
 import { isClaudePrompt, list, parse, record, s } from './activity/steps'
 import type { Env } from './shell-env'
@@ -40,6 +40,17 @@ export function codexAnswer(lines: string[]): string | null {
   return answer
 }
 
+async function openCodeSession(path: string, session: string): Promise<boolean> {
+  if (!existsSync(path)) return false
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    return !!db.prepare('select 1 from session_message where session_id = ? limit 1').get(session)
+  } finally {
+    db.close()
+  }
+}
+
 async function openCodeAnswer(path: string, session: string): Promise<string | null> {
   if (!existsSync(path)) return null
   const { DatabaseSync } = await import('node:sqlite')
@@ -72,9 +83,10 @@ async function codexFile(root: string, session: string): Promise<string | null> 
 }
 
 /** Whether there is a conversation to go on with. One where nobody wrote leaves no file. */
-export async function hasConversation(id: 'claude' | 'codex', session: string, env: Env): Promise<boolean> {
+export async function hasConversation(id: BotAgent, session: string, env: Env): Promise<boolean> {
   if (!/^[\w-]+$/.test(session)) return false
   const home = env['HOME'] || homedir()
+  if (id === 'opencode') return openCodeSession(openCodeDatabase(home, env), session)
   return (await (id === 'claude' ? claudeFile(env['CLAUDE_CONFIG_DIR'] || join(home, '.claude'), session) : codexFile(env['CODEX_HOME'] || join(home, '.codex'), session))) !== null
 }
 
