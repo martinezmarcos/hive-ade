@@ -1,5 +1,6 @@
 import { HarnessStatus } from './HarnessStatus'
 import { WorkerMark } from './BotFace'
+import { StateMark, WorkLight } from './StateMark'
 import { HarnessMenu } from './HarnessMenu'
 import { lazy, Suspense, useEffect, useRef, useId } from 'react'
 import type { ActionId, PaneNode, Tab } from '@shared/contract'
@@ -141,12 +142,13 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
     >
       {(tab.root.type === 'split' || term?.harness) && (
         <div className={'pane-heading' + (term?.checks ? ' has-checks' : '')}>
+          {state === 'working' && <WorkLight />}
           {term && <WorkerMark botId={term.harness?.id} agent={identity.agent} moving={state === 'working'} />}
-          {term?.agent && term.checks !== 'running' && <i className={'dot ' + state} title={state} />}
           <strong title={term?.harness ? name + ' · ' + (agents.find(a => a.id === identity.agent)?.name ?? '') : name}>{name}</strong>
           {term?.checks && <HarnessStatus checks={term.checks} />}
           {account && <small title={account}>{account}</small>}
           <span className="spacer" />
+          {term?.agent && term.checks !== 'running' && <StateMark state={term.exitCode !== null ? 'exited' : term.agent.state} named />}
           <Tool
             icon="expand"
             title={hint('terminal.expandPane')}

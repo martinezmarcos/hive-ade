@@ -4,7 +4,9 @@ import { SidebarAgents } from './SidebarAgents'
 import { SidebarBots } from './SidebarBots'
 import { WorkerMark } from './BotFace'
 import { ScrollArea } from './ScrollArea'
+import { StateMark, topState, WorkLight } from './StateMark'
 import { useEffect, useState } from 'react'
+import type { TerminalInfo } from '@shared/contract'
 import { hive } from '../api'
 import { action, hint } from '../state/actions'
 import { run, useData } from '../state/data'
@@ -34,6 +36,7 @@ function elapsed(ms: number) {
   if (minutes < 1440) return Math.floor(minutes / 60) + 'h'
   return Math.floor(minutes / 1440) + 'd'
 }
+const stateOf = (t: TerminalInfo) => t.exitCode !== null ? 'exited' : t.checks === 'running' ? 'working' : t.agent?.state
 export function Projects({ active }: { active?: string }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -119,6 +122,7 @@ export function Projects({ active }: { active?: string }) {
                 </span>
                 <strong>{p.name}</strong>
                 <small>{p.worktrees.length}</small>
+                {p.collapsed && <StateMark state={topState(terminals.filter(t => p.worktrees.some(w => w.id === t.worktreeId)).map(stateOf))} />}
               </button>
               <Menu title={'Manage ' + p.name}>
                 {p.isGitRepo && (
@@ -151,8 +155,11 @@ export function Projects({ active }: { active?: string }) {
                 const digit = treeIds.indexOf(w.id) + 1
                 const sessions = terminals
                   .filter((t) => t.worktreeId === w.id)
+                const current = active === w.id && view === 'work'
+                const changes = w.changes?.files ? w.changes : null
                 return (
-                  <div key={w.id} className={'tree-group ' + (active === w.id && view === 'work' ? 'current' : '')}>
+                  <div key={w.id} className={'tree-group ' + (current ? 'current' : '')}>
+                    {current && sessions.some(t => stateOf(t) === 'working') && <WorkLight />}
                     <div className="tree-row">
                       <button
                         className="tree-select"
@@ -164,7 +171,6 @@ export function Projects({ active }: { active?: string }) {
                       >
                         <Icon name={p.isGitRepo ? 'branch' : 'folder'} size={14} />
                         <span>{w.name}</span>
-                        {w.isPrimary && <small>Primary</small>}
                       </button>
                       <Menu title={'Manage ' + w.name}>
                         <button title={hint('worktree.rename')} onClick={() => run(renameTree(w))}>
@@ -181,9 +187,13 @@ export function Projects({ active }: { active?: string }) {
                     {w.branch && (
                       <div className="tree-meta">
                         <span title={w.branch}>{w.branch}</span>
-                        {w.changes && !!w.changes.files && (
-                          <span className="counts">
-                            <b>+{w.changes.additions}</b> <i>−{w.changes.deletions}</i>
+                        {w.isPrimary && <small>Primary</small>}
+                        {changes && (
+                          <span className="counts" title={changes.files + (changes.files === 1 ? ' file changed' : ' files changed')}>
+                            {/* A new image or an empty file changes no lines. */}
+                            {!changes.additions && !changes.deletions && <>{changes.files} {changes.files === 1 ? 'file' : 'files'}</>}
+                            {!!changes.additions && <b>+{changes.additions}</b>}
+                            {!!changes.deletions && <i>−{changes.deletions}</i>}
                           </span>
                         )}
                       </div>
@@ -198,10 +208,10 @@ export function Projects({ active }: { active?: string }) {
                           title={(t.harness ? t.harness.name + ' · ' + (agents.find(a => a.id === identity.agent)?.name ?? '') + ' · ' : '') + identity.title + ' · ' + (t.exitCode !== null ? 'Exited' : (checksLabel(t.checks) ?? t.agent?.state ?? identity.name))}
                           onClick={() => run(showSession(w.id, t.id))}
                         >
-                          {t.checks !== 'running' && <i className={'dot ' + (t.exitCode !== null ? 'exited' : (t.agent?.state ?? 'shell'))} />}
                           <WorkerMark botId={t.harness?.id} agent={identity.agent} size={14} moving={t.agent?.state === 'working'} />
                           <span>{t.harness?.name ?? identity.title}</span>
                           <HarnessStatus checks={t.checks} compact />
+                          {t.checks !== 'running' && <StateMark state={stateOf(t)} />}
                           {t.agent && (
                             <time
                               dateTime={new Date(t.agent.since).toISOString()}
