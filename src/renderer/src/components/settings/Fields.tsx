@@ -134,7 +134,8 @@ function RangeField({
           onBlur={() => void settingsWrites.flush()}
         />
       </div>
-      <div className="setting-range-value">
+      {/* A label, so a click beside the number goes to it too. */}
+      <label className="setting-range-value" data-tight={unit === '%' || unit === '°' || undefined}>
         <input
           aria-label={label + ' value' + (unit === '%' ? ' in percent' : unit ? ' (' + unit.trim() + ')' : '')}
           type="number"
@@ -158,7 +159,7 @@ function RangeField({
           }}
         />
         {unit && <span aria-hidden="true">{unit.trim()}</span>}
-      </div>
+      </label>
     </div>
   )
 }
