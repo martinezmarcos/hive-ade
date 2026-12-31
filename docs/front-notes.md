@@ -294,3 +294,13 @@ A card in progress or in review says when another one changed the same files (`b
 "Add to board" in the Inbox keeps the item in the card, and its description is read again when the agent starts. A restarted agent keeps its card through `continueFrom`; one restarted without its conversation does not.
 
 Checked in a browser on the fake backend, dark and light, at 1440 and 820 px and at 120%: dragging, cancelling, scrolling a long list, the keyboard, the dialog, filters and a merge. The end-to-end test does a card in the real app on Linux with a stand-in for Claude Code. Not checked: a real merge on GitHub, and dragging on Windows.
+
+## Dictation
+
+`Ctrl+Shift+M` (`terminal.dictate`) listens for the terminal on screen and writes there while the user speaks, also when they go to another tab meanwhile. The same key ends it. The last words change as more is heard, so Hive takes them back with Backspace and writes them again (`correction` in `state/voice.ts`). That only works at the end of what it wrote: when the user types or pastes in that terminal, dictation ends and the text stays. Escape takes back all of it, before the terminal sees the key. It never presses Enter, and the text is always one line, so a mistake runs nothing. The microphone in the status bar does the same with the mouse, keeps the focus in the terminal, and is red while it listens. Until the model of the chosen language is there, both open a dialog with the voice settings (`DictationSetup`).
+
+The renderer only records (`state/microphone.ts`) and sends pieces with `voice.hear`, one at a time, so a slow machine gets longer ones and not a queue. Main downloads TinyASR, checks its hashes and runs its WebAssembly in a thread (`services/voice`), which ends after five minutes without use. Nothing is downloaded before the user agrees. The files are fixed to one commit; `files.ts` has them with the language of each one. Only the microphone is allowed, never the camera.
+
+Measured on Windows 10: the first words come after about a second, and it takes some 40% of one core while it listens. Taking words back was tried in Claude Code, OpenCode and Windows PowerShell, and not in Codex or Antigravity. English terms inside Spanish speech come out wrong often ("rebase del worktree" gave "revase del WordPrey"). TinyASR can be given a vocabulary, but in Spanish it did nothing at a low strength and invented words at a high one, so only English has the setting.
+
+Checked in the real app on Windows 10 with a synthetic voice as the microphone: the download, dictating in Spanish into PowerShell, Escape, and that the camera is refused. Not checked: a person at a real microphone, Linux, a packaged app, and the accuracy of Portuguese, Italian, French and German.

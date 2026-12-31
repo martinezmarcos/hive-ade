@@ -34,6 +34,7 @@ export const METHODS: MethodTable = {
   automations: { list: true, save: true, remove: true, run: true },
   board: { list: true, save: true, move: true, remove: true, start: true, overlaps: true },
   harnesses: { open: true, list: true, save: true, remove: true, models: true },
+  voice: { get: true, download: true, remove: true, start: true, hear: true, cancel: true },
   updates: { get: true, check: true, download: true, install: true },
   settings: { get: true, update: true, reset: true }
 }
@@ -64,7 +65,8 @@ const EVENTS: Record<HiveEventName, true> = {
   'wallpaper.changed': true,
   'window.moved': true,
   'settings.changed': true,
-  'updates.changed': true
+  'updates.changed': true,
+  'voice.changed': true
 }
 export const EVENT_NAMES = Object.keys(EVENTS) as HiveEventName[]
 

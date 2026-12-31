@@ -4,6 +4,7 @@ import type {
   WorktreeLayout
 } from './models'
 import type { Settings, SettingsPatch } from './settings'
+import type { VoiceState } from './voice'
 
 /**
  * The only way the renderer reaches the system. Calls reject with HiveError.
@@ -279,6 +280,22 @@ export interface HiveApi {
      */
     models(agentId: BotAgent, accountId?: string): Promise<HarnessModel[]>
   }
+  /** Dictation, all of it on this computer. */
+  voice: {
+    get(): Promise<VoiceState>
+    /** What the language in settings needs. Resolves once it is ready. Progress arrives as events. */
+    download(): Promise<void>
+    /** Deletes what was downloaded, for every language. */
+    remove(): Promise<void>
+    /** Begins to listen in the language of settings, and gives the id of this dictation. Another one ends. Rejects with `not-installed` before the download. */
+    start(): Promise<string>
+    /**
+     * The next piece of audio: mono samples from -1 to 1, `VOICE_RATE` a second, up to `VOICE_MAX_SECONDS` in all.
+     * Gives everything said so far, in one line. Its last words may change with what comes, and stay after `last`.
+     */
+    hear(id: string, audio: Float32Array, last: boolean): Promise<string>
+    cancel(id: string): Promise<void>
+  }
   updates: {
     get(): Promise<UpdateState>
     /** Looks now. Rejects with `network` when it cannot. */
@@ -383,6 +400,8 @@ export type HiveEvents = {
   'window.moved': WindowPlacement
   'settings.changed': Settings
   'updates.changed': UpdateState
+  /** Also when another language is chosen. */
+  'voice.changed': VoiceState
 }
 export type HiveEventName = keyof HiveEvents
 

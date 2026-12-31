@@ -47,6 +47,7 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
           <hr />
           <Command id="terminal.copy" label="Copy selection" />
           <Command id="terminal.paste" label="Paste" />
+          <Command id="terminal.dictate" label="Dictate" />
           <Command id="terminal.search" label="Find in terminal" />
           <Command id="terminal.selectAll" label="Select all" />
           <Command id="terminal.clear" label="Clear scrollback" />

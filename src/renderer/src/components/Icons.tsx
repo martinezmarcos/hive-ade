@@ -46,7 +46,8 @@ const paths = {
   forward: 'm10 6 6 6-6 6',
   stats: 'M4 19h16 M7 15v-4 M12 15V5 M17 15V8',
   activity: 'M2 12h5l3-7 4 14 3-7h5',
-  leaf: 'M4 5h16v14H4z M4 9h16'
+  leaf: 'M4 5h16v14H4z M4 9h16',
+  microphone: 'M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3z M5.500 11.500a6.500 6.500 0 0 0 13 0 M12 18v3'
 }
 export type SymbolName = keyof typeof paths
 /** Folders are solid, with the back and its tab darker than the front, so their colour is seen at 16 px. */

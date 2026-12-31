@@ -1933,6 +1933,22 @@ mark {
   opacity: 1;
 }
 
+.status > .dictation[data-listening]:is(*, :hover) {
+  color: var(--red);
+}
+.voice-dialog {
+  width: min(540px, 92vw);
+  & p { margin-bottom: 12px; }
+  & small { display: block; margin-top: 3px; color: var(--muted); font-size: .88em; }
+  & .setting-warning { color: var(--amber); }
+  & .setting-control input { width: min(162px, 100%); }
+  & .primary:disabled { opacity: .5; }
+}
+.setting-control > button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .app[data-reduced='true'] :is(*, ::before, ::after) {
   animation: none !important;
   transition: none !important;

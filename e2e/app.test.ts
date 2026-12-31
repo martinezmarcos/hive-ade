@@ -138,6 +138,21 @@ it('opens a project and sees its changes', async () => {
   await page.getByText('demo', { exact: true }).first().waitFor()
 })
 
+it('lets the page use the microphone and never the camera', async () => {
+  const refused = (what: MediaStreamConstraints) => page.evaluate(async (constraints) => {
+    try {
+      ;(await navigator.mediaDevices.getUserMedia(constraints)).getTracks().forEach((track) => track.stop())
+      return ''
+    } catch (error) {
+      return (error as DOMException).name
+    }
+  }, what)
+  // Without a microphone in the machine it is not found, which is not a refusal.
+  expect(await refused({ audio: true })).not.toBe('NotAllowedError')
+  expect(await refused({ audio: true, video: true })).not.toBe('')
+  expect(await call<{ phase: string }>('voice', 'get')).toMatchObject({ phase: 'missing' })
+})
+
 it('types into a shell that has a clean environment', async () => {
   await page.getByText('demo', { exact: true }).last().click()
   await page.keyboard.press('Control+t')

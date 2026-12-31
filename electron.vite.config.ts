@@ -14,8 +14,8 @@ export default defineConfig({
     build: {
       minify: true,
       license,
-      // The PTY host runs as its own process, so it needs its own entry file.
-      rollupOptions: { input: { index: resolve('src/main/index.ts'), 'pty-host': resolve('src/pty-host/index.ts') } }
+      // The PTY host runs as its own process and dictation in its own thread, so they need their own entry files.
+      rollupOptions: { input: { index: resolve('src/main/index.ts'), 'pty-host': resolve('src/pty-host/index.ts'), 'voice-worker': resolve('src/main/services/voice/worker.ts') } }
     }
   },
   preload: {
