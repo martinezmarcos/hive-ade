@@ -22,6 +22,7 @@ function Model() {
           {phase === 'downloading' ? `Downloading ${percent ?? 0}%` : 'Download'}
         </button>
       )}
+      {phase === 'downloading' && <span className="row-progress" aria-hidden="true" style={{ transform: `scaleX(${(percent ?? 0) / 100})` }} />}
     </Row>
   )
 }

@@ -113,7 +113,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 )}
                 <span>{title}</span>
                 <HarnessStatus checks={term?.checks} compact />
-                {term?.checks !== 'running' && <StateMark state={state} />}
+                <StateMark state={state} checks={term?.checks} />
                 {content?.kind === 'diff' && <small>diff</small>}
                 {unsaved && <i className="unsaved" />}
                 {item.pinned && <Icon name="pin" size={11} />}

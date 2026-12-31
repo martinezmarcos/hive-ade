@@ -149,7 +149,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
           {term?.checks && <HarnessStatus checks={term.checks} />}
           {account && <small title={account}>{account}</small>}
           <span className="spacer" />
-          {term?.agent && term.checks !== 'running' && <StateMark state={term.exitCode !== null ? 'exited' : term.agent.state} named />}
+          {term?.agent && <StateMark state={term.exitCode !== null ? 'exited' : term.agent.state} checks={term.checks} named />}
           <Tool
             icon="expand"
             title={hint('terminal.expandPane')}

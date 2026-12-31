@@ -4,7 +4,7 @@ import {
   type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type VoiceState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
-  fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeTouched, fakeUsage
+  fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeImages, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeTouched, fakeUsage
 } from './data'
 import { fakeActivity } from './activity'
 import { fakeOpenBot } from './openbot'
@@ -516,7 +516,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         reply(() => {
           const prefix = path ? `${path}/` : ''
           const found = new Map<string, 'file' | 'directory'>()
-          for (const key of [...files.keys(), ...[...folders].map((f) => `${f}/`)]) {
+          for (const key of [...files.keys(), ...Object.keys(fakeImages), ...[...folders].map((f) => `${f}/`)]) {
             if (!key.startsWith(prefix) || key === prefix) continue
             const [name = '', ...rest] = key.slice(prefix.length).split('/')
             found.set(name, rest.length ? 'directory' : 'file')
@@ -526,7 +526,12 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
             .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
         }),
       read: (_worktreeId, path) =>
-        reply(() => ({ kind: 'text' as const, text: files.get(path) ?? missing(path), version: version(path), readOnly: false })),
+        reply(() => {
+          const image = fakeImages[path]
+          if (!image) return { kind: 'text' as const, text: files.get(path) ?? missing(path), version: version(path), readOnly: false }
+          const data = Uint8Array.from(atob(image), (c) => c.charCodeAt(0))
+          return { kind: 'image' as const, type: 'image/png', data, size: data.length, version: version(path) }
+        }),
       write: (worktreeId, path, text, expected) =>
         reply(() => {
           const matches = expected === null ? !files.has(path) : files.has(path) && expected === version(path)
@@ -564,7 +569,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
             let at = -1
             return [...query.toLowerCase()].every((char) => (at = path.toLowerCase().indexOf(char, at + 1)) >= 0)
           }
-          return [...files.keys()].filter(fuzzy).slice(0, limit)
+          return [...files.keys(), ...Object.keys(fakeImages)].filter(fuzzy).slice(0, limit)
         }),
       search: (_worktreeId, { text, caseSensitive, regex, limit }) =>
         reply(() => {
