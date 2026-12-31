@@ -102,7 +102,11 @@ else {
   })
   void app.whenReady().then(async () => {
     powerMonitor.on('shutdown', () => backend?.shuttingDown())
-    session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false))
+    // Only the microphone, for dictation, and only for our own page.
+    session.defaultSession.setPermissionRequestHandler((contents, permission, allow, details) => {
+      const types = 'mediaTypes' in details ? details.mediaTypes : undefined
+      allow(permission === 'media' && contents === window?.webContents && types?.length === 1 && types[0] === 'audio')
+    })
     const ready = (backend = await createBackend(() => window))
     createWindow(ready)
     app.on('activate', () => {

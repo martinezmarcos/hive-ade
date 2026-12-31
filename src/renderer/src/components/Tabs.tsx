@@ -1,6 +1,7 @@
 import { checksLabel } from '../state/harnessRules'
 import { HarnessStatus } from './HarnessStatus'
 import { WorkerMark } from './BotFace'
+import { StateMark } from './StateMark'
 import { HarnessMenu } from './HarnessMenu'
 import { ScrollArea } from './ScrollArea'
 import { useEffect, useRef } from 'react'
@@ -105,7 +106,6 @@ export function Tabs({ worktree }: { worktree: string }) {
                   action('tab.rename')
                 }}
               >
-                {state && term?.checks !== 'running' && <i className={'dot ' + state} aria-label={state} />}
                 {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
@@ -113,6 +113,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                 )}
                 <span>{title}</span>
                 <HarnessStatus checks={term?.checks} compact />
+                {term?.checks !== 'running' && <StateMark state={state} />}
                 {content?.kind === 'diff' && <small>diff</small>}
                 {unsaved && <i className="unsaved" />}
                 {item.pinned && <Icon name="pin" size={11} />}

@@ -1,12 +1,16 @@
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { Icon } from './Icons'
 
 export type Option = { value: string; label: string; icon?: ReactNode }
 
+/** The dialog that the choices are in. A list outside of an open dialog is behind it. */
+export const ChoiceContainer = createContext<Element | null>(null)
+
 /** One of a list, on UI SDK's select. */
 export function Choice({ label, value, options, onChange, disabled, container }: { label: string; value: string; options: Option[]; onChange: (value: string) => void; disabled?: boolean; container?: Element | null }) {
+  const around = useContext(ChoiceContainer)
   return (
     <Select
       items={options.map(({ value, label }) => ({ value, label }))}
@@ -21,7 +25,7 @@ export function Choice({ label, value, options, onChange, disabled, container }:
         <SelectValue />
         <Icon name="down" size={13} />
       </SelectTrigger>
-      <SelectContent className="choice-list" sideOffset={4} container={container}>
+      <SelectContent className="choice-list" sideOffset={4} container={container ?? around}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.icon}

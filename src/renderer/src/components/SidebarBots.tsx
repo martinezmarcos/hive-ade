@@ -6,10 +6,10 @@ import { harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harne
 import { addTerminal } from '../state/layout'
 import { showView } from '../state/view'
 import { BotFace } from './BotFace'
-import { StateIcon } from './FlowActivity'
 import { Icon } from './Icons'
 import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
+import { StateMark } from './StateMark'
 
 const SHOWN = 5
 const LABELS: Record<AgentState, string> = { 'needs-input': 'Needs you', working: 'Working', done: 'Finished', idle: 'Open', starting: 'Starting', exited: 'Exited' }
@@ -28,7 +28,7 @@ export function SidebarBots() {
     <header className="side-heading">
       <h2><button className="sidebar-agents-heading" aria-expanded={!collapsed} onClick={() => updateUi({ leftSidebar: { ...sidebar, botsCollapsed: !collapsed } })}>
         <span>Bots</span><Icon name={collapsed ? 'chevron' : 'down'} size={13} /><span className="spacer" />
-        {collapsed && !!needs && <span className="sidebar-agent-status" title={needs + ' need you'}><StateIcon state="needs-input" /><span className="flow-sr">{needs} need you</span>{needs}</span>}
+        {collapsed && !!needs && <span className="sidebar-agent-status" title={needs + ' need you'}><StateMark state="needs-input" /><span className="flow-sr">{needs} need you</span>{needs}</span>}
       </button></h2>
     </header>
     {!collapsed && <ScrollArea className="sidebar-agent-list">
@@ -47,7 +47,7 @@ export function SidebarBots() {
             <button onClick={() => showView('harnesses')}>All bots</button>
           </>)}>
           <BotFace face={bot.face} size={20} moving={state === 'working'} /><span className="sidebar-agent-name">{bot.name}</span>
-          {state && state !== 'idle' && state !== 'starting' && <StateIcon state={state} />}
+          <StateMark state={state} />
         </button>
       })}
       {bots.length > SHOWN && <button className="session-link sidebar-agent-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all (${bots.length})`}</button>}

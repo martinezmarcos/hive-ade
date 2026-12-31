@@ -8,6 +8,7 @@ import { ScrollArea } from '../ScrollArea'
 import { GlassIntro } from './GlassIntro'
 import { Appearance } from './Appearance'
 import { Terminal } from './Terminal'
+import { Voice } from './Voice'
 import { Agents } from './Agents'
 import { Accounts } from './Accounts'
 import { Git } from './Git'
@@ -29,6 +30,7 @@ export function SettingsView({ restart }: { restart: () => void }) {
   const views = {
     appearance: <Appearance restart={restart} />,
     terminal: <Terminal />,
+    voice: <Voice />,
     agents: <Agents />,
     accounts: <Accounts />,
     git: <Git />,

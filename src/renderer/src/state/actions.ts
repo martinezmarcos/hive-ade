@@ -22,6 +22,7 @@ import {
 } from './layout'
 import { createTree, navigate, removeTree, renameTree, select, selected, worktrees } from './projects'
 import { showView, view } from './view'
+import { toggleDictation, useVoice } from './voice'
 import { equalize, leaves, nextTerminalTab } from './tree'
 
 export function hint(action: ActionId, digit?: number) {
@@ -182,6 +183,8 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       navigate(key === 'worktree.back' ? -1 : 1)
       return true
   }
+  // It ends from anywhere, and starts only where its terminal is on screen.
+  if (key === 'terminal.dictate' && useVoice.getState().phase !== 'idle') return toggleDictation(null)
   if (!w) return false
   if (key === 'review.open') {
     showView('work')
@@ -294,6 +297,8 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     case 'terminal.paste':
       if (term) pasteClipboard.get(term)?.()
       break
+    case 'terminal.dictate':
+      return toggleDictation(content?.kind === 'terminal' ? content.terminalId : null)
     case 'terminal.selectAll':
       term?.selectAll()
       break

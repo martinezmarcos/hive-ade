@@ -3,6 +3,7 @@ import { OpenBot, parseOpenBotRead } from './services/openbot/openbot'
 import { Pulls, runGh } from './services/pulls'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
+import { Worker } from 'node:worker_threads'
 import { join, normalize } from 'node:path'
 import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, screen, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi, type WindowPlacement } from '@shared/contract'
@@ -24,6 +25,7 @@ import { createInstaller, reopen } from './services/installer'
 import { loadKeepBlur } from './services/keep-blur'
 import { Wallpaper } from './services/wallpaper'
 import { Updates } from './services/updates'
+import { Voice } from './services/voice/voice'
 import { HostClient } from './services/host-client'
 import { JsonFile } from './services/json-file'
 import { parseReviews, Review } from './services/review'
@@ -129,6 +131,11 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const terminals: Terminals = new Terminals({ store, closedStore, talks, screens: join(dataDir, 'screens'), bin: calls.bin, env, settings: current, emit, agents, accounts, host, signals, harnesses, worktree: (id) => projects.worktree(id) })
 
   const updates = new Updates({ emit, installer: await createInstaller(() => app.quit()), automatic: () => current().general.checkForUpdates })
+
+  const voice = new Voice({
+    dir: join(dataDir, 'voice'), emit, settings: current,
+    startWorker: (files) => new Worker(join(import.meta.dirname, 'voice-worker.js'), { workerData: files })
+  })
 
   const locate = (id: string) => projects.locate(id)
   const trash = (path: string) => shell.trashItem(path)
@@ -320,6 +327,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     if (target) setMaterial(target)
     emit('settings.changed', next)
     attention.update()
+    voice.update()
     if (JSON.stringify(Object.values(next.agents)) !== commands) void agents.api.refresh()
     return next
   }
@@ -411,6 +419,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     automations: automations.api,
     board: board.api,
     harnesses: harnesses.api,
+    voice: voice.api,
     updates: updates.api,
     settings: {
       get: async () => current(),
@@ -445,6 +454,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       accounts.dispose()
       calls.dispose()
       updates.dispose()
+      voice.dispose()
       signals.dispose()
       terminals.dispose()
       closedStore.flush()

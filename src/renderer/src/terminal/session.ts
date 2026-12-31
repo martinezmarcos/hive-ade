@@ -15,6 +15,10 @@ import { createMessageBoxes } from './messageBoxes'
 
 export const screens = new Map<string, Terminal>()
 export const pasteClipboard = new WeakMap<Terminal, () => void>()
+/** Told which terminal the user typed or pasted into. */
+export const typed = new Set<(terminalId: string) => void>()
+/** What a terminal says by itself: focus, mouse, and answers to what a program asks. */
+const OWN_WORDS = /^\x1b(\[[IO]$|\[<|\[[?>=]?[\d;]*\$?[cRny]$|[\]P])/
 /** A shell can exit with keys, sizes or confirmations still on their way. That is not a problem to show. */
 const reportUnlessGone = (error: unknown) => {
   if (!(error instanceof HiveError && error.code === 'not-found')) report(error)
@@ -125,6 +129,7 @@ export function mountTerminal(id: string, host: HTMLDivElement, frame: HTMLDivEl
   let inputQueue = Promise.resolve()
   let pasteChunks: string[] | null = null
   term.onData((input) => {
+    if (!OWN_WORDS.test(input)) for (const tell of typed) tell(id)
     if (pasteChunks) pasteChunks.push(input)
     else inputQueue = inputQueue.then(() => hive.terminals.write(id, input)).catch(reportUnlessGone)
   })
