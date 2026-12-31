@@ -2807,18 +2807,18 @@ button.link {
 .settings .view-scroll { min-width: 0 }
 .settings-column { width: min(720px,100%); padding-top: 18px }
 .settings-section:not(:has(.setting-row)), .setting-group:not(:has(.setting-row)), .settings-column:has(.setting-row) .settings-empty { display: none }
-.settings-list .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; min-height: 44px }
+.settings-list .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; min-height: 50px }
 .setting-label { min-width: 0; overflow-wrap: anywhere }
 .settings small { display: block; color: var(--muted); font-size: .88em; margin-top: 3px }
 .settings .form-error { color: var(--red) }
 .setting-control { justify-content: flex-end; min-width: 0; max-width: 62%; gap: 5px }
 .settings .setting-control input { width: min(162px,100%); min-width: 0; margin: 0 }
 .settings .setting-control input[type=color] { width: 38px; padding: 3px }
-.setting-range { display: flex; align-items: center; gap: 5px; min-width: 0 }
+.setting-range { display: flex; align-items: center; gap: 12px; min-width: 0 }
 .setting-slider {
   --thumb: 12px;
   position: relative;
-  width: 96px;
+  width: 128px;
   min-width: 36px;
 }
 .setting-track {
@@ -2826,10 +2826,10 @@ button.link {
   position: absolute;
   inset: 50% calc(var(--thumb) / 2) auto;
   translate: 0 -50%;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--soft-fill);
-  box-shadow: inset 0 0 0 1px var(--line);
+  height: 4px;
+  border-radius: 2px;
+  /* As the toggle that is off: a line of the glass itself is lost on a wallpaper. */
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
   pointer-events: none;
   &::before {
     content: '';
@@ -2882,31 +2882,39 @@ button.link {
   }
   &:is(:hover, :active)::-webkit-slider-thumb { scale: 1.16 }
 }
-.setting-range-value {
+.settings .setting-range-value {
+  /* It is a label, but not one above its field. */
+  margin: 0;
   display: flex;
   flex: none;
-  width: calc(8ch + 14px);
+  width: 72px;
   align-items: center;
-  justify-content: flex-end;
+  /* The number and its unit are one text, in the middle of the box. */
+  justify-content: center;
   gap: 3px;
+  cursor: text;
   height: 29px;
   padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--wash);
   font-variant-numeric: tabular-nums;
+  &[data-tight] { gap: 0 }
   &:focus-within { border-color: var(--accent-ink) }
   & span { color: var(--muted) }
 }
 .settings .setting-range-value input {
   appearance: textfield;
-  flex: 1;
-  width: 0;
+  field-sizing: content;
+  width: auto;
+  min-width: 1ch;
+  max-width: 100%;
   height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
-  text-align: right;
+  text-align: center;
+  outline: none;
   &::-webkit-inner-spin-button,
   &::-webkit-outer-spin-button { appearance: none; margin: 0 }
 }
@@ -2914,7 +2922,7 @@ button.link {
 @media (prefers-reduced-motion: reduce) {
   .setting-slider input::-webkit-slider-thumb { transition: none }
 }
-.setting-control button:not(.tool,.toggle,.choice) { padding: 4px 7px; background: var(--wash); border: 1px solid var(--line) }
+.setting-control button:not(.tool,.toggle,.choice) { min-height: 29px; padding: 4px 10px; border-radius: 7px; background: var(--wash); border: 1px solid var(--line) }
 .setting-control .chord { gap: 5px }
 .chord span { color: var(--muted) }
 .settings-list .setting-group { padding: 14px 0 0; border: none }
@@ -3486,8 +3494,8 @@ button:disabled { box-shadow: none }
 .app .view-switch button[aria-pressed=true]:hover, .app .tab-item.chosen > .tab:hover { background: none }
 .app .stats-day[data-active=true]:hover { background: var(--selected) }
 .font-control { width: 190px; max-width: 100%; min-width: 0; flex: 0 1 190px; overflow-wrap: anywhere }
-.font-field { display: flex; align-items: stretch; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--wash) }
-.settings .font-field input { flex: 1; width: 0; min-width: 0; border: 0; background: none; border-radius: 7px 0 0 7px }
+.font-field { display: flex; align-items: stretch; width: 100%; height: 29px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--wash) }
+.settings .font-field input { flex: 1; width: 0; min-width: 0; height: auto; min-height: 0; border: 0; background: none; border-radius: 7px 0 0 7px }
 .font-field:focus-within { border-color: var(--accent-ink) }
 .settings .font-field .font-trigger { flex: none; min-width: 24px; border: 0; background: none; padding: 0 6px; border-radius: 0 6px 6px 0; color: var(--faint) }
 .settings .font-field .font-trigger:hover:not([aria-expanded=true]) { background: var(--hover) }
