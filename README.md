@@ -1,4 +1,10 @@
-# Hive
+<p align="center"><img src="build/icon.svg" width="128" alt="The icon of Hive"></p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/hive-dark.svg">
+    <img src="docs/logo/hive-light.svg" height="56" alt="Hive">
+  </picture>
+</h1>
 
 A desktop app that runs coding agents in terminals, grouped by project and worktree. For Linux and Windows 10 and 11.
 
