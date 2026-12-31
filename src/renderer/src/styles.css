@@ -1207,6 +1207,10 @@ textarea::placeholder {
   cursor: default;
   border: 1px solid var(--line);
 }
+/* Faces are drawn at 18px and the other marks at 15px: they take the same room. */
+.picker-item > .bot-face {
+  margin-inline: -1.5px;
+}
 .picker-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1246,7 +1250,8 @@ dialog.palette {
   min-height: 0;
   display: grid;
   place-items: safe center;
-  padding: 20px;
+  /* The name is taller than the keys below, so equal padding leaves the box looking low. */
+  padding: 20px 20px min(54px, 6vh);
   overflow: auto;
   scrollbar-width: none;
 }
