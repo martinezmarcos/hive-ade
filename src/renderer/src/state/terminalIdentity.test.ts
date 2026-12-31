@@ -39,4 +39,5 @@ it('uses the harness name for a managed agent while retaining its agent identity
     harness: { id: 'qa', name: 'QA Analyst' }
   }
   expect(terminalIdentity(managed, agents)).toEqual({ agent: 'claude', name: 'QA Analyst', title: 'Review checkout' })
+  expect(terminalIdentity({ ...managed, title: 'Claude Code' }, agents).title).toBe('QA Analyst')
 })

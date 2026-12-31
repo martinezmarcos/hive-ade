@@ -21,17 +21,29 @@ type Doc = {
   saving: boolean
   task: Promise<void>
   reveal: Reveal | null
+  /** How far down the preview is. */
+  previewScroll: number
 }
 export type Reveal = { line: number; column: number; length: number }
 export type DocInfo = {
-  kind: 'loading' | 'text' | 'binary' | 'too-large' | 'error'
+  kind: 'loading' | 'text' | 'image' | 'binary' | 'too-large' | 'error'
   size: number
   message: string
   readOnly: boolean
   dirty: boolean
   /** What happened on disk under unsaved edits. */
   stale: 'changed' | 'deleted' | null
+  /** Shown as it reads and not as it is written. */
+  preview: boolean
+  /** Another one each time that the text comes from the disk. */
+  version: string | null
+  image: Blob | null
 }
+/** Files with something to see besides their text. */
+export const previews = (path: string): 'markdown' | 'svg' | null =>
+  /\.(md|markdown|mdx)$/i.test(path) ? 'markdown' : /\.svg$/i.test(path) ? 'svg' : null
+/** The last choice of the user is where the next file starts. */
+let reading = true
 
 const docs = new Map<string, Doc>()
 export const useDocs = create<Record<string, DocInfo>>(() => ({}))
@@ -49,7 +61,7 @@ function info(doc: Doc, patch: Partial<DocInfo>) {
   if (before && Object.entries(patch).every(([k, v]) => before[k as keyof DocInfo] === v)) return
   useDocs.setState({
     [key]: {
-      ...(before ?? { kind: 'loading', size: 0, message: '', readOnly: false, dirty: false, stale: null }),
+      ...(before ?? { kind: 'loading', size: 0, message: '', readOnly: false, dirty: false, stale: null, preview: false, version: null, image: null }),
       ...patch
     }
   })
@@ -61,10 +73,13 @@ let editor: typeof import('../editor/setup')
 
 async function fill(doc: Doc, file: FileContent) {
   if (file.kind !== 'text') {
-    doc.state = doc.saved = doc.version = null
-    info(doc, { kind: file.kind, size: file.size, dirty: false, stale: null })
+    const image = file.kind === 'image' ? file : null
+    doc.state = doc.saved = null
+    doc.version = image?.version ?? null
+    info(doc, { kind: file.kind, size: file.size, dirty: false, stale: null, version: doc.version, image: image && new Blob([image.data], { type: image.type }) })
     return
   }
+  const first = !doc.state
   editor ??= await import('../editor/setup')
   doc.state = editor.EditorState.create({
     doc: file.text,
@@ -79,7 +94,11 @@ async function fill(doc: Doc, file: FileContent) {
   doc.saved = doc.state.doc
   doc.version = file.version
   doc.view?.setState(doc.state)
-  info(doc, { kind: 'text', readOnly: file.readOnly, dirty: false, stale: null, message: '' })
+  info(doc, {
+    kind: 'text', readOnly: file.readOnly, dirty: false, stale: null, message: '', version: file.version, image: null,
+    // An empty file is there to be written, and a place in the text needs the text.
+    ...(first && previews(doc.path) ? { preview: reading && !!file.text.trim() && !doc.reveal } : {})
+  })
 }
 
 export function openDoc(worktreeId: string, path: string) {
@@ -95,7 +114,8 @@ export function openDoc(worktreeId: string, path: string) {
     scroll: 0,
     saving: false,
     task: Promise.resolve(),
-    reveal: null
+    reveal: null,
+    previewScroll: 0
   }
   docs.set(key, doc)
   info(doc, {})
@@ -123,13 +143,20 @@ async function check(doc: Doc) {
     file = await hive.files.read(doc.worktreeId, doc.path)
   } catch (error) {
     if (error instanceof HiveError && error.code === 'not-found') {
-      if (useDocs.getState()[key]?.kind === 'text') info(doc, { stale: 'deleted' })
+      const { kind } = useDocs.getState()[key] ?? {}
+      if (kind === 'text') info(doc, { stale: 'deleted' })
+      else if (kind === 'image') {
+        doc.version = null
+        info(doc, { kind: 'error', message: error.message, image: null })
+      }
       return
     }
     throw error
   }
   if (doc.saving || docs.get(key) !== doc) return
   const state = current(doc)
+  // Drawing it again would lose the place of the user in it.
+  if (file.kind === 'image' && file.version === doc.version) return
   if (file.kind !== 'text' || !state) {
     if (!isDirty(doc.worktreeId, doc.path)) await fill(doc, file)
     return
@@ -155,7 +182,7 @@ async function check(doc: Doc) {
     if (doc.view) doc.view.dispatch(change)
     else doc.state = state.update(change).state
   }
-  info(doc, { dirty: false, stale: null })
+  info(doc, { dirty: false, stale: null, version: file.version })
 }
 function checkAll(match: (doc: Doc) => boolean) {
   for (const doc of docs.values()) if (match(doc)) doc.task = doc.task.then(() => check(doc)).catch(report)
@@ -244,7 +271,20 @@ export function revealIn(key: string, reveal: Reveal) {
   const doc = docs.get(key)
   if (!doc) return
   doc.reveal = reveal
+  info(doc, { preview: false })
   showReveal(doc)
+}
+
+export function setPreview(key: string, preview: boolean) {
+  const doc = docs.get(key)
+  if (!doc) return
+  reading = preview
+  info(doc, { preview })
+}
+/** What the editor has, saved or not. */
+export function textOf(key: string): string {
+  const doc = docs.get(key)
+  return (doc && current(doc)?.sliceDoc()) ?? ''
 }
 
 export function dropDoc(worktreeId: string, path: string) {

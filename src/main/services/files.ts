@@ -2,13 +2,19 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { watch, type Dirent, type FSWatcher } from 'node:fs'
 import { access, chmod, constants, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { HiveError, type FileEntry, type HiveApi, type SearchMatch } from '@shared/contract'
 import type { Emit } from './events'
 import { git } from './git'
 import type { Env } from './shell-env'
 
 const MAX_TEXT_BYTES = 3 * 1024 * 1024
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+/** What the page can draw. */
+const IMAGES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon'
+}
 const MAX_WATCHED = 300
 const MAX_LISTED = 50_000
 const LIST_FRESH_MS = 2_000
@@ -225,12 +231,15 @@ export class Files {
       const info = await stat(real).catch(() => null)
       if (!info) throw new HiveError('not-found', `${path} no longer exists.`)
       if (!info.isFile()) throw new HiveError('invalid', `${path} is not a file.`)
-      if (info.size > MAX_TEXT_BYTES) return { kind: 'too-large', size: info.size }
+      const image = IMAGES[extname(path).toLowerCase()]
+      if (info.size > (image ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) return { kind: 'too-large', size: info.size }
       const content = await readFile(real)
+      // Text in place of an image is what Git LFS leaves, and says more than a broken picture.
       const text = decodeText(content)
-      if (text === null) return { kind: 'binary', size: info.size }
       const folder = path.includes('/') ? dirname(path) : ''
+      if (text === null && !image) return { kind: 'binary', size: info.size }
       this.watch(worktreeId, folder, dirname(real))
+      if (text === null) return { kind: 'image', type: image!, data: new Uint8Array(content), size: info.size, version: versionOf(content) }
       const readOnly = await access(real, constants.W_OK).then(() => false, () => true)
       return { kind: 'text', text, version: versionOf(content), readOnly }
     },

@@ -304,3 +304,9 @@ The renderer only records (`state/microphone.ts`) and sends pieces with `voice.h
 Measured on Windows 10: the first words come after about a second, and it takes some 40% of one core while it listens. Taking words back was tried in Claude Code, OpenCode and Windows PowerShell, and not in Codex or Antigravity. English terms inside Spanish speech come out wrong often ("rebase del worktree" gave "revase del WordPrey"). TinyASR can be given a vocabulary, but in Spanish it did nothing at a low strength and invented words at a high one, so only English has the setting.
 
 Checked in the real app on Windows 10 with a synthetic voice as the microphone: the download, dictating in Spanish into PowerShell, Escape, and that the camera is refused. Not checked: a person at a real microphone, Linux, a packaged app, and the accuracy of Portuguese, Italian, French and German.
+
+## Markdown and images
+
+`FilePane` shows a Markdown file or an SVG as it reads, with Preview and Edit in the bar of the file. The last choice is where the next file starts; a search result, Find and an empty file go to the text. Images open by themselves: `files.read` gives their bytes (`kind: 'image'`, up to 25 MB), and a double click, Ctrl and the wheel, or a pinch bring them closer.
+
+`state/markdown.ts` splits the file with `marked` and `Markdown.tsx` builds elements from it. HTML goes through a list of allowed tags without attributes, links and images only reach files of the worktree, and an image of the web stays a link, since loading it tells its server who reads the file. When the file changes on disk, the blocks that were not there light up at their side once (`.fresh`).

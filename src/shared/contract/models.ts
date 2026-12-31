@@ -612,6 +612,8 @@ export type FileEntry = {
 
 export type FileContent =
   | { kind: 'text'; text: string; version: string; readOnly: boolean }
+  /** `type` is its MIME type. An SVG is text. */
+  | { kind: 'image'; type: string; data: Uint8Array<ArrayBuffer>; size: number; version: string }
   | { kind: 'binary'; size: number }
   | { kind: 'too-large'; size: number }
 

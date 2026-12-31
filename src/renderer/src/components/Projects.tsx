@@ -211,7 +211,7 @@ export function Projects({ active }: { active?: string }) {
                           <WorkerMark botId={t.harness?.id} agent={identity.agent} size={14} moving={t.agent?.state === 'working'} />
                           <span>{t.harness?.name ?? identity.title}</span>
                           <HarnessStatus checks={t.checks} compact />
-                          {t.checks !== 'running' && <StateMark state={stateOf(t)} />}
+                          <StateMark state={stateOf(t)} checks={t.checks} />
                           {t.agent && (
                             <time
                               dateTime={new Date(t.agent.since).toISOString()}

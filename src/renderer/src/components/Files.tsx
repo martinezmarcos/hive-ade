@@ -1,5 +1,5 @@
 import { LoadNote } from './LoadNote'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -7,26 +7,13 @@ import type { DiffSource, FileDiff } from '@shared/contract'
 import { hive } from '../api'
 import { viewerExtensions } from '../editor/setup'
 import { settingsWrites, run, useData } from '../state/data'
-import { diffViews, attachView, docAt, docKey, openDoc, reloadDoc, saveDoc, useDocs } from '../state/docs'
+import { diffViews, attachView, docAt, docKey, openDoc, previews, reloadDoc, saveDoc, setPreview, textOf, useDocs } from '../state/docs'
 import { keepTab, openContent } from '../state/layout'
-import { FileMark } from './FileMark'
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { Icon, Tool } from './Icons'
-
-const size = (bytes: number) =>
-  bytes < 1e6 ? Math.max(1, Math.round(bytes / 1000)) + ' kB' : (bytes / 1e6).toFixed(1) + ' MB'
-
-function PathLine({ path, children }: { path: string; children?: React.ReactNode }) {
-  return (
-    <div className="file-bar">
-      <FileMark path={path} size={13} />
-      <span className="file-path" title={path}>
-        <bdi>{path}</bdi>
-      </span>
-      <span className="spacer" />
-      {children}
-    </div>
-  )
-}
+import { ImageView } from './Image'
+import { Markdown } from './Markdown'
+import { PathLine, size } from './PathLine'
 
 function Code({ id, focused }: { id: string; focused: boolean }) {
   const host = useRef<HTMLDivElement>(null)
@@ -53,12 +40,30 @@ export function FilePane({
   useEffect(() => {
     if (doc?.dirty) keepTab(worktree, tabId)
   }, [doc?.dirty, worktree, tabId])
+  const kind = doc?.kind === 'text' ? previews(path) : null
+  const reading = !!kind && !!doc?.preview
+  const drawing = useMemo(
+    () => (kind === 'svg' && reading ? (void doc?.version, new Blob([textOf(id)], { type: 'image/svg+xml' })) : null),
+    [kind, reading, id, doc?.version]
+  )
+  const image = doc?.image ?? drawing
+  const extras = (
+    <>
+      {doc?.readOnly && <small>Read only</small>}
+      {doc?.dirty && <small>Unsaved</small>}
+      {kind && (
+        <SegmentedControl className="segments" aria-label="Show the file as" value={reading ? 'preview' : 'edit'} onValueChange={(v) => v && setPreview(id, v === 'preview')}>
+          <SegmentedControlIndicator className="segment-mark" />
+          <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
+          <SegmentedControlItem value="edit">Edit</SegmentedControlItem>
+        </SegmentedControl>
+      )}
+    </>
+  )
+  if (image && !doc?.stale) return <ImageView path={path} blob={image}>{extras}</ImageView>
   return (
     <>
-      <PathLine path={path}>
-        {doc?.readOnly && <small>Read only</small>}
-        {doc?.dirty && <small>Unsaved</small>}
-      </PathLine>
+      <PathLine path={path}>{extras}</PathLine>
       {doc?.stale && (
         <div className="notice" role="alert">
           <span>
@@ -74,6 +79,8 @@ export function FilePane({
       )}
       {!doc || doc.kind === 'loading' ? (
         <div className="empty quiet">Opening…</div>
+      ) : reading && kind === 'markdown' ? (
+        <Markdown id={id} worktree={worktree} path={path} version={doc.version} focused={focused} />
       ) : doc.kind === 'text' ? (
         <Code id={id} focused={focused} />
       ) : (

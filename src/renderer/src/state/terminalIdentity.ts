@@ -6,7 +6,9 @@ export function terminalIdentity(
   agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
 ) {
   const agent = terminal?.agent?.id ?? terminal?.shellAgent ?? undefined
-  const name = terminal?.harness?.name ?? agents.find(a => a.id === agent)?.name ?? agent ?? 'Shell'
-  const title = terminal?.title === 'Shell' ? name : terminal?.title
+  const agentName = agents.find(a => a.id === agent)?.name
+  const name = terminal?.harness?.name ?? agentName ?? agent ?? 'Shell'
+  // An agent without a subject yet gives its own name, which next to the face of a bot reads as another one.
+  const title = terminal?.title === 'Shell' || (terminal?.harness && terminal.title === agentName) ? name : terminal?.title
   return { agent, name, title }
 }

@@ -30,7 +30,7 @@ export { EditorSelection, EditorState } from '@codemirror/state'
 export { EditorView } from '@codemirror/view'
 
 // Colors are CSS variables, so a theme change repaints without touching the editor.
-const colors = HighlightStyle.define([
+export const colors = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier], color: 'var(--syn-keyword)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.inserted], color: 'var(--syn-string)' },
   { tag: [t.number, t.bool, t.null, t.atom, t.constant(t.name)], color: 'var(--syn-number)' },

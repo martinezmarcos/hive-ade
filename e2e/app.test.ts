@@ -190,6 +190,29 @@ it('pastes an image as the path of a file', async () => {
   }
 })
 
+it('shows a Markdown file as it reads, with its image, and what an agent adds to it', async () => {
+  const guide = join(repo, 'GUIDE.md')
+  const text = '# Guide\n\nFirst.\n\n![Dot](dot.png) ![Tracker](https://example.invalid/t.png)\n\n<img src="dot.png" onerror="document.title=1"><script>document.title = 2</script>\n'
+  writeFileSync(join(repo, 'dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+  writeFileSync(guide, text)
+  await page.keyboard.press('Control+p')
+  await page.keyboard.type('GUIDE')
+  await page.getByRole('option', { name: /GUIDE\.md/ }).first().click()
+  await page.locator('.markdown h1', { hasText: 'Guide' }).waitFor()
+  await expect.poll(() => page.locator('.markdown img').evaluateAll((all) => all.map((i) => (i as HTMLImageElement).naturalWidth))).toEqual([1, 1])
+  expect(await page.locator('.markdown script').count()).toBe(0)
+  expect(await page.title()).toBe('Hive')
+  writeFileSync(guide, text + '\nWritten by an agent.\n')
+  await page.locator('.markdown .fresh', { hasText: 'Written by an agent.' }).waitFor()
+  expect(await page.locator('.markdown .fresh').count()).toBe(1)
+  await page.getByRole('radio', { name: 'Edit' }).click()
+  await page.locator('.cm-content', { hasText: '# Guide' }).waitFor()
+  await page.keyboard.press('Control+w')
+  await page.locator('.file-bar').waitFor({ state: 'detached' })
+  rmSync(guide)
+  rmSync(join(repo, 'dot.png'))
+})
+
 it('gives the focus back to the terminal after the palette', async () => {
   await page.locator('.xterm-helper-textarea').focus()
   await page.keyboard.press('Control+k')
@@ -510,7 +533,7 @@ setInterval(() => {}, 1000)
   const screen = async () => (await call<TerminalSnapshot>('terminals', 'attach', id)).data
   await expect.poll(screen, { timeout: 15_000 }).toContain('ready to work')
   await call('terminals', 'write', id, 'go\r')
-  await page.locator('.pane-heading').getByText('Checks passed').waitFor({ timeout: 15_000 })
+  await page.locator('.pane-heading').getByRole('status', { name: 'Checks passed' }).waitFor({ timeout: 15_000 })
   expect(await screen()).toContain('it is bad')
   expect((await find())!.agent!.state).toBe('done')
   const args = JSON.parse(readFileSync(`${agent}.args`, 'utf8')) as string[]

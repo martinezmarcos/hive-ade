@@ -7,7 +7,7 @@ import { openPalette } from '../components/Palette'
 import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
 import { settingsWrites, data, run, updateUi } from './data'
-import { diffViews, docAt, docKey, isDirty, saveDoc } from './docs'
+import { diffViews, docAt, docKey, isDirty, previews, saveDoc, setPreview, useDocs } from './docs'
 import {
   activate,
   addTerminal,
@@ -225,6 +225,12 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       break
     case 'editor.find':
     case 'editor.replace':
+      // Only the text can be searched. Its editor is there on the next frame.
+      if (doc && !editor && content?.kind === 'file' && previews(content.path) && useDocs.getState()[doc]?.preview) {
+        setPreview(doc, false)
+        setTimeout(() => docAt(doc)?.view && action(key), 60)
+        return true
+      }
       if (!editor) return false
       run(import('@codemirror/search').then(({ openSearchPanel }) => {
         openSearchPanel(editor)

@@ -91,6 +91,22 @@ describe('files', () => {
     await expect(files.api.write('w', 'src/app.ts', '', null)).rejects.toMatchObject({ code: 'conflict' })
   })
 
+  it('gives an image as its bytes, and says when it is not one', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 255])
+    writeFileSync(join(root, 'a.PNG'), bytes)
+    const image = await files.api.read('w', 'a.PNG')
+    expect(image).toMatchObject({ kind: 'image', type: 'image/png', size: 8 })
+    expect(image.kind === 'image' && Buffer.from(image.data).equals(bytes)).toBe(true)
+    writeFileSync(join(root, 'a.zip'), bytes)
+    expect(await files.api.read('w', 'a.zip')).toEqual({ kind: 'binary', size: 8 })
+    put('large.png', 'version https://git-lfs.github.com/spec/v1\n')
+    expect(await files.api.read('w', 'large.png')).toMatchObject({ kind: 'text' })
+    await vi.waitFor(() => {
+      writeFileSync(join(root, 'a.PNG'), Buffer.concat([bytes, bytes]))
+      expect(emit).toHaveBeenCalledWith('files.changed', { worktreeId: 'w', paths: ['a.PNG'] })
+    })
+  })
+
   it('does not overwrite on rename', async () => {
     put('b.txt', 'b')
     await expect(files.api.rename('w', 'b.txt', 'src/app.ts')).rejects.toMatchObject({ code: 'conflict' })
