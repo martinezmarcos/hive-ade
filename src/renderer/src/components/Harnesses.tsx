@@ -82,6 +82,7 @@ export function Harnesses() {
     setMemberOpen(null)
     setValidateMembers(false)
   }
+  const duplicate = (h: Harness) => begin(null, { ...harnessDraft(h, true), face: freshFace(harnesses) })
   const back = async () => {
     if (busy || asking) return
     if (editing && draftChanged(editing.initial, draft)) {
@@ -304,13 +305,14 @@ export function Harnesses() {
                 </button>
                 <button disabled={busy || !usable} title={usable ? 'Continue where you left it' : !place ? 'Add a project to open it.'
                   : `${agentName(h.agentId)} is not installed${h.agentId === 'opencode' ? ' in version 2 or newer' : ''}, or it is off in Settings.`} onClick={() => void perform(() => openBot(h))}>Open</button>
+                <button disabled={busy} aria-label={`Duplicate ${kind} ${h.name}`} onClick={() => duplicate(h)}>Duplicate</button>
                 <Menu title={'Actions for ' + h.name}>
                   <button disabled={busy || !usable} onClick={() => void perform(async () => {
                     await addTerminal(place!, h.agentId, { harnessId: h.id })
                     showView('work')
                   })}>New conversation</button>
                   <button disabled={busy} onClick={() => begin(h.id, harnessDraft(h))}>Edit</button>
-                  <button disabled={busy} onClick={() => begin(null, { ...harnessDraft(h, true), face: freshFace(harnesses) })}>Duplicate</button>
+                  <button disabled={busy} onClick={() => duplicate(h)}>Duplicate</button>
                   <button disabled={busy} onClick={() => void remove(h)}>Remove</button>
                 </Menu>
               </div>

@@ -128,6 +128,15 @@ describe('bots in a team', () => {
     expect(linkError({ ...bot, projectId: 'p' }, team)).toContain('another project')
     expect(linkError({ ...bot, projectId: 'p' }, { ...team, projectId: 'p' })).toBeUndefined()
   })
+  it('stay linked when duplicating a team, with independent roles in the copy', () => {
+    const original = { ...local, members: [...local.members, linkMember(bot)] }
+    const copy = harnessDraft(original, true)
+    expect(copy).not.toHaveProperty('id')
+    expect(copy.members).toEqual(original.members)
+    expect(copy.members.at(-1)!.botId).toBe(bot.id)
+    copy.members.at(-1)!.description = 'Checks releases'
+    expect(original.members.at(-1)!.description).toBe('Reviews')
+  })
   it('work apart with another login, another agent or a long role', () => {
     expect(worksApart(bot, team, 'home')).toBe(false)
     expect(worksApart({ ...bot, accountId: 'home' }, team, 'home')).toBe(false)
