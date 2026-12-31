@@ -1,7 +1,7 @@
 import {
   applySettingsPatch, cardOverlaps, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
   type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
-  type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type Worktree, type WorktreeLayout
+  type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type VoiceState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
   fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeTouched, fakeUsage
@@ -102,6 +102,12 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
   const setUpdate = (patch: Partial<UpdateState>) => {
     update = { ...update, ...patch }
     emit('updates.changed', update)
+  }
+  let voice: VoiceState = { phase: 'missing', percent: null, bytes: 36_000_000 }
+  let heard = 0
+  const setVoice = (next: VoiceState) => {
+    voice = next
+    emit('voice.changed', voice)
   }
   const setInbox = (patch: Partial<InboxState>) => {
     inbox = { ...inbox, ...patch }
@@ -810,6 +816,24 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         { id: 'opus', name: 'Opus 5.6' }, { id: 'sonnet', name: 'Sonnet 5.6' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'haiku', name: 'Haiku 5.5' },
         { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' }
       ])
+    },
+    voice: {
+      get: () => reply(() => voice),
+      download: async () => {
+        for (let percent = 0; percent < 100; percent += 10) await reply(() => setVoice({ ...voice, phase: 'downloading', percent }))
+        setVoice({ phase: 'ready', percent: null, bytes: 0 })
+      },
+      remove: () => reply(() => setVoice({ phase: 'missing', percent: null, bytes: 36_000_000 })),
+      start: () => reply(() => {
+        if (voice.phase !== 'ready') throw new HiveError('not-installed', 'Speech recognition is not downloaded for this language.')
+        heard = 0
+        return 'dictation'
+      }),
+      hear: (_id, audio) => reply(() => {
+        heard += audio.length
+        return 'Add a test for the tax of each line.'.split(' ').slice(0, Math.floor(heard / 6_000)).join(' ')
+      }),
+      cancel: () => reply(() => {})
     },
     updates: {
       get: () => reply(() => update),

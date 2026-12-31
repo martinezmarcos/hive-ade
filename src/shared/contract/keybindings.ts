@@ -54,6 +54,8 @@ export const KEYBINDINGS = {
   'tab.recent': { title: 'Previous recent tab', scope: 'tabs', keys: ['Ctrl+Tab'] },
   'tab.nextTerminal': { title: 'Next terminal tab', scope: 'tabs', keys: ['Ctrl+PageDown'] },
   'tab.previousTerminal': { title: 'Previous terminal tab', scope: 'tabs', keys: ['Ctrl+PageUp'] },
+  /** Not only in a terminal, so it also ends from where the user went meanwhile. */
+  'terminal.dictate': { title: 'Dictate to terminal', scope: 'tabs', keys: ['Mod+Shift+M'] },
   'tab.select': { title: 'Select tab 1-9', scope: 'tabs', keys: ['Alt+1'], mac: ['Ctrl+1'], digits: true },
 
   /** Closes the pane, or the tab when it is the last one. */

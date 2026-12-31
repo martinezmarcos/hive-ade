@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { AGENT_IDS } from './models'
+import { VOICE_LANGUAGE_IDS } from './voice'
 
 /**
  * Every user setting, with its default and limits. An invalid stored value falls back to its
@@ -65,6 +66,11 @@ export const settingsSchema = section({
     copyOnSelect: bool(false),
     focusFollowsMouse: bool(false),
     gpu: pick(['auto', 'on', 'off'], 'auto')
+  }),
+  voice: section({
+    language: pick(VOICE_LANGUAGE_IDS, 'en'),
+    /** Words dictation should expect. Only for English: in the other languages it does nothing, or puts them where nobody said them. */
+    vocabulary: text('')
   }),
   agents: section({
     default: z.enum([...AGENT_IDS, 'none']).catch('claude'),

@@ -27,6 +27,8 @@ import { connectBoard } from './state/board'
 import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { connectUpdates } from './state/updates'
+import { cancelDictation, connectVoice } from './state/voice'
+import { DictationButton, DictationSetup } from './components/Dictation'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
 import { useAppearance } from './state/appearance'
@@ -123,6 +125,7 @@ export function App() {
   useEffect(connectBoard, [])
   useEffect(connectHarnesses, [])
   useEffect(connectUpdates, [])
+  useEffect(connectVoice, [])
   useEffect(connectAccounts, [])
   useEffect(connectOpenBotReveal, [])
   useEffect(watchDocs, [])
@@ -140,6 +143,12 @@ export function App() {
       if (document.querySelector('[data-recording="true"]')) return
       if (!data().ready || e.isComposing || document.querySelector('dialog[open], :popover-open:not([role=tooltip])')) return
       if (e.key === 'Escape' && leaveSettings(e)) return
+      // Before the terminal, where Escape would stop the agent.
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && cancelDictation()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
       const match = matchKey(e, {
         platform: data().system!.platform,
         focus: focusOf(e.target),
@@ -267,6 +276,7 @@ export function App() {
           {w?.path.replace(system.home, '~')}
         </span>
         <span className="spacer" />
+        <DictationButton />
         <UsageStatus />
         <Icon name="shell" size={14} />
         <span>
@@ -282,6 +292,7 @@ export function App() {
       <Palette />
       <ContextMenu />
       <PullDialogs />
+      <DictationSetup />
       <Dialogs />
     </div>
     </>
