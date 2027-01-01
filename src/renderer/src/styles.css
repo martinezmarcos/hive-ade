@@ -2002,6 +2002,8 @@ mark {
   right: 2px;
 }
 .tree-row:is(:hover, :focus-within) .tree-select small { visibility: hidden }
+/* Clear of the count of changes in the line below. */
+.tree-row > .menu-anchor > .tool { height: 21px }
 
 /* Hints, on UI SDK's tooltip */
 [data-slot='tooltip-content'] {
@@ -2018,10 +2020,10 @@ mark {
   transition:
     opacity 0.15s,
     scale 0.15s var(--ease);
-  &:is([data-starting-style], [data-ending-style]) {
+  &[data-starting-style] {
     scale: 0.96;
   }
-  &[data-instant] {
+  &:is([data-instant], [data-ending-style]) {
     transition: none;
   }
   & kbd {
@@ -2507,8 +2509,12 @@ button.link {
   transition:
     opacity 0.15s,
     scale 0.15s var(--ease);
-  &:is([data-starting-style], [data-ending-style]) {
+  &[data-starting-style] {
     scale: 0.97;
+  }
+  /* Gone at once, as menus. Text is never faded here, so a way out would only hold the list in sight. */
+  &[data-ending-style] {
+    transition: none;
   }
   & [data-slot='select-item'] {
     display: flex;
