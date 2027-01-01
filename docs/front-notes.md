@@ -319,3 +319,7 @@ Projects can be grouped in the sidebar. A folder is only a name that its project
 `shared/folders.ts` keeps the projects of a folder next to each other in the saved order, so the numbers of the worktree shortcuts follow what is on screen. Which ones are closed is in `ui.closedFolders`. Collapsing all projects closes the folders too.
 
 Checked in a browser on the fake backend, in dark. Not checked: the real app, and Windows.
+
+**Dialogs of glass.** `GlassDialogs` cuts the window out behind an open dialog with `clip-path`, so the dialog shows the glass of the window under a veil of its own (`dialog[data-glass]` in `styles.css`), and no text behind it. `backdrop-filter` left the sharp text in sight under the blur in a transparent window, so the Popover blur setting is gone from Settings; its key stays in the contract, unused. A dialog over another is solid, and so are all with the solid material and with reduced effects. Menus stay solid. The light is on the rim of the top left corner, with a weak one opposite.
+
+Checked in the real app on Linux with glass at 46% over a full terminal, and on the fake backend: dark, light and 125%, a pull request, the palette, a card and the question over it. Not checked: Windows, and a browser page behind a dialog.

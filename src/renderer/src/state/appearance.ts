@@ -49,7 +49,7 @@ export function useAppearance(s: Settings, system: SystemInfo | null | undefined
     t = s.terminal,
     light = a.theme === 'light' || (a.theme === 'system' && systemLight)
   const wallpaper = behind(s, system, useWallpaper())
-  const { alpha, shell, solid, smoke, modal, ink, background, contrastBackground, states } = appearanceGlass(s, light, seesThrough(s, system), wallpaper)
+  const { alpha, shell, solid, smoke, ink, background, contrastBackground, states } = appearanceGlass(s, light, seesThrough(s, system), wallpaper)
   return {
     light,
     solid,
@@ -66,8 +66,6 @@ export function useAppearance(s: Settings, system: SystemInfo | null | undefined
       '--update-base-alpha': light || solid ? 0 : updateBaseAlpha(background, shell, ink),
       '--update-hover-base-alpha': light || solid ? 0 : updateBaseAlpha(background, shell, ink, .14),
       '--panel-alpha': solid ? 1 : a.panelOpacity,
-      '--modal-alpha': solid || a.blur === 0 ? 1 : modal,
-      '--blur': (solid ? 0 : a.blur) + 'px',
       '--ui-font': '"' + a.uiFont + '", "SF Pro Text", -apple-system, "Inter Variable", system-ui, sans-serif',
       '--size': a.uiFontSize + 'px',
       '--mono': '"' + t.fontFamily.replace(/"/g, '') + '", ui-monospace, "Cascadia Mono", Consolas, monospace',
