@@ -4092,13 +4092,70 @@ button:disabled { box-shadow: none }
 .image-stage[data-closer] { cursor: grab; }
 .image-stage[data-closer]:active { cursor: grabbing; }
 
-/* The New Year greeting */
-.greeting { width: min(380px, 90vw); padding: 34px 32px 26px; border-radius: 14px; text-align: center; }
-.greeting > svg { display: block; width: 152px; margin: 0 auto 24px; }
-.greeting path { stroke-dasharray: 1; animation: draw .7s var(--ease) backwards; }
-.greeting path:nth-child(2) { animation-delay: .12s; }
-.greeting path:nth-child(3) { animation-delay: .24s; }
-.greeting path:nth-child(4) { animation-delay: .36s; stroke: var(--accent-ink); }
-.greeting h2 { margin-bottom: 7px; font-size: 1.4em; }
-.greeting p { line-height: 1.5; text-wrap: balance; }
-.greeting button { margin-top: 22px; padding: 7px 18px; border-radius: 7px; }
+/* The New Year greeting. Glass of its own, also where the blur of dialogs is off: it covers little, and only once. */
+.greeting {
+  width: min(400px, 92vw);
+  max-height: 94vh;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 22px;
+  text-align: center;
+  background:
+    radial-gradient(75% 46% at 50% 24%, rgb(255 178 46 / 17%), transparent),
+    linear-gradient(165deg, rgb(255 255 255 / 11%), rgb(255 255 255 / 2%) 42%, rgb(255 255 255 / 5%)),
+    rgb(from var(--shell) r g b / 50%);
+  backdrop-filter: blur(30px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), 0 24px 70px rgb(0 0 0 / 42%);
+}
+.light .greeting { border-color: rgb(255 255 255 / 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 24px 70px rgb(0 0 0 / 24%); }
+.app[data-reduced=true] .greeting { background: var(--shell); backdrop-filter: none; }
+.greeting h2 { margin: 2px 32px 8px; font-size: 1.75em; letter-spacing: -.02em; }
+.greeting p { margin: 0 36px; line-height: 1.55; text-wrap: balance; }
+.greeting button { margin: 22px 0 30px; padding: 8px 24px; border: 0; border-radius: 99px; color: #2e1a00; background: linear-gradient(#ffd66b, #f5a623); font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 50%), 0 4px 16px rgb(245 166 35 / 26%); }
+.app .greeting button:hover { background: linear-gradient(#ffde85, #f8b13a); }
+.greeting button:focus-visible { outline: 2px solid rgb(245 166 35 / 55%); outline-offset: 3px; }
+
+/* How full of honey a cell is, for its level and for the colour of its digit. */
+@property --honey { syntax: '<number>'; inherits: true; initial-value: 1; }
+.comb { --round: 9s; display: block; width: 100%; }
+.comb-around { stroke: var(--ink); stroke-opacity: .13; stroke-width: 1.2; mask: radial-gradient(closest-side, #000 20%, transparent); }
+.comb-wall { fill: color-mix(in srgb, var(--ink) 5%, transparent); stroke: color-mix(in srgb, #ffbe45 calc(var(--honey) * 100%), color-mix(in srgb, var(--ink) 34%, transparent)); stroke-width: 1.4; }
+.comb-honey { transform: translateY(calc((1 - var(--honey)) * 76px)); }
+.comb-honey > path { animation: comb-wave 1.6s linear infinite; }
+/* Turns as the honey reaches it. Slower, it would be grey on the way. */
+.comb-digit { stroke: color-mix(in srgb, #3a2203 calc(clamp(0, (var(--honey) - .42) * 9, 1) * 100%), var(--ink)); stroke-width: 1.8; }
+.comb-way { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1.8; stroke-dasharray: .1 6.5; animation: comb-way var(--round) linear infinite; }
+/* The bee and the line behind it go along the same way, and stop over each cell. */
+.comb-flown { stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--flown)); }
+.comb-bee { offset-path: path('M-30 40C10 0 70 10 97 62C104 30 146 24 159 62C166 30 208 24 221 62C228 30 270 24 283 62C296 20 340 14 340 42C340 66 304 62 312 36C320 8 370 4 420 -20'); offset-rotate: 0deg; offset-distance: calc(var(--flown) * 1%); }
+@property --flown { syntax: '<number>'; inherits: true; initial-value: 61.02; }
+.comb-flown, .comb-bee { animation: comb-fly var(--round) cubic-bezier(.45, 0, .4, 1) infinite; }
+.comb-hover { animation: comb-hover .9s ease-in-out infinite alternate; }
+.comb-wings { fill: rgb(255 255 255 / 62%); stroke: rgb(255 255 255 / 85%); stroke-width: .8; transform-origin: 0 -4px; animation: comb-wings .09s linear infinite alternate; }
+.light .comb-wings { fill: rgb(255 255 255 / 80%); stroke: rgb(58 34 3 / 40%); }
+.comb-dark { fill: #2e1a00; }
+.comb-stripe { stroke: #2e1a00; stroke-width: 2.7; stroke-linecap: butt; }
+.comb-feelers { stroke: #2e1a00; stroke-width: 1.3; }
+/* Its dark parts would be lost on dark glass. */
+.app:not(.light) .comb-hover { filter: drop-shadow(0 0 .7px rgb(255 226 160 / 90%)); }
+.comb-cell:nth-of-type(2) { animation: comb-fill-1 var(--round) ease-in-out infinite; }
+.comb-cell:nth-of-type(3) { animation: comb-fill-2 var(--round) ease-in-out infinite; }
+.comb-cell:nth-of-type(4) { animation: comb-fill-3 var(--round) ease-in-out infinite; }
+.comb-cell:nth-of-type(5) { animation: comb-fill-4 var(--round) ease-in-out infinite; }
+@keyframes comb-fill-1 { 0%, 12% { --honey: 0; } 21%, 90% { --honey: 1; } 97%, 100% { --honey: 0; } }
+@keyframes comb-fill-2 { 0%, 25% { --honey: 0; } 34%, 90% { --honey: 1; } 97%, 100% { --honey: 0; } }
+@keyframes comb-fill-3 { 0%, 38% { --honey: 0; } 47%, 90% { --honey: 1; } 97%, 100% { --honey: 0; } }
+@keyframes comb-fill-4 { 0%, 51% { --honey: 0; } 60%, 90% { --honey: 1; } 97%, 100% { --honey: 0; } }
+@keyframes comb-fly {
+  0% { --flown: 0; }
+  11%, 16% { --flown: 22.39; }
+  24%, 29% { --flown: 35.26; }
+  37%, 42% { --flown: 48.14; }
+  50%, 57% { --flown: 61.02; }
+  80%, 100% { --flown: 100; }
+}
+@keyframes comb-way { 0%, 78% { opacity: 1; } 88%, 100% { opacity: 0; } }
+@keyframes comb-wave { to { transform: translateX(44px); } }
+@keyframes comb-hover { from { transform: translateY(-1px); } to { transform: translateY(1.5px); } }
+@keyframes comb-wings { from { transform: scaleY(1); } to { transform: scaleY(.55); } }
