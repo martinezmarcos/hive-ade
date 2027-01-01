@@ -75,9 +75,10 @@ export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
 export function Tool({
   icon,
   title,
+  hintSide = 'bottom',
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: SymbolName; title: string }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: SymbolName; title: string; hintSide?: 'bottom' | 'right' }) {
   // `hint()` writes "What it does · Keys".
   const [label, keys] = title.split(' · ')
   return (
@@ -86,7 +87,7 @@ export function Tool({
         <Icon name={icon} />
         {children}
       </TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={5} collisionPadding={6}>
+      <TooltipContent side={hintSide} sideOffset={hintSide === 'right' ? 18 : 5} collisionPadding={6}>
         {label}
         {keys && <kbd>{keys}</kbd>}
       </TooltipContent>

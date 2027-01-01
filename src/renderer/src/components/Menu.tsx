@@ -60,10 +60,13 @@ function Popup({ at, close, children }: { at: Point; close: (picked: boolean) =>
 export function Menu({
   title,
   icon = 'more',
+  hintSide,
   children
 }: {
   title: string
   icon?: SymbolName
+  /** To the right, the hint of a row in the sidebar leaves the rows below it in sight. */
+  hintSide?: 'bottom' | 'right'
   children: ReactNode
 }) {
   const trigger = useRef<HTMLSpanElement>(null)
@@ -73,6 +76,7 @@ export function Menu({
       <Tool
         title={title}
         icon={icon}
+        hintSide={hintSide}
         aria-expanded={!!at}
         onClick={() => {
           const box = trigger.current!.getBoundingClientRect()
