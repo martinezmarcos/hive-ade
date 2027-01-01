@@ -1,3 +1,4 @@
+import { grouped, inFolder } from '../folders'
 import {
   applySettingsPatch, cardOverlaps, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
   type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
@@ -264,13 +265,14 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
         }),
       update: (id, patch) =>
         reply(() => {
+          if (patch.folder !== undefined) projects = inFolder(projects, id, patch.folder)
           const project = Object.assign(findProject(id), patch)
           emit('projects.changed', projects)
           return project
         }),
       reorder: (ids) =>
         reply(() => {
-          projects.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+          projects = grouped(projects.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)))
           emit('projects.changed', projects)
         })
     },
