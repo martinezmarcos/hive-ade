@@ -48,7 +48,7 @@ const width = z.number().min(100).max(2000)
 const uiSchema: z.ZodType<UiState> = z.object({
   activeWorktreeId: id.nullable(),
   glassIntroSeen: z.boolean().optional(),
-  greetingSeen: z.number().int().optional().catch(undefined),
+  greeting: z.string().max(100).optional().catch(undefined),
   leftSidebar: z.object({ open: z.boolean(), width, agentsCollapsed: z.boolean().optional(), botsCollapsed: z.boolean().optional() }),
   rightSidebar: z.object({ open: z.boolean(), width, view: z.enum(['explorer', 'search', 'git']) }),
   zoom: z.number().min(0.5).max(3)

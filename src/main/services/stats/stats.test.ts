@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Project, StatsState } from '@shared/contract'
 import { JsonFile } from '../json-file'
@@ -127,7 +127,7 @@ describe('the stats service', () => {
     const usage = { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
     const folder = join(home, 'OpenBot', 'Agents', 'ada')
     writeFileSync(log, claudeReply('m1', 'r1', usage) + '\n')
-    writeFileSync(log.replace('c1', 'c2'), JSON.stringify({ ...JSON.parse(claudeReply('m2', 'r2', usage)), sessionId: 'c2', cwd: folder }) + '\n')
+    writeFileSync(join(dirname(log), 'c2.jsonl'), JSON.stringify({ ...JSON.parse(claudeReply('m2', 'r2', usage)), sessionId: 'c2', cwd: folder }) + '\n')
     await stats.scan()
     const state = stats.state()
     expect(state.spend.map((row) => [row.folder === folder, row.openbot]).sort()).toEqual([[false, false], [true, true]])
@@ -164,7 +164,7 @@ describe('the stats service', () => {
   it('counts agents run anywhere from their logs, without waits, forks or helpers', async () => {
     const { stats, log, home } = setup()
     writeFileSync(log, conversation)
-    writeFileSync(log.replace('c1', 'fork'), conversation.replaceAll('"c1"', '"fork"'))
+    writeFileSync(join(dirname(log), 'fork.jsonl'), conversation.replaceAll('"c1"', '"fork"'))
     const codex = join(home, '.codex', 'sessions')
     mkdirSync(codex, { recursive: true })
     const session = (id: string, source: unknown) =>

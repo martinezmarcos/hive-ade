@@ -49,7 +49,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
     rightSidebar: { open: true, width: 300, view: 'git' },
     zoom: 1,
     // Nothing is kept here, so it would greet on every reload.
-    greetingSeen: 2027
+    greeting: '2027-bee'
   }
 
   const emit = <E extends HiveEventName>(event: E, payload: HiveEvents[E]) => {
