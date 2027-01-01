@@ -28,6 +28,7 @@ import { connectAutomations } from './state/automations'
 import { connectInbox } from './state/inbox'
 import { connectUpdates } from './state/updates'
 import { cancelDictation, connectVoice } from './state/voice'
+import { Greeting } from './components/Greeting'
 import { DictationButton, DictationSetup } from './components/Dictation'
 import { UpdateButton } from './components/Update'
 import { showView, useView, view as currentView } from './state/view'
@@ -293,6 +294,7 @@ export function App() {
       <ContextMenu />
       <PullDialogs />
       <DictationSetup />
+      <Greeting />
       <Dialogs />
     </div>
     </>

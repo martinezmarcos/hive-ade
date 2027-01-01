@@ -30,6 +30,10 @@ export async function enter(id: string) {
   select(id)
   await ensureTerminal(id)
   // A pane that is only now appearing takes the keyboard by itself. One already there has to be told.
+  focusPane(id)
+}
+/** Gives the keyboard to the active pane of a worktree, if it is the one on screen. */
+export function focusPane(id: string) {
   const layout = selected()?.id === id ? layoutFor(id) : undefined
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
