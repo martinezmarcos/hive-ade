@@ -7,12 +7,11 @@ import { useAccounts } from '../state/accounts'
 import { useData } from '../state/data'
 import { checkCount, copyMember, draftChanged, freshFace, linkError, linkMember, harnessDraft, isTeam, memberErrors, modelName, modelOptions, presetMembers, USUAL_MODELS, worksApart } from '../state/harnessRules'
 import { agentReady, harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harnesses'
-import { addTerminal } from '../state/layout'
-import { showView } from '../state/view'
 import { Choice, Toggle } from './Choice'
 import { ask } from './Dialogs'
 import { AgentMark } from './AgentMark'
 import { BotFace } from './BotFace'
+import { BotPlaces } from './BotPlaces'
 import { FacePicker } from './FacePicker'
 import { HarnessGuide } from './HarnessGuide'
 import { Icon } from './Icons'
@@ -307,13 +306,10 @@ export function Harnesses() {
                   : `${agentName(h.agentId)} is not installed${h.agentId === 'opencode' ? ' in version 2 or newer' : ''}, or it is off in Settings.`} onClick={() => void perform(() => openBot(h))}>Open</button>
                 <button disabled={busy} aria-label={`Duplicate ${kind} ${h.name}`} onClick={() => duplicate(h)}>Duplicate</button>
                 <Menu title={'Actions for ' + h.name}>
-                  <button disabled={busy || !usable} onClick={() => void perform(async () => {
-                    await addTerminal(place!, h.agentId, { harnessId: h.id })
-                    showView('work')
-                  })}>New conversation</button>
                   <button disabled={busy} onClick={() => begin(h.id, harnessDraft(h))}>Edit</button>
                   <button disabled={busy} onClick={() => duplicate(h)}>Duplicate</button>
                   <button disabled={busy} onClick={() => void remove(h)}>Remove</button>
+                  <BotPlaces bot={h} disabled={busy} />
                 </Menu>
               </div>
             </li>
