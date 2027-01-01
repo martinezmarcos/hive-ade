@@ -173,6 +173,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
           <Menu title={'Pane actions for ' + title}>
             <PaneCommands terminal={!!term} />
           </Menu>
+          </>}
           {content.kind === 'browser' && <Tool
             icon="close"
             title={hint('terminal.closePane')}
@@ -181,7 +182,6 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
               action('terminal.closePane')
             }}
           />}
-          </>}
         </div>
       )}
       {term && term.exitCode !== null && (

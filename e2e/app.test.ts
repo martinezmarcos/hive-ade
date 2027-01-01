@@ -804,6 +804,9 @@ it('opens a web page that can do no harm, and points at an element of it', async
     await pressInPage('W', 'control')
     await expect.poll(pagesOpen).toBe(0)
     await expect(call('browser', 'pick', id)).rejects.toThrow('no longer open')
+    await openPage(origin)
+    await page.getByRole('button', { name: /^Close pane/ }).click()
+    await expect.poll(pagesOpen).toBe(0)
     // One that may not exist never starts.
     for (const [src, partition] of [['file:///etc/passwd', BROWSER_PARTITION], [origin, 'persist:other'], [origin, '']] as const) {
       await page.evaluate(([src, partition]) => {
