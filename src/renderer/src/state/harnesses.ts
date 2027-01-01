@@ -5,8 +5,8 @@ import { watchSnapshot, type LoadFailure } from './snapshot'
 import type { useData } from './data'
 import { data } from './data'
 import { fittingHarnesses } from './harnessRules'
-import { adoptTerminal, loadLayout } from './layout'
-import { selected, showSession } from './projects'
+import { addTerminal, adoptTerminal, loadLayout } from './layout'
+import { focusPane, select, selected, showSession } from './projects'
 import { showView } from './view'
 
 export const useHarnesses = create<{ harnesses: Harness[]; loaded: boolean; failure: LoadFailure | null }>(() => ({
@@ -35,6 +35,13 @@ export function placeForBot({ projectId }: Pick<Harness, 'projectId'>): string |
   const { projects } = data()
   if (here && (!projectId || projects.some(p => p.id === projectId && p.worktrees.some(w => w.id === here.id)))) return here.id
   return projects.find(p => p.id === projectId)?.worktrees[0]?.id ?? null
+}
+
+/** A new conversation with a bot in a worktree, and goes there. */
+export async function startBot(bot: Harness, worktreeId: string) {
+  await addTerminal(worktreeId, bot.agentId, { harnessId: bot.id })
+  select(worktreeId)
+  focusPane(worktreeId)
 }
 
 /** To the last conversation of the user with a bot, wherever it is. */

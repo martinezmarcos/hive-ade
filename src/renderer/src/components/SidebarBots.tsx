@@ -2,10 +2,10 @@ import { useState } from 'react'
 import type { AgentState } from '@shared/contract'
 import { run, updateUi, useData } from '../state/data'
 import { botState, isTeam } from '../state/harnessRules'
-import { harnessesFor, openBot, placeForBot, useHarnesses } from '../state/harnesses'
-import { addTerminal } from '../state/layout'
+import { openBot, useHarnesses } from '../state/harnesses'
 import { showView } from '../state/view'
 import { BotFace } from './BotFace'
+import { BotPlaces } from './BotPlaces'
 import { Icon } from './Icons'
 import { openMenu } from './Menu'
 import { ScrollArea } from './ScrollArea'
@@ -40,11 +40,8 @@ export function SidebarBots() {
           onClick={() => run(openBot(bot))}
           onContextMenu={e => openMenu(e, <>
             <button onClick={() => run(openBot(bot))}>Continue</button>
-            <button disabled={!harnessesFor(placeForBot(bot) ?? undefined, [bot], useData.getState()).length} onClick={() => {
-              showView('work')
-              run(addTerminal(placeForBot(bot)!, bot.agentId, { harnessId: bot.id }))
-            }}>New conversation</button>
             <button onClick={() => showView('harnesses')}>All bots</button>
+            <BotPlaces bot={bot} />
           </>)}>
           <BotFace face={bot.face} size={20} moving={state === 'working'} /><span className="sidebar-agent-name">{bot.name}</span>
           <StateMark state={state} />
