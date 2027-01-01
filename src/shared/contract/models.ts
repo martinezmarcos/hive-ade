@@ -599,8 +599,8 @@ export type UiState = {
   zoom: number
   /** Settings has shown the two kinds of glass, and the user closed it. */
   glassIntroSeen?: boolean | undefined
-  /** The year of the last New Year greeting the user closed. */
-  greetingSeen?: number | undefined
+  /** The last greeting the user closed. */
+  greeting?: string | undefined
 }
 
 // Files. Every path is relative to the worktree root and uses "/".

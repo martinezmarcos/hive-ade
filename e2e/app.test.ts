@@ -100,7 +100,7 @@ it('greets once for the new year', async () => {
   const greeting = page.getByRole('dialog', { name: 'Happy New Year' })
   await greeting.getByRole('button').click()
   await greeting.waitFor({ state: 'detached' })
-  await expect.poll(async () => (await call<UiState>('ui', 'get')).greetingSeen).toBe(2027)
+  await expect.poll(async () => (await call<UiState>('ui', 'get')).greeting).toBe('2027-bee')
   await quit()
   await launch()
   await page.locator('.side-nav').waitFor()

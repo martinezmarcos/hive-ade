@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef } from 'react'
 import { updateUi, useData } from '../state/data'
 import { focusPane, selected } from '../state/projects'
 
-const YEAR = 2027
+/** Another name shows a greeting again to everyone. 0.1.53 kept `greetingSeen`, for one without the bee. */
+const GREETING = '2027-bee'
 
 /** Greets everyone once for the new year: whoever updates, and whoever opens Hive for the first time. */
 export function Greeting() {
-  return useData((s) => s.ui?.greetingSeen !== YEAR) && <Card />
+  return useData((s) => s.ui?.greeting !== GREETING) && <Card />
 }
 function Card() {
   const ref = useRef<HTMLDialogElement>(null)
@@ -20,7 +21,7 @@ function Card() {
       if (worktree) focusPane(worktree.id)
     }
   }, [])
-  const close = () => updateUi({ greetingSeen: YEAR })
+  const close = () => updateUi({ greeting: GREETING })
   return (
     <dialog ref={ref} className="greeting" aria-labelledby="greeting-title" aria-describedby="greeting-text" onCancel={(e) => { e.preventDefault(); close() }}>
       <Comb />
