@@ -46,7 +46,7 @@ export function Shortcuts() {
         options={['app', 'terminal']}
         help="Terminal priority leaves plain Ctrl shortcuts to the shell, except copy and paste."
       />
-      {(['global', 'tabs', 'terminal', 'editor', 'explorer'] as const).map((scope) => (
+      {(['global', 'tabs', 'terminal', 'editor', 'explorer', 'browser'] as const).map((scope) => (
         <li className="setting-group" key={scope}>
           <h3>{titleCase(scope)}</h3>
           <ul className="connections">

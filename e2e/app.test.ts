@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { socketPath } from '../src/main/services/host-client'
 import type { SystemInfo } from '../src/shared/contract/api'
+import { BROWSER_PARTITION, type BrowserPick } from '../src/shared/contract/browser'
 import type { Settings } from '../src/shared/contract/settings'
 import type { HiveBridge } from '../src/shared/contract/ipc'
 import type { AgentActivity, Card, Project, TerminalInfo, TerminalSnapshot, UiState } from '../src/shared/contract/models'
@@ -616,6 +619,247 @@ sleep 1000
   await page.locator('.xterm').waitFor()
   await call('terminals', 'close', card.terminalId)
   await call('worktrees', 'remove', card.worktreeId, { force: true })
+})
+
+type WebviewTag = HTMLElement & { src: string; getWebContentsId(): number; loadURL(url: string): Promise<void>; executeJavaScript(code: string): Promise<unknown> }
+
+const webview = '.browser-page[data-shown=true] webview'
+/** As the user does, beside the agent or in a tab of its own. Gives the id Hive knows the page by. */
+async function openPage(address: string): Promise<number> {
+  await page.keyboard.press('Control+Shift+L')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Address')
+  await page.keyboard.type(address)
+  await page.keyboard.press('Enter')
+  await page.locator(webview + '[data-painted=true]').waitFor()
+  await page.getByRole('button', { name: 'Reload page' }).waitFor()
+  return page.evaluate((webview) => document.querySelector<WebviewTag>(webview)!.getWebContentsId(), webview)
+}
+const inPage = <T>(code: string) => page.evaluate(([webview, code]) => document.querySelector<WebviewTag>(webview)!.executeJavaScript(code), [webview, code] as const) as Promise<T>
+/** With the mouse, at a point of the page in its own px. */
+const clickPage = async (x: number, y: number) => {
+  const box = (await page.locator(webview).boundingBox())!
+  const scale = box.width / (await inPage<number>('innerWidth'))
+  await page.mouse.move(box.x + x * scale - 3, box.y + y * scale)
+  await page.mouse.click(box.x + x * scale, box.y + y * scale)
+}
+/** As the keyboard does with the page focused. Keys of Playwright only go to the window. */
+const pressInPage = (keyCode: string, ...modifiers: ('control' | 'shift' | 'alt')[]) => app.evaluate(({ webContents }, [keyCode, modifiers]) => {
+  const target = webContents.getAllWebContents().find((c) => c.getType() === 'webview')!
+  for (const type of ['keyDown', 'keyUp'] as const) target.sendInputEvent({ type, keyCode, modifiers })
+}, [keyCode, modifiers] as const)
+const pagesOpen = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((c) => c.getType() === 'webview').length)
+
+async function shop() {
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    requests.push(request.url!)
+    if (request.url === '/never') return
+    if (request.url === '/file') response.setHeader('content-disposition', 'attachment; filename="a.bin"')
+    response.setHeader('content-type', 'text/html')
+    response.end(request.url !== '/' && !request.url!.startsWith('/?') ? '<title>Other</title><p>Other page' : `<!doctype html><title>Shop</title><body style="margin:0;background:#fff">
+<main><button class="buy css-1x2y3z" style="position:absolute;left:40px;top:60px;width:160px;height:50px;border:0;background:#f00;color:#fff">Buy <b>now</b></button>
+<form id="login" style="position:absolute;left:40px;top:200px"><input type="hidden" name="csrf" value="hidden-token"><input type="password" value="hunter2"><input name="who" value="typed"></form>
+<div id="note" data-testid="note" data-session="data-secret" onclick="go('handler-secret')" contenteditable style="position:absolute;left:40px;top:260px;width:200px;height:40px">written-secret<a href="/x?key=query-secret">x</a></div>
+<a id="tab" target="_blank" href="/other" style="position:absolute;left:40px;top:150px">Other</a></main>
+<script>
+  window.clicks = 0; document.querySelector('button').onclick = () => window.clicks++
+  function BuyButton() {} function Shop() {}
+  document.querySelector('button')['__reactFiber$x'] = { type: 'button', return: { type: BuyButton, return: { type: Shop, return: null } } }
+  window.popup = String(window.open('/popup'))
+  navigator.geolocation.getCurrentPosition(() => { window.place = 'given' }, (e) => { window.place = 'refused ' + e.code })
+</script>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const close = () => {
+    server.closeAllConnections()
+    server.close()
+  }
+  return { origin, requests, close }
+}
+
+it('opens a web page that can do no harm, and points at an element of it', async () => {
+  const { origin, requests, close } = await shop()
+  await page.evaluate(() => {
+    const seen: unknown[] = []
+    Object.assign(window, { seen })
+    for (const name of ['browser.shortcut', 'browser.downloadBlocked']) (window as unknown as { hiveBridge: HiveBridge }).hiveBridge.on(name, (what) => seen.push({ name, ...(what as object) }))
+  })
+  const seen = () => page.evaluate(() => (window as unknown as { seen: unknown[] }).seen)
+  try {
+    expect((await call<SystemInfo>('system', 'info')).embedsPages).toBe(true)
+    // An element is found where it is seen, also when the user zooms the window.
+    for (const _ of [1, 2]) await page.keyboard.press('Control+=')
+    // A first server that does not answer holds nothing up.
+    await page.keyboard.press('Control+Shift+L')
+    const address = page.getByLabel('Address')
+    await expect.poll(() => address.evaluate((e) => e === document.activeElement)).toBe(true)
+    await page.keyboard.type(`${origin}/never`)
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Stop loading' }).waitFor()
+    await expect.poll(() => requests).toContain('/never')
+    const id = await openPage(`${origin}/?token=secret#part`)
+    const viewport = await inPage<{ width: number; height: number }>('({ width: innerWidth, height: innerHeight })')
+    const hole = (await page.locator('.browser-hole').boundingBox())!
+    expect(await page.locator(webview).boundingBox()).toEqual(hole)
+    expect(hole.width / viewport.width).toBeCloseTo(1.2, 1)
+
+    expect(await inPage('[typeof hiveBridge, typeof require, typeof process, window.popup].join()')).toBe('undefined,undefined,undefined,null')
+    await expect.poll(() => inPage('window.place')).toBe('refused 1')
+    expect(await inPage('navigator.userAgent')).not.toMatch(/hive|electron/i)
+    expect(await inPage(`navigator.permissions.query({ name: 'clipboard-read' }).then((p) => p.state)`)).toBe('denied')
+    expect(requests).not.toContain('/popup')
+    expect(await pagesOpen()).toBe(1)
+
+    const picking = call<BrowserPick | null>('browser', 'pick', id)
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(1)
+    await clickPage(50, 70)
+    const { element, thumbnail } = (await picking)!
+    expect(element).toMatchObject({
+      url: `${origin}/`, title: 'Shop', selector: 'button.buy', tag: 'button', role: 'button', name: 'Buy now', text: 'Buy now',
+      rect: { x: 40, y: 60, width: 160, height: 50 }, viewport, component: { framework: 'react', names: ['BuyButton', 'Shop'], file: null }
+    })
+    expect(element.styles).toMatchObject({ position: 'absolute', 'background-color': 'rgb(255, 0, 0)' })
+    expect(element.html).toContain('<b>now</b>')
+    expect(await inPage('[window.clicks, document.querySelectorAll("[popover]").length].join()')).toBe('0,0')
+    expect(thumbnail).toMatch(/^data:image\/png/)
+    // The button with a little of what is around it, and nothing of the box that was drawn over it.
+    const colors = await app.evaluate(({ nativeImage }, path) => {
+      const image = nativeImage.createFromPath(path)
+      const { width, height } = image.getSize()
+      const pixels = image.toBitmap()
+      const at = (x: number, y: number) => [...pixels.subarray((Math.round(y * height) * width + Math.round(x * width)) * 4).subarray(0, 3)].reverse().join()
+      return { ratio: width / height, corner: at(0.01, 0.03), edge: at(0.07, 0.5), inside: at(0.1, 0.25) }
+    }, element.screenshot!)
+    expect(colors).toMatchObject({ corner: '255,255,255', edge: '255,0,0', inside: '255,0,0' })
+    expect(colors.ratio).toBeCloseTo(176 / 66, 1)
+
+    const form = call<BrowserPick | null>('browser', 'pick', id)
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(1)
+    // The page cannot choose for the user.
+    await inPage(`document.querySelector('button').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 70 })); 0`)
+    await clickPage(120, 211)
+    const field = (await form)!.element
+    expect(field.tag).toBe('input')
+    expect(JSON.stringify(field)).not.toMatch(/hunter2|hidden-token|typed/)
+
+    const note = call<BrowserPick | null>('browser', 'pick', id)
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(1)
+    await clickPage(200, 290)
+    const written = (await note)!.element
+    expect(written.html).toContain('data-testid="note"')
+    expect(JSON.stringify(written)).not.toMatch(/(data|handler|written|query)-secret/)
+
+    const stopped = call('browser', 'pick', id)
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(1)
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('WEBVIEW')
+    await pressInPage('Escape')
+    expect(await stopped).toBeNull()
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(0)
+
+    await pressInPage('R', 'control')
+    await pressInPage('C', 'control')
+    await pressInPage('B', 'control', 'shift')
+    await expect.poll(seen).toEqual([
+      { name: 'browser.shortcut', contentsId: id, action: 'browser.reload', digit: null },
+      { name: 'browser.shortcut', contentsId: id, action: 'board.open', digit: null }
+    ])
+    // Hive does what they say, and the page is still there after another view.
+    await page.locator('.board-columns').waitFor()
+    expect(await page.locator(webview).count()).toBe(0)
+    const loads = requests.length
+    await page.locator('.tree-select').first().click()
+    await page.locator(webview).waitFor()
+    expect(requests.length).toBe(loads)
+
+    // A page cannot stay on screen under the address of another.
+    const here = await address.inputValue()
+    const before = requests.filter((url) => url === '/never').length
+    await inPage(`setTimeout(() => { location.href = '/never' }); 0`)
+    await expect.poll(() => requests.filter((url) => url === '/never').length).toBe(before + 1)
+    await page.getByRole('button', { name: 'Stop loading' }).waitFor()
+    expect(await address.inputValue()).toBe(here)
+    await page.getByRole('button', { name: 'Stop loading' }).click()
+    await page.getByRole('button', { name: 'Reload page' }).waitFor()
+
+    // Neither the page nor the window gets to a file.
+    await inPage(`location.href = 'file:///etc/passwd'; 0`)
+    await page.evaluate((webview) => document.querySelector<WebviewTag>(webview)!.loadURL('file:///etc/hosts').catch(() => {}), webview)
+    expect(await inPage('document.body.innerText')).not.toContain('localhost')
+    await page.evaluate(([webview, url]) => document.querySelector<WebviewTag>(webview)!.loadURL(url), [webview, origin + '/'] as const)
+
+    await inPage(`const a = document.createElement('a'); a.href = '/file'; document.body.append(a); a.click(); 0`)
+    await expect.poll(seen).toContainEqual({ name: 'browser.downloadBlocked', contentsId: id })
+    await page.getByText('Downloads do not work here.').waitFor()
+    // A link to a new tab opens in the same page.
+    await clickPage(50, 160)
+    await expect.poll(() => inPage('location.pathname + document.title')).toBe('/otherOther')
+    expect(await pagesOpen()).toBe(1)
+
+    await inPage(`document.cookie = 'kept=1; max-age=1000'; 0`)
+    await call('browser', 'clearData')
+    await expect.poll(() => inPage('document.cookie')).toBe('')
+
+    await page.locator(webview).focus()
+    await pressInPage('W', 'control')
+    await expect.poll(pagesOpen).toBe(0)
+    await expect(call('browser', 'pick', id)).rejects.toThrow('no longer open')
+    await openPage(origin)
+    await page.getByRole('button', { name: /^Close pane/ }).click()
+    await expect.poll(pagesOpen).toBe(0)
+    // One that may not exist never starts.
+    for (const [src, partition] of [['file:///etc/passwd', BROWSER_PARTITION], [origin, 'persist:other'], [origin, '']] as const) {
+      await page.evaluate(([src, partition]) => {
+        const view = document.createElement('webview')
+        if (partition) view.setAttribute('partition', partition)
+        view.setAttribute('src', src)
+        document.body.append(Object.assign(document.createElement('div'), { className: 'e2e-refused' }))
+        document.querySelector('.e2e-refused:last-child')!.append(view)
+      }, [src, partition] as const)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(await pagesOpen()).toBe(0)
+  } finally {
+    await page.evaluate(() => document.querySelectorAll('.e2e-refused').forEach((e) => e.remove()))
+    await page.keyboard.press('Control+0')
+    close()
+  }
+})
+
+it.skipIf(windows)('sends the element to the agent of the worktree, as it was shown', async () => {
+  const agent = join(home, 'browser-agent')
+  writeFileSync(agent, `#!/bin/bash
+[ "$1" = --version ] && { echo 2.0.0; exit; }
+printf '%s\\n' "$@" > ${agent}.args
+sleep 1000
+`, { mode: 0o755 })
+  await call('settings', 'update', { agents: { claude: { command: agent } } })
+  await call('agents', 'refresh')
+  const before = (await terminals()).map((t) => t.id)
+  const { origin, close } = await shop()
+  try {
+    await openPage(origin)
+    await page.getByRole('button', { name: 'Point at an element' }).click()
+    await expect.poll(() => inPage(`document.querySelectorAll('[popover]').length`)).toBe(1)
+    await clickPage(50, 70)
+    const card = page.getByRole('form', { name: 'Comment on the element' })
+    await card.getByText('BuyButton').waitFor()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Comment')
+    await page.keyboard.type('Make it blue')
+    await card.getByText('New Claude Code').click()
+    await card.getByRole('button', { name: 'What the agent gets' }).click()
+    const shown = (await card.locator('pre').textContent())!
+    expect(shown).toMatch(/^Make it blue\n[^]*button\.buy/)
+    await card.getByRole('button', { name: 'Send' }).click()
+    // Who goes on to type somewhere else stays there.
+    await page.getByLabel('Address').click()
+    await page.getByText('Sent to Claude Code.').waitFor()
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Address')
+    await expect.poll(() => existsSync(`${agent}.args`) && readFileSync(`${agent}.args`, 'utf8'), { timeout: 15_000 }).toContain(shown)
+  } finally {
+    close()
+    for (const { id } of await terminals()) if (!before.includes(id)) await call('terminals', 'close', id)
+  }
 })
 
 it('shows no errors', () => expect(problems).toEqual([]))

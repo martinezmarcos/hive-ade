@@ -5,13 +5,14 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { join, normalize } from 'node:path'
-import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, screen, shell, type BrowserWindow } from 'electron'
-import { applySettingsPatch, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi, type WindowPlacement } from '@shared/contract'
+import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, screen, session, shell, type BrowserWindow } from 'electron'
+import { applySettingsPatch, BROWSER_PARTITION, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi, type WindowPlacement } from '@shared/contract'
 import { Accounts, parseAccounts } from './services/accounts/accounts'
 import { AgentSignals } from './services/agent-signals'
 import { Attention } from './services/attention'
 import { Automations, parseAutomations } from './services/automations'
 import { Board, parseBoard } from './services/board'
+import { Browser } from './services/browser/browser'
 import { AgentCalls } from './services/agent-calls'
 import { Agents } from './services/agents'
 import { listFonts, openIn } from './services/desktop'
@@ -39,7 +40,7 @@ import { parseScan, parseStats, Stats } from './services/stats/stats'
 
 const ACTIVE_REFRESH_MS = 3_000
 
-export type Backend = { api: HiveApi; transparentWindow: boolean; paintsWallpaper: boolean; setMaterial: (window: BrowserWindow) => void; unfocused: (window: BrowserWindow) => void; moved: () => void; refresh: () => void; shuttingDown: () => void; dispose: () => void }
+export type Backend = { api: HiveApi; transparentWindow: boolean; paintsWallpaper: boolean; setMaterial: (window: BrowserWindow) => void; unfocused: (window: BrowserWindow) => void; moved: () => void; hostPages: (window: BrowserWindow) => void; refresh: () => void; shuttingDown: () => void; dispose: () => void }
 
 /** Windows gives no path for a user whose folder is missing, and Electron throws. Hive has to open anyway. */
 function appData(): string {
@@ -192,6 +193,10 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     await writeFile(path, png, { mode: 0o600 })
     return path
   }
+  const browser = new Browser({
+    session: () => session.fromPartition(BROWSER_PARTITION), emit, settings: current, platform: process.platform as 'linux' | 'darwin' | 'win32',
+    saveImage: savePastedImage, terminals: { create: terminals.api.create, message: (...args) => terminals.message(...args) }
+  })
 
   let blocker: number | null = null
   // Electron drops a notification nobody holds, and its click with it.
@@ -342,7 +347,8 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
         transparentWindow,
         paintsWallpaper,
         blursWindows,
-        keepsBlur: keepBlur !== null
+        keepsBlur: keepBlur !== null,
+        embedsPages: true
       }),
       pickFolder: async () => {
         const result = await dialog.showOpenDialog(requireWindow(), { properties: ['openDirectory', 'createDirectory'] })
@@ -415,6 +421,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
     files: files.api,
     git: sourceControl.api,
     review: review.api,
+    browser: browser.api,
     inbox: inbox.api,
     automations: automations.api,
     board: board.api,
@@ -440,6 +447,7 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
       const target = window()
       if (target && !target.isMinimized()) emit('window.moved', placementOf(target))
     },
+    hostPages: (target) => browser.host(target),
     refresh: () => void projects.refresh(),
     shuttingDown: () => terminals.hold(),
     dispose: () => {

@@ -8,6 +8,7 @@ import { Tabs } from './components/Tabs'
 import { Workspace } from './components/Workspace'
 import { Inspector } from './components/Inspector'
 import { Accounts, UsageStatus } from './components/Accounts'
+import { BrowserPages } from './components/BrowserPages'
 import { Backdrop } from './components/Backdrop'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
@@ -17,6 +18,7 @@ import { Wordmark } from './components/Wordmark'
 import { Slide } from './components/Slide'
 import { Tool, Icon } from './components/Icons'
 import { action, hint } from './state/actions'
+import { cancelPicks, connectBrowser } from './state/browser'
 import { connect, data, flushUi, run, settingsWrites, updateUi, useData } from './state/data'
 import { anyDirty, watchDocs } from './state/docs'
 import { clean, flushLayouts } from './state/layout'
@@ -49,7 +51,7 @@ const SettingsView = lazy(() => import('./components/settings/Settings').then(m 
 
 const focusOf = (target: EventTarget | null) => {
   const at = (selector: string) => (target as HTMLElement | null)?.closest?.(selector)
-  return at('.xterm') ? 'terminal' : at('.cm-editor') ? 'editor' : at('.file-tree') ? 'explorer' : 'app'
+  return at('.xterm') ? 'terminal' : at('.cm-editor') ? 'editor' : at('.file-tree') ? 'explorer' : at('.browser-bar, .browser-hole, .browser-page') ? 'browser' : 'app'
 }
 /** Escape dismisses, like in a dialog, so it is not a shortcut to reassign. */
 function leaveSettings(e: KeyboardEvent) {
@@ -128,6 +130,7 @@ export function App() {
   useEffect(connectUpdates, [])
   useEffect(connectVoice, [])
   useEffect(connectAccounts, [])
+  useEffect(() => connectBrowser(({ action: key, digit }) => void action(key, digit)), [])
   useEffect(connectOpenBotReveal, [])
   useEffect(watchDocs, [])
   useEffect(() => {
@@ -146,6 +149,12 @@ export function App() {
       if (e.key === 'Escape' && leaveSettings(e)) return
       // Before the terminal, where Escape would stop the agent.
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && cancelDictation()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
+      // With the page focused, the other side hears it.
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && cancelPicks()) {
         e.preventDefault()
         e.stopImmediatePropagation()
         return
@@ -263,6 +272,7 @@ export function App() {
           <Inspector view={ui.rightSidebar.view} w={w} />
         </Slide>
       </div>
+      <BrowserPages />
       <footer className="status">
         <button
           disabled={!w?.branch}

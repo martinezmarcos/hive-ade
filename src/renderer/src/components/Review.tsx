@@ -1,14 +1,13 @@
 import { PullButton } from './PullRequests'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FileDiff, GitBranch, GitChange, ReviewChanges, ReviewComment, ReviewDraft, ReviewTarget } from '@shared/contract'
+import type { FileDiff, GitBranch, GitChange, ReviewChanges, ReviewComment, ReviewDraft } from '@shared/contract'
 import { HiveError } from '@shared/contract'
 import { hive } from '../api'
-import { settingsWrites, run, useData, data } from '../state/data'
-import { adoptTerminal, lastTerminal } from '../state/layout'
+import { settingsWrites, run, useData } from '../state/data'
+import { lastTerminal, receiveTerminal } from '../state/layout'
 import { showSession } from '../state/projects'
 import { defaultReviewTarget, locateComment, useReviewDelivery } from '../state/review'
-import { terminalIdentity } from '../state/terminalIdentity'
-import { AgentMark } from './AgentMark'
+import { AgentTargets, TargetProblem, useAgentTargets } from './AgentTargets'
 import { STATUS_LETTER } from '../state/git'
 import { Tool } from './Icons'
 import { FileMark } from './FileMark'
@@ -109,19 +108,11 @@ function ReviewFile({ worktree, change, from, revision, comments, split, collaps
 function SendDialog({ worktree, comments, close, sent }: {
   worktree: string; comments: ReviewComment[]; close: () => void; sent: (result: { terminalId: string; submitted: boolean }) => void
 }) {
-  const { agents, terminals, settings } = useData()
   const dialog = useRef<HTMLDialogElement>(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const existing = terminals.filter(t => t.worktreeId === worktree && (t.agent || t.shellAgent) && t.exitCode === null)
-  const choices = [
-    ...existing.map(t => {
-      const identity = terminalIdentity(t, agents), state = t.agent?.state ?? 'Shell agent'
-      return { id: t.id, label: identity.title ?? identity.name, agent: identity.agent, state, disabled: !!t.agent && !['idle', 'done'].includes(t.agent.state), target: { terminalId: t.id } as ReviewTarget }
-    }),
-    ...agents.filter(a => a.binaryPath && settings.agents[a.id].enabled).map(a => ({ id: 'new:' + a.id, label: 'New ' + a.name, agent: a.id, state: '', disabled: false, target: { agentId: a.id } as ReviewTarget }))
-  ]
+  const choices = useAgentTargets(worktree)
   const [selected, setSelected] = useState(() => defaultReviewTarget(choices, lastTerminal(worktree)))
   const target = choices.find(c => c.id === selected)
   useLayoutEffect(() => { const el = dialog.current!; el.showModal(); return () => el.close() }, [])
@@ -139,11 +130,10 @@ function SendDialog({ worktree, comments, close, sent }: {
       <h3>{comments.length} {comments.length === 1 ? "comment" : "comments"}</h3>
       <div className="review-send-comments">{comments.map(c => <div key={c.id}><small>{c.path} · {c.side} {c.startLine}–{c.endLine}</small><p>{c.text}</p></div>)}</div>
       <h3>Agent</h3>
-      {choices.map(c => <label className="review-target" key={c.id}><input type="radio" name="agent" checked={selected === c.id} disabled={c.disabled || busy} onChange={() => setSelected(c.id)} /><AgentMark agent={c.agent} /><span title={c.label}>{c.label}</span><small>{c.state}{c.disabled ? ' · unavailable' : ''}</small></label>)}
-      {!choices.length && <p>No agents available.</p>}
+      <AgentTargets choices={choices} selected={selected} onSelect={setSelected} busy={busy} />
       {error && <p role="alert" className="review-remove">{error}</p>}
       </ScrollArea>
-      <footer>{(target?.disabled || selected && !target) && <small role="status">{target ? target.label + " is " + target.state + "." : "The selected agent is unavailable."}</small>}<button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !target || target.disabled || !comments.length}>Send</button></footer>
+      <footer><TargetProblem choices={choices} selected={selected} /><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !target || target.disabled || !comments.length}>Send</button></footer>
     </form>
   </dialog>
 }
@@ -195,14 +185,7 @@ export function ReviewPane({ worktree }: { worktree: string }) {
   // They are not gone: the other view has them.
   const elsewhere = sinceLast ? comments.filter(c => missing.includes(c.path)).length : 0
   const jump = (path: string) => Array.from(list.current?.querySelectorAll<HTMLElement>('[data-review-path]') ?? []).find(el => el.dataset.reviewPath === path)?.scrollIntoView({ block: 'start' })
-  async function ensureTerminal(id: string) {
-    if (!data().terminals.some(t => t.id === id)) {
-      const terminal = (await hive.terminals.list()).find(t => t.id === id)
-      if (terminal) useData.setState(s => s.terminals.some(t => t.id === id) ? s : { terminals: [...s.terminals, terminal] })
-    }
-    adoptTerminal(worktree, id)
-  }
-  const show = (id: string) => run(ensureTerminal(id).then(() => showSession(worktree, id)))
+  const show = (id: string) => run(receiveTerminal(worktree, id).then(() => showSession(worktree, id)))
   const file = (change: GitChange, gone = false) => <ReviewFile key={change.path} worktree={worktree} change={change} from={changes!.from}
     revision={revision} comments={comments.filter(c => c.path === change.path)} split={git.diffView === 'side-by-side'} collapse={collapse} whitespace={git.showWhitespace} missing={gone} sinceLast={sinceLast} edit={edits[change.path] ?? null} setEdit={edit => {
       if (edit && result?.submitted) useReviewDelivery.getState().clear(worktree)
@@ -243,7 +226,7 @@ export function ReviewPane({ worktree }: { worktree: string }) {
     {sending && <SendDialog worktree={worktree} comments={comments} close={() => setSending(false)} sent={next => {
       useReviewDelivery.getState().receive(worktree, { ...next, commentIds: comments.map(c => c.id) }); setSending(false)
       if (!next.submitted) show(next.terminalId)
-      else run(ensureTerminal(next.terminalId))
+      else run(receiveTerminal(worktree, next.terminalId))
     }} />}
   </div>
 }

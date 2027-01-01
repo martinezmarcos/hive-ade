@@ -1,6 +1,7 @@
 import { HiveError, type Project, type Worktree } from '@shared/contract'
 import { ask } from '../components/Dialogs'
 import { hive } from '../api'
+import { focusPage } from './browser'
 import { data, updateUi } from './data'
 import { docAt, docKey } from './docs'
 import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
@@ -39,6 +40,7 @@ export function focusPane(id: string) {
   const content = tab && leaves(tab.root).find((p) => p.id === tab.activePaneId)?.content
   if (content?.kind === 'terminal') screens.get(content.terminalId)?.focus()
   else if (content?.kind === 'file') docAt(docKey(id, content.path))?.view?.focus()
+  else if (content?.kind === 'browser') focusPage(content.pageId)
 }
 /** Opens or folds a project. Opening goes to the worktree used last in it. */
 export async function toggleProject(p: Project) {

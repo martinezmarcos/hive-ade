@@ -26,3 +26,15 @@ it('detects a stale write', async () => {
   await api.files.write('w-shop-main', 'README.md', 'one', '0')
   await expect(api.files.write('w-shop-main', 'README.md', 'two', '0')).rejects.toMatchObject({ code: 'conflict' })
 })
+it('picks an element, ends without one when cancelled, and refuses a busy agent', async () => {
+  const api = createFakeApi({ delayMs: 0 })
+  const pick = (await api.browser.pick(1))!
+  expect(pick.thumbnail).toMatch(/^data:image/)
+  const slow = createFakeApi({ delayMs: 5 })
+  const waiting = slow.browser.pick(1)
+  await slow.browser.cancelPick(1)
+  expect(await waiting).toBeNull()
+  const { terminalId, submitted } = await api.browser.send('w-shop-main', { agentId: 'claude' }, 'Bigger', pick.element)
+  expect(submitted).toBe(true)
+  await expect(api.browser.send('w-shop-main', { terminalId }, 'Bigger', pick.element)).rejects.toMatchObject({ code: 'conflict' })
+})

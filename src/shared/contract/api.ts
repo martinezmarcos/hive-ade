@@ -3,6 +3,8 @@ import type {
   GitStatus, Harness, HarnessInput, HarnessModel, InboxCredentials, InboxDetail, InboxProvider, InboxState, MergeMethod, OpenBotChat, OpenBotDelivery, OpenBotModel, OpenBotState, Project, ProviderId, PullDetail, PullInput, PullRequest, PullsState, ReviewChanges, ReviewComment, ReviewDraft, ReviewSent, ReviewTarget, SearchMatch, SignInState, StatsState, StepLine, TerminalInfo, TerminalSnapshot, UiState, Worktree,
   WorktreeLayout
 } from './models'
+import type { BrowserPick, PickedElement } from './browser'
+import type { KeyMatch } from './keybindings'
 import type { Settings, SettingsPatch } from './settings'
 import type { VoiceState } from './voice'
 
@@ -221,6 +223,27 @@ export interface HiveApi {
      */
     send(worktreeId: string, target: ReviewTarget, note: string): Promise<ReviewSent>
   }
+  /**
+   * Pages are `<webview>` elements of the window, where `system.info` says `embedsPages`. `contentsId` is the
+   * `getWebContentsId()` of one. Anything else is `not-found`.
+   */
+  browser: {
+    /**
+     * Lets the user click an element of the page, which does not get that click. Null when it ended without one:
+     * Escape, `cancelPick`, another `pick` on it, or the page went elsewhere or closed. Call `focus()` of the
+     * `<webview>` first, which only the window can do. Otherwise Escape goes to the window, and it has to cancel.
+     * Rejects with `conflict`, and a message for the user, while the page loads or when it does not respond.
+     */
+    pick(contentsId: number): Promise<BrowserPick | null>
+    cancelPick(contentsId: number): Promise<void>
+    /**
+     * Sends `pickMessage(comment, element)`, of `@shared/browser`. Show that text first. `target` works as in
+     * `review.send`, and so does `conflict`.
+     */
+    send(worktreeId: string, target: ReviewTarget, comment: string, element: PickedElement): Promise<ReviewSent>
+    /** Forgets sign-ins, cookies and everything else pages stored. Open pages load again. */
+    clearData(): Promise<void>
+  }
   inbox: {
     get(): Promise<InboxState>
     refresh(): Promise<void>
@@ -327,6 +350,8 @@ export type SystemInfo = {
   blursWindows: boolean
   /** That blur stays while Hive has no focus. Otherwise it turns grey. */
   keepsBlur: boolean
+  /** `<webview>` works. False in a plain browser, where a page can only be a drawing. */
+  embedsPages: boolean
 }
 
 /** In CSS px. `x` and `y` are from the corner of the display, and negative when the window goes past it. */
@@ -391,6 +416,10 @@ export type HiveEvents = {
   'files.changed': { worktreeId: string; paths: string[] }
   'git.changed': { worktreeId: string }
   'review.changed': { worktreeId: string; draft: ReviewDraft }
+  /** A shortcut of Hive pressed while a page had the focus. The page did not get it, and neither did this window. */
+  'browser.shortcut': { contentsId: number } & KeyMatch
+  /** The page tried to download a file, and Hive does not. */
+  'browser.downloadBlocked': { contentsId: number }
   'inbox.changed': InboxState
   'automations.changed': AutomationsState
   'board.changed': Card[]

@@ -1,12 +1,13 @@
 import { grouped, inFolder } from '../folders'
 import {
   applySettingsPatch, cardOverlaps, cardPull, columnAfter, DEFAULT_SETTINGS, firstIn, HARNESS_PRESETS, HiveError, moveCard, nextRunAt,
-  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
+  type AgentId, type AgentState, type AutomationRun, type AutomationsState, type BoardColumn, type BrowserPick, type Card, type GitChange, type Harness, type HiveApi, type HiveEventName, type HiveEvents, type InboxState, type Project, type PullRequest, type PullsState,
   type ReviewDraft, type TerminalInfo, type UiState, type UpdateState, type VoiceState, type Worktree, type WorktreeLayout
 } from '../contract'
 import {
   fakeAccounts, fakeAgents, fakeBoard, fakeBranches, fakeFiles, fakeGitStatus, fakeImages, fakeInbox, fakeLog, fakeProjects, fakeStats, fakeTouched, fakeUsage
 } from './data'
+import { fakePick } from './browser'
 import { fakeActivity } from './activity'
 import { fakeOpenBot } from './openbot'
 
@@ -189,6 +190,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
       if (index >= 0) to.push(...from.splice(index, 1))
     }
   }
+  const picks = new Map<number, () => void>()
   const reviews = new Map<string, ReviewDraft>()
   const reviewOf = (id: string): ReviewDraft => reviews.get(id) ?? { base: null, comments: [] }
   const setReview = (id: string, patch: Partial<ReviewDraft>) => {
@@ -217,7 +219,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
 
   return {
     system: {
-      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true, paintsWallpaper: false, blursWindows: false, keepsBlur: false })),
+      info: () => reply(() => ({ platform: 'linux' as const, appVersion: '0.0.0-fake', home: '/home/dev', transparentWindow: true, paintsWallpaper: false, blursWindows: false, keepsBlur: false, embedsPages: false })),
       pickFolder: () => reply(() => `/home/dev/code/picked-${nextId++}`),
       openExternal: () => reply(() => undefined),
       readClipboard: () => reply(() => 'echo pasted'),
@@ -692,6 +694,35 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           } else output(terminal, '[Pasted text +12 lines]')
           return { terminalId: terminal.info.id, submitted }
         })
+    },
+    browser: {
+      // As if the user clicked after a moment. Time enough to see the mode, and to cancel it.
+      pick: (contentsId) =>
+        new Promise((resolve) => {
+          picks.get(contentsId)?.()
+          const end = (pick: BrowserPick | null) => {
+            clearTimeout(timer)
+            if (picks.get(contentsId) === cancel) picks.delete(contentsId)
+            resolve(pick)
+          }
+          const cancel = () => end(null)
+          const timer = setTimeout(() => end(fakePick(nextId++)), delayMs * 40)
+          picks.set(contentsId, cancel)
+        }),
+      cancelPick: (contentsId) => reply(() => picks.get(contentsId)?.()),
+      // "draft" in the comment stands for an agent that did not take the message.
+      send: (id, target, comment) =>
+        reply(() => {
+          if (!comment.trim()) throw new HiveError('invalid', 'Write what you want the agent to do.')
+          const terminal = 'terminalId' in target ? findTerminal(target.terminalId) : addTerminal(id, target.agentId, agents.find((a) => a.id === target.agentId)?.name ?? 'Agent')
+          const state = terminal.info.agent?.state
+          if (state === 'working' || state === 'needs-input') throw new HiveError('conflict', 'That agent is busy or asking something. Wait until it is done.')
+          const submitted = !comment.includes('draft')
+          if (submitted) runAgent(terminal)
+          else output(terminal, '[Pasted text +20 lines]')
+          return { terminalId: terminal.info.id, submitted }
+        }),
+      clearData: () => reply(() => undefined)
     },
     inbox: {
       get: () => reply(() => inbox),

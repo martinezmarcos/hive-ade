@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { pageUrl } from '@shared/browser'
 import { AGENT_IDS, HiveError, type PaneNode, type UiState, type WorktreeLayout } from '@shared/contract'
 
 /** Everything Hive remembers apart from settings. */
@@ -17,7 +18,9 @@ const content = z.discriminatedUnion('kind', [
       z.object({ type: z.literal('since'), hash: z.string() })
     ])
   }),
-  z.object({ kind: z.literal('review') })
+  z.object({ kind: z.literal('review') }),
+  // An address that is no longer good leaves an empty page, and the rest of the layout.
+  z.object({ kind: z.literal('browser'), pageId: id, url: z.unknown().transform((url) => (typeof url === 'string' && pageUrl(url)) || 'about:blank') })
 ])
 const pane: z.ZodType<PaneNode> = z.lazy(() =>
   z.discriminatedUnion('type', [
@@ -37,6 +40,39 @@ const layoutSchema: z.ZodType<WorktreeLayout> = z.object({
     .max(20)
     .optional()
 })
+
+type Loose = Record<string, unknown>
+const isLoose = (value: unknown): value is Loose => typeof value === 'object' && value !== null && !Array.isArray(value)
+const listIn = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+const KINDS = new Set<unknown>(content.options.map((option) => option.shape.kind.value))
+
+/** Null for a pane of a kind this version does not have, or a split with nothing else. */
+function knownPanes(node: unknown): unknown {
+  if (!isLoose(node)) return node
+  if (node['type'] === 'leaf') return isLoose(node['content']) && typeof node['content']['kind'] === 'string' && !KINDS.has(node['content']['kind']) ? null : node
+  if (node['type'] !== 'split' || !Array.isArray(node['children'])) return node
+  const children = node['children'].map(knownPanes)
+  return children.includes(null) ? (children.find((child) => child !== null) ?? null) : { ...node, children }
+}
+const paneIds = (node: unknown): unknown[] => (!isLoose(node) ? [] : node['type'] === 'leaf' ? [node['id']] : listIn(node['children']).flatMap(paneIds))
+function knownTab(raw: unknown): unknown[] {
+  if (!isLoose(raw)) return [raw]
+  const root = knownPanes(raw['root'])
+  const ids = paneIds(root)
+  return root === null ? [] : [{ ...raw, root, activePaneId: ids.includes(raw['activePaneId']) ? raw['activePaneId'] : ids[0] }]
+}
+/** A newer Hive may have saved panes this one cannot show. They go alone, and the rest of the layout stays. */
+function knownLayout(raw: unknown): unknown {
+  if (!isLoose(raw) || !Array.isArray(raw['tabs'])) return raw
+  const tabs = raw['tabs'].flatMap(knownTab)
+  const idsOf = (list: unknown[]) => list.map((t) => (isLoose(t) ? t['id'] : undefined))
+  const gone = idsOf(raw['tabs']).includes(raw['activeTabId']) && !idsOf(tabs).includes(raw['activeTabId'])
+  return {
+    ...raw, tabs,
+    activeTabId: gone ? (idsOf(tabs)[0] ?? null) : raw['activeTabId'],
+    ...(Array.isArray(raw['closed']) ? { closed: raw['closed'].flatMap((c) => (isLoose(c) ? knownTab(c['tab']).map((tab) => ({ ...c, tab })) : [c])) } : {})
+  }
+}
 
 const DEFAULT_UI: UiState = {
   activeWorktreeId: null,
@@ -96,7 +132,7 @@ const mapOf = <T>(schema: z.ZodType<T>) =>
 const stateSchema = z.object({
   projects: listOf(projectSchema),
   terminals: listOf(terminalSchema),
-  layouts: mapOf(layoutSchema),
+  layouts: mapOf(z.preprocess(knownLayout, layoutSchema)),
   worktreeNames: mapOf(z.string()),
   ui: uiSchema.catch(DEFAULT_UI)
 })

@@ -561,6 +561,8 @@ export type PaneContent =
   | { kind: 'diff'; path: string; source: DiffSource }
   /** The review of its worktree. One at most. */
   | { kind: 'review' }
+  /** `pageId` is the page itself, which goes on when its pane moves. `url` is where it is: http, https or `about:blank`. Saving drops a user and password in it. */
+  | { kind: 'browser'; pageId: string; url: string }
 
 export type PaneNode =
   | { type: 'leaf'; id: string; content: PaneContent }

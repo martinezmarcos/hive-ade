@@ -145,7 +145,7 @@ it('keeps state marks more colorful while adjusting state text for contrast', ()
 const onWallpaper = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_SETTINGS.appearance, glassShows: 'wallpaper' as const } }
 
 it('is glass in an opaque window only with a wallpaper it could measure', async () => {
-  const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true, blursWindows: true, keepsBlur: true } as const
+  const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true, blursWindows: true, keepsBlur: true, embedsPages: true } as const
   const show = async (known: boolean) => {
     const api = { on: () => () => {}, system: { wallpaper: async () => new Uint8Array([1]) } } as unknown as HiveApi
     const disconnect = connectWallpaper(api, async () => (known ? { darkest: 0, brightest: .5 } : UNKNOWN_WALLPAPER))
@@ -159,7 +159,7 @@ it('is glass in an opaque window only with a wallpaper it could measure', async 
 })
 
 it('counts on any color when the windows behind show, and only where the system can', () => {
-  const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true, blursWindows: true, keepsBlur: true } as const
+  const system = { platform: 'win32', appVersion: '', home: '', transparentWindow: false, paintsWallpaper: true, blursWindows: true, keepsBlur: true, embedsPages: true } as const
   const dark = { darkest: 0, brightest: .1 }
   const windows = { ...DEFAULT_SETTINGS, appearance: { ...DEFAULT_SETTINGS.appearance, glassShows: 'windows' as const } }
   expect(behind(windows, system, dark)).toEqual(UNKNOWN_WALLPAPER)

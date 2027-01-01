@@ -8,6 +8,8 @@ import { useEffect, useRef } from 'react'
 import { action, confirmClose, hint } from '../state/actions'
 import { accountChoices } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
+import { openBrowser, useBrowser } from '../state/browser'
+import { pageLabel, shownAddress } from '../state/browserRules'
 import { run, useData } from '../state/data'
 import { docKey, useDocs } from '../state/docs'
 import { activate, addTerminal, editTab, keepTab, setLayout, useLayouts } from '../state/layout'
@@ -27,6 +29,7 @@ export function Tabs({ worktree }: { worktree: string }) {
   const preview = useLayouts((s) => s.preview[worktree])
   const canReopen = useLayouts((s) => !!s.closed[worktree]?.length)
   const docs = useDocs()
+  const pages = useBrowser((s) => s.pages)
   const list = useRef<HTMLDivElement>(null)
   const tab = layout?.tabs.find((t) => t.id === layout.activeTabId)
   useGlide(list, worktree)
@@ -53,12 +56,13 @@ export function Tabs({ worktree }: { worktree: string }) {
             content?.kind === 'terminal' ? terminals.find((t) => t.id === content.terminalId) : undefined
           const identity = terminalIdentity(term, agents)
           const title =
-            item.customTitle ?? identity.title ?? (content?.kind === 'review' ? 'Review' : content && 'path' in content ? baseName(content.path) : 'Pane')
+            item.customTitle ?? identity.title ?? (content?.kind === 'review' ? 'Review' : content?.kind === 'browser' ? pageLabel(content.url, pages[content.pageId]?.title) : content && 'path' in content ? baseName(content.path) : 'Pane')
           const chosen = item.id === tab?.id
           const state = term?.exitCode != null ? 'exited' : term?.agent?.state
           const unsaved = leaves(item.root).some((p) => p.content.kind === 'file' && docs[docKey(worktree, p.content.path)]?.dirty)
           const tooltip = [
             content && 'path' in content ? content.path : title,
+            content?.kind === 'browser' ? shownAddress(content.url) : '',
             term?.harness ? agents.find(a => a.id === identity.agent)?.name ?? '' : '',
             unsaved ? 'Unsaved' : '',
             checksLabel(term?.checks) ?? state?.replace('needs-input', 'needs input'),
@@ -106,7 +110,7 @@ export function Tabs({ worktree }: { worktree: string }) {
                   action('tab.rename')
                 }}
               >
-                {content?.kind === 'review' ? <Icon name="review" /> : content && 'path' in content ? (
+                {content?.kind === 'review' ? <Icon name="review" /> : content?.kind === 'browser' ? <Icon name="globe" /> : content && 'path' in content ? (
                   <FileMark path={content.path} />
                 ) : (
                   <WorkerMark botId={term?.harness?.id} agent={identity.agent} moving={state === 'working'} />
@@ -152,6 +156,7 @@ export function Tabs({ worktree }: { worktree: string }) {
             </button>
             ))
           })}
+          <button title={hint('browser.open')} onClick={() => run(openBrowser(worktree, { fresh: true }))}><Icon name="globe" />Browser</button>
           <HarnessMenu worktree={worktree} />
         </Menu>
       </div>

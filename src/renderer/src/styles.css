@@ -2462,8 +2462,8 @@ button.link {
   }
 }
 /* As the thumb of ScrollArea. `scrollbar-width` would bring the arrows of the system. */
-:is(.choice-list, .harness-form textarea)::-webkit-scrollbar { width: 6px }
-:is(.choice-list, .harness-form textarea)::-webkit-scrollbar-thumb { border-radius: 4px; background: color-mix(in srgb, var(--ink) 30%, transparent) }
+:is(.choice-list, .harness-form textarea, .point-card pre)::-webkit-scrollbar { width: 6px }
+:is(.choice-list, .harness-form textarea, .point-card pre)::-webkit-scrollbar-thumb { border-radius: 4px; background: color-mix(in srgb, var(--ink) 30%, transparent) }
 .choice-list {
   margin: 0;
   padding: 4px;
@@ -3573,11 +3573,11 @@ button:disabled { box-shadow: none }
 .review-send textarea::placeholder, .review-comment textarea::placeholder { color: var(--muted); opacity: 1; }
 .review-send-comments { max-height: 150px; overflow: auto; }
 .review-send-comments > div { border-bottom: 1px solid var(--line); padding: 5px 0; }
-.review-send label.review-target { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-align: left; }
+:is(.review-send, .point-card) label.review-target { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-align: left; }
 .review-target > span:not(.agent-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-target small { margin-left: auto; white-space: nowrap; }
 .review-target svg { flex: none; }
-.review-target input { width: auto; flex: none; }
+.review-target input { width: auto; flex: none; accent-color: var(--accent-ink); }
 .review-send h3 { margin: 12px 0 5px; }
 
 .source-review { flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; margin: 4px 10px 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--wash); }
@@ -4100,6 +4100,82 @@ button:disabled { box-shadow: none }
 .image-stage[data-closer] { cursor: grab; }
 .image-stage[data-closer]:active { cursor: grabbing; }
 
+/* A browser. Its pane leaves a hole, and the page lies over it from outside of the panes: see BrowserPages.tsx. */
+.browser-page {
+  position: absolute;
+  /* Above the panes, and under the handles between them and what a pane has to say over its page. */
+  z-index: 1;
+  top: anchor(top, 0px);
+  left: anchor(left, 0px);
+  width: anchor-size(width, var(--last-width));
+  height: anchor-size(height, var(--last-height));
+  overflow: hidden;
+  background: var(--shell);
+}
+.browser-page[data-shown=false] { visibility: hidden; }
+.browser-page[data-left=true] { border-bottom-left-radius: calc(var(--frame-radius) - 1px); }
+.browser-page[data-right=true] { border-bottom-right-radius: calc(var(--frame-radius) - 1px); }
+/* Pages count on a white sheet under them. Until there is something on it, it would only flash. */
+.browser-page > webview { display: flex; width: 100%; height: 100%; background: #fff; opacity: 0; transition: opacity 0.15s; }
+.browser-page > webview[data-painted=true] { opacity: 1; }
+/* What is dragged or open takes the pointer, also over a page. */
+body:has(.divider:active, .menu:popover-open, .choice-list:not([hidden], [hidden] *)) .browser-page { pointer-events: none; }
+.browser-hole { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.browser-bar { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; margin-left: -6px; }
+.browser-tools { display: flex; flex: none; align-items: center; gap: 1px; }
+.app .browser-bar .tool:disabled { border-color: transparent !important; opacity: .35; }
+.browser-address { position: relative; flex: 1; min-width: 0; height: 22px; }
+.browser-address input, .browser-hint { display: block; width: 100%; height: 100%; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; line-height: 20px; }
+.browser-address input { color: var(--ink); background: var(--wash); text-overflow: ellipsis; transition: border-color var(--t) var(--ease); }
+.browser-address input[hidden] { display: none; }
+.browser-address input:hover { border-color: var(--line); }
+.browser-address input:focus-visible { outline: none; border-color: var(--accent-ink); user-select: text; }
+.browser-address input[aria-invalid=true] { border-color: var(--red); }
+.browser-hint { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.pane-heading .browser-point { width: auto; gap: 5px; padding: 0 7px 0 5px; color: var(--ink); }
+.browser-point > span { text-box: trim-both cap alphabetic; padding-block: .35em; }
+@container (max-width: 380px) { .browser-point > span { display: none; } .pane-heading .browser-point { width: 22px; padding: 4px; } }
+@container (max-width: 270px) { .browser-extra { display: none; } }
+/* The address is the last thing to go. */
+@container (max-width: 210px) {
+  .pane-heading:has(.browser-bar) > .tool, .pane-heading .browser-bar :is(.browser-point, .browser-tools > .tool:first-child) { display: none; }
+  .browser-bar { gap: 2px; }
+  .browser-address input, .browser-hint { padding: 0 5px; }
+  .browser-address { position: static; }
+  .browser-wrong { left: 8px; max-width: calc(100cqw - 16px); }
+}
+/* Solid, because any page can be behind. */
+.browser-over { position: absolute; z-index: 2; inset: 10px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.browser-over > * { pointer-events: auto; }
+.browser-note { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 5px 5px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--shell); box-shadow: 0 4px 14px #0003; animation: appear var(--t) var(--ease); }
+.browser-note > span { min-width: 0; overflow-wrap: anywhere; }
+.browser-note > button:not(.tool) { flex: none; padding: 3px 9px; background: var(--soft-fill); }
+.browser-note > .tool { width: 22px; height: 22px; }
+.browser-wrong { position: absolute; z-index: 3; top: calc(100% + 8px); left: 0; width: max-content; padding: 5px 10px; }
+.point-card { display: flex; flex-direction: column; width: min(420px, 100%); min-height: 0; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--shell); box-shadow: 0 8px 28px #0005; animation: appear var(--t) var(--ease); }
+.point-card > .scroll-area { display: flex; flex: 0 1 auto; flex-direction: column; }
+.point-card .scroll-viewport { min-height: 0; }
+.point-card .scroll-content { padding: 12px 12px 4px; }
+.point-element { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 10px; }
+.point-element img { flex: none; max-width: 96px; max-height: 44px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.point-element > div { min-width: 0; }
+.point-element :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.point-element strong { font-weight: 550; }
+.point-element small { color: var(--muted); font-size: .9em; font-variant-numeric: tabular-nums; }
+.point-card textarea { display: block; width: 100%; min-height: 62px; resize: none; padding: 7px 9px; font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--line); border-radius: 7px; }
+.point-targets { margin: 8px 0 4px; }
+.point-card .review-target > small { color: var(--muted); }
+.point-more { gap: 5px; margin-left: -4px; padding: 4px; color: var(--muted); font-size: .92em; }
+.point-more > span:last-child { text-box: trim-both cap alphabetic; padding-block: .35em; }
+.point-card pre { max-height: 160px; margin: 4px 0 6px; padding: 8px 9px; overflow: auto; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; font: .86em/1.5 var(--mono); border: 1px solid var(--line); border-radius: 7px; background: var(--wash); }
+.point-error { padding: 4px 0; color: var(--red); }
+.point-card footer { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 12px 12px; }
+.point-card footer > small { min-width: 0; margin-right: auto; color: var(--muted); }
+.point-card footer > button { padding: 6px 12px; border: 1px solid var(--line); background: var(--wash); }
+.fake-page { height: 100%; padding: 48px; color: #1c1917; background: #fafaf9; outline: none; font: 15px/1.5 system-ui; }
+.fake-page h1 { font-size: 28px; font-weight: 650; }
+.fake-page button { margin-top: 24px; padding: 11px 30px; color: #fff; background: #2563eb; }
+
 /* The New Year greeting. Glass of its own, also where the blur of dialogs is off: it covers little, and only once. */
 .greeting {
   width: min(400px, 92vw);
@@ -4119,7 +4195,7 @@ button:disabled { box-shadow: none }
 .light .greeting { border-color: rgb(255 255 255 / 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 24px 70px rgb(0 0 0 / 24%); }
 .app[data-reduced=true] .greeting { background: var(--shell); }
 /* The app itself is blurred. In a window that lets the desktop through, `backdrop-filter` leaves the sharp text showing under the blur. */
-.app:not([data-reduced=true]):has(> .greeting) > :is(.titlebar, .body, .status) { filter: blur(12px); }
+.app:not([data-reduced=true]):has(> .greeting) > :is(.titlebar, .body, .status, .browser-page) { filter: blur(12px); }
 .greeting h2 { margin: 2px 32px 8px; font-size: 1.75em; letter-spacing: -.02em; }
 .greeting p { margin: 0 36px; line-height: 1.55; text-wrap: balance; }
 .greeting button { margin: 22px 0 30px; padding: 8px 24px; border: 0; border-radius: 99px; color: #2e1a00; background: linear-gradient(#ffd66b, #f5a623); font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 50%), 0 4px 16px rgb(245 166 35 / 26%); }
