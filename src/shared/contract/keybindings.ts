@@ -1,6 +1,6 @@
 /** Shortcut catalog and matcher. Defaults follow Orca's (MIT, see NOTICE). */
 
-export type KeyScope = 'global' | 'tabs' | 'terminal' | 'editor' | 'explorer'
+export type KeyScope = 'global' | 'tabs' | 'terminal' | 'editor' | 'explorer' | 'browser'
 export type KeyPlatform = 'linux' | 'darwin' | 'win32'
 
 type Definition = {
@@ -23,6 +23,7 @@ export const KEYBINDINGS = {
   'sidebar.search': { title: 'Show search', scope: 'global', keys: ['Mod+Shift+F'] },
   'sidebar.git': { title: 'Show source control', scope: 'global', keys: ['Mod+Shift+G'] },
   'review.open': { title: 'Review changes', scope: 'global', keys: ['Mod+Shift+R'] },
+  'browser.open': { title: 'Open browser', scope: 'global', keys: ['Mod+Shift+L'] },
   'inbox.open': { title: 'Open inbox', scope: 'global', keys: ['Mod+Shift+I'] },
   'board.open': { title: 'Open board', scope: 'global', keys: ['Mod+Shift+B'] },
   'automations.open': { title: 'Open automations', scope: 'global', keys: ['Mod+Shift+U'] },
@@ -83,11 +84,23 @@ export const KEYBINDINGS = {
   'explorer.delete': { title: 'Delete file', scope: 'explorer', keys: ['Delete'], mac: ['Mod+Backspace', 'Delete'] },
   'explorer.copyPath': { title: 'Copy path', scope: 'explorer', keys: ['Alt+Shift+C'], mac: ['Mod+Alt+C'] },
   'explorer.copyRelativePath': { title: 'Copy relative path', scope: 'explorer', keys: ['Mod+Alt+Shift+C'] },
-  'explorer.toggleHidden': { title: 'Toggle hidden files', scope: 'explorer', keys: ['Mod+Shift+Period'] }
+  'explorer.toggleHidden': { title: 'Toggle hidden files', scope: 'explorer', keys: ['Mod+Shift+Period'] },
+
+  /** While a page or its address bar has the focus. */
+  'browser.address': { title: 'Go to address', scope: 'browser', keys: ['Mod+L'] },
+  'browser.reload': { title: 'Reload page', scope: 'browser', keys: ['Mod+R', 'F5'] },
+  'browser.back': { title: 'Page back', scope: 'browser', keys: ['Alt+ArrowLeft'], mac: ['Mod+Ctrl+ArrowLeft'] },
+  'browser.forward': { title: 'Page forward', scope: 'browser', keys: ['Alt+ArrowRight'], mac: ['Mod+Ctrl+ArrowRight'] },
+  /** The chord that picks an element in the tools of Chrome and Firefox. */
+  'browser.point': { title: 'Point at an element', scope: 'browser', keys: ['Mod+Shift+C'] }
 } as const satisfies Record<string, Definition>
 
 export type ActionId = keyof typeof KEYBINDINGS
 export const ACTION_IDS = Object.keys(KEYBINDINGS) as ActionId[]
+/** Those of `terminal` that are about its pane, so they also work with a page in it. */
+const PANE_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
+  'terminal.closePane', 'terminal.splitRight', 'terminal.splitDown', 'terminal.nextPane', 'terminal.previousPane', 'terminal.expandPane', 'terminal.equalizePanes'
+])
 
 export type KeyOverrides = Record<string, readonly string[]>
 
@@ -175,14 +188,14 @@ export function bindingsFor(action: ActionId, platform: KeyPlatform, overrides: 
 export type MatchContext = {
   platform: KeyPlatform
   /** What has focus. `app` is anything that is not one of the others. */
-  focus: 'app' | 'terminal' | 'editor' | 'explorer'
+  focus: 'app' | 'terminal' | 'editor' | 'explorer' | 'browser'
   overrides: KeyOverrides
   terminalPriority: 'app' | 'terminal'
 }
 
 export type KeyMatch = { action: ActionId; /** 1 to 9 for digit actions. */ digit: number | null }
 
-/** The focused area wins over tabs and global, so Ctrl+W closes a pane before a tab. */
+/** The focused area wins over its pane, and that over tabs and global, so Ctrl+W closes a pane before a tab. */
 export function matchKey(input: KeyInput, context: MatchContext): KeyMatch | null {
   const { platform, focus } = context
   // Plain Ctrl+key is what shells and TUIs use. Chords with a second modifier stay with the app.
@@ -192,11 +205,13 @@ export function matchKey(input: KeyInput, context: MatchContext): KeyMatch | nul
     input.ctrlKey && !input.shiftKey && !input.altKey && !input.metaKey
 
   let fallback: KeyMatch | null = null
+  let ofPane: KeyMatch | null = null
   for (const action of ACTION_IDS) {
     const definition: Definition = KEYBINDINGS[action]
     const focused = definition.scope === focus
     const shared = definition.scope === 'global' || definition.scope === 'tabs'
-    if (!focused && !shared) continue
+    const pane = focus === 'browser' && PANE_ACTIONS.has(action)
+    if (!focused && !shared && !pane) continue
     if (leaveToShell && action !== 'terminal.copy' && action !== 'terminal.paste') continue
 
     for (const text of bindingsFor(action, platform, context.overrides)) {
@@ -208,11 +223,12 @@ export function matchKey(input: KeyInput, context: MatchContext): KeyMatch | nul
         if (digit === null) continue
       } else if (!keyMatches(chord.key, input)) continue
       if (focused) return { action, digit }
-      fallback ??= { action, digit }
+      if (pane) ofPane ??= { action, digit }
+      else fallback ??= { action, digit }
       break
     }
   }
-  return fallback
+  return ofPane ?? fallback
 }
 
 const SYMBOLS: Record<string, string> = {
@@ -235,15 +251,19 @@ export function findConflicts(platform: KeyPlatform, overrides: KeyOverrides = {
   const seen = new Map<string, { chord: string; actions: ActionId[] }>()
   for (const action of ACTION_IDS) {
     const { scope } = KEYBINDINGS[action]
-    const reach = scope === 'tabs' ? 'global' : scope
+    const reaches = [scope === 'tabs' ? 'global' : scope, ...(PANE_ACTIONS.has(action) ? ['browser'] : [])]
     for (const chord of new Set(bindingsFor(action, platform, overrides))) {
       const parsed = parseChord(chord, platform)
       if (!parsed) continue
-      const id = `${reach}:${JSON.stringify(parsed)}`
-      const entry = seen.get(id) ?? { chord, actions: [] }
-      entry.actions.push(action)
-      seen.set(id, entry)
+      for (const reach of reaches) {
+        const id = `${reach}:${JSON.stringify(parsed)}`
+        const entry = seen.get(id) ?? { chord, actions: [] }
+        entry.actions.push(action)
+        seen.set(id, entry)
+      }
     }
   }
+  // Two of the pane clash in a terminal too, and once is enough.
+  for (const [id, { actions }] of seen) if (id.startsWith('browser:') && actions.every((action) => PANE_ACTIONS.has(action))) seen.delete(id)
   return [...seen.values()].filter((entry) => entry.actions.length > 1)
 }

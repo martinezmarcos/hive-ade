@@ -6,6 +6,7 @@ import { baseName } from '../components/FileMark'
 import { openPalette } from '../components/Palette'
 import { openFind } from '../terminal/find'
 import { pasteClipboard, screens } from '../terminal/session'
+import { focusAddress, openBrowser, pageBack, pageForward, point, reloadPage } from './browser'
 import { settingsWrites, data, run, updateUi } from './data'
 import { diffViews, docAt, docKey, isDirty, previews, saveDoc, setPreview, useDocs } from './docs'
 import {
@@ -191,6 +192,11 @@ export function action(key: ActionId, digit: number | null = null): boolean {
     run(openContent(w.id, { kind: 'review' }, { keep: true }))
     return true
   }
+  if (key === 'browser.open') {
+    showView('work')
+    run(openBrowser(w.id))
+    return true
+  }
   // Tabs are out of sight in the other views, so only opening something new acts on them.
   if (view() !== 'work') {
     if (key !== 'tab.newTerminal' && key !== 'tab.newAgent') return false
@@ -218,7 +224,19 @@ export function action(key: ActionId, digit: number | null = null): boolean {
   const term = content?.kind === 'terminal' ? screens.get(content.terminalId) : undefined
   const doc = content?.kind === 'file' ? docKey(id, content.path) : null
   const editor = doc ? docAt(doc)?.view : content?.kind === 'diff' ? diffViews.get(tab.activePaneId) : null
+  const page = content?.kind === 'browser' ? content.pageId : null
   switch (key) {
+    case 'browser.address':
+    case 'browser.reload':
+    case 'browser.back':
+    case 'browser.forward':
+    case 'browser.point':
+      if (!page) return false
+      if (key === 'browser.address') focusAddress(page)
+      else if (key === 'browser.reload') reloadPage(page)
+      else if (key === 'browser.point') run(point(page))
+      else (key === 'browser.back' ? pageBack : pageForward)(page)
+      break
     case 'editor.save':
       if (!doc) return false
       run(saveDoc(doc))

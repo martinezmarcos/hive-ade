@@ -7,6 +7,8 @@ import type { ActionId, PaneNode, Tab } from '@shared/contract'
 import { action, hint } from '../state/actions'
 import { accountChoices } from '../state/accountRules'
 import { useAccounts } from '../state/accounts'
+import { clearDraft, openBrowser, useBrowser } from '../state/browser'
+import { pageLabel } from '../state/browserRules'
 import { run, useData } from '../state/data'
 import { hive } from '../api'
 import { useReviewDelivery } from '../state/review'
@@ -17,6 +19,7 @@ import { transform, type Leaf } from '../state/tree'
 import { terminalIdentity } from '../state/terminalIdentity'
 import { mountTerminal, screens } from '../terminal/session'
 import { AgentMark } from './AgentMark'
+import { BrowserBar, BrowserPane } from './Browser'
 import { baseName } from './FileMark'
 import { FindBar } from './FindBar'
 import { Tool } from './Icons'
@@ -39,6 +42,7 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
     <>
       <Command id="terminal.splitRight" label="Split right" />
       <Command id="terminal.splitDown" label="Split down" />
+      <BrowserSplit />
       <Command id="terminal.equalizePanes" label="Equalize panes" />
       <AgentSplits />
       <HarnessSplits />
@@ -57,6 +61,10 @@ export function PaneCommands({ terminal = true }: { terminal?: boolean }) {
       <Command id="terminal.closePane" label="Close pane" />
     </>
   )
+}
+function BrowserSplit() {
+  const worktree = useData(s => selected(s)?.id)
+  return worktree && <button onClick={() => run(openBrowser(worktree, { split: true }))}>Split with browser</button>
 }
 function HarnessSplits() {
   const worktree = useData(s => selected(s)?.id)
@@ -117,6 +125,9 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   const anchor = '--pane-' + useId().replace(/[^a-z0-9-]/gi, '')
   const content = node.content
   const term = useData(s => content.kind === 'terminal' ? s.terminals.find(t => t.id === content.terminalId) : undefined)
+  const pageTitle = useBrowser(s => content.kind === 'browser' ? s.pages[content.pageId]?.title : undefined)
+  const loading = useBrowser(s => content.kind === 'browser' && !!s.pages[content.pageId]?.loading)
+  const draft = useBrowser(s => content.kind === 'terminal' && !!s.drafts[content.terminalId])
   const delivery = useReviewDelivery(s => s.byWorktree[worktree])
   const focused = tab.activePaneId === node.id
   const focus = () => {
@@ -127,8 +138,8 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
   // Only when it tells panes apart.
   const account = useAccounts(s => (identity.agent && accountChoices(s.accounts, identity.agent).find(a => a.id === login)?.label) || null)
   if (content.kind === 'terminal' && !term) return <div className="empty">This pane is unavailable.</div>
-  const title = identity.title ?? (content.kind === 'terminal' ? '' : content.kind === 'review' ? 'Review' : content.path)
-  const name = term ? identity.name : baseName(title)
+  const title = identity.title ?? (content.kind === 'terminal' ? '' : content.kind === 'review' ? 'Review' : content.kind === 'browser' ? pageLabel(content.url, pageTitle) : content.path)
+  const name = term ? identity.name : content.kind === 'browser' ? title : baseName(title)
   const state = term?.exitCode != null ? 'exited' : (term?.agent?.state ?? 'shell')
   return (
     <section
@@ -141,15 +152,16 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
         if (focusFollowsMouse) focus()
       }}
     >
-      {(tab.root.type === 'split' || term?.harness) && (
+      {(tab.root.type === 'split' || term?.harness || content.kind === 'browser') && (
         <div className={'pane-heading' + (term?.checks ? ' has-checks' : '')}>
-          {state === 'working' && <WorkLight />}
+          {(state === 'working' || loading) && <WorkLight />}
           {term && <WorkerMark botId={term.harness?.id} agent={identity.agent} moving={state === 'working'} />}
-          <strong title={term?.harness ? name + ' · ' + (agents.find(a => a.id === identity.agent)?.name ?? '') : name}>{name}</strong>
+          {content.kind === 'browser' ? <BrowserBar pageId={content.pageId} url={content.url} /> : <strong title={term?.harness ? name + ' · ' + (agents.find(a => a.id === identity.agent)?.name ?? '') : name}>{name}</strong>}
           {term?.checks && <HarnessStatus checks={term.checks} />}
           {account && <small title={account}>{account}</small>}
-          <span className="spacer" />
+          {content.kind !== 'browser' && <span className="spacer" />}
           {term?.agent && <StateMark state={term.exitCode !== null ? 'exited' : term.agent.state} checks={term.checks} named />}
+          {(tab.root.type === 'split' || term) && <>
           <Tool
             icon="expand"
             title={hint('terminal.expandPane')}
@@ -161,6 +173,15 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
           <Menu title={'Pane actions for ' + title}>
             <PaneCommands terminal={!!term} />
           </Menu>
+          {content.kind === 'browser' && <Tool
+            icon="close"
+            title={hint('terminal.closePane')}
+            onClick={() => {
+              focus()
+              action('terminal.closePane')
+            }}
+          />}
+          </>}
         </div>
       )}
       {term && term.exitCode !== null && (
@@ -176,6 +197,10 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
             <button onClick={() => run(hive.review.removeComments(worktree, delivery.commentIds).then(() => useReviewDelivery.getState().clear(worktree)))}>Clear comments</button>
             <button onClick={() => useReviewDelivery.getState().clear(worktree)}>Dismiss</button>
           </div>}
+          {draft && <div className="notice" role="status">
+            <span>Your comment is in the message box. Press Enter to send it.</span>
+            <button onClick={() => clearDraft(term.id)}>Dismiss</button>
+          </div>}
           <Screen id={term.id} focused={focused} light={light} />
           <FindBar id={term.id} anchor={anchor} />
         </>
@@ -183,7 +208,7 @@ function Pane({ node, worktree, tab, light }: { node: Leaf } & Props) {
         <FilePane worktree={worktree} path={content.path} tabId={tab.id} focused={focused} />
       ) : content.kind === 'diff' ? (
         <DiffPane worktree={worktree} path={content.path} source={content.source} pane={node.id} />
-      ) : content.kind === 'review' ? <ReviewPane key={worktree} worktree={worktree} /> : null}
+      ) : content.kind === 'review' ? <ReviewPane key={worktree} worktree={worktree} /> : content.kind === 'browser' ? <BrowserPane key={content.pageId} worktree={worktree} pageId={content.pageId} url={content.url} tab={tab} pane={node.id} focused={focused} /> : null}
       </Suspense>
     </section>
   )

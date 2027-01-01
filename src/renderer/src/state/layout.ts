@@ -4,7 +4,7 @@ import { HiveError } from '@shared/contract'
 import { hive } from '../api'
 import { data, report, useData } from './data'
 import { docKey, dropDoc, isDirty, moveDocs, openDoc, revealIn, type Reveal } from './docs'
-import { arrangeTabs, equalize, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform } from './tree'
+import { arrangeTabs, equalize, leaf, leaves, makeTab, paneOf, prune, sameContent, split, transform, type Leaf } from './tree'
 
 type VisibleLayout = Omit<WorktreeLayout, 'closed'>
 export const useLayouts = create<{
@@ -226,19 +226,31 @@ export async function addTerminal(id: string, agentId: AgentId | null, options: 
   const before = layoutFor(id)!
   const target = before.tabs.find((t) => t.id === before.activeTabId)
   const terminal = await hive.terminals.create({ worktreeId: id, agentId, cols: 80, rows: 24, ...(accountId ? { accountId } : {}), ...(harnessId ? { harnessId } : {}), ...(prompt ? { prompt } : {}), ...(command ? { command } : {}) })
-  const next = leaf(terminal.id)
+  await place(id, leaf(terminal.id), direction && target ? { tabId: target.id, paneId: target.activePaneId, direction } : undefined)
+}
+/** Puts a new pane beside another one, or in a tab of its own when that one is not there any more. */
+export async function place(id: string, next: Leaf, beside?: { tabId: string; paneId: string; direction: 'column' | 'row' }) {
+  await loadLayout(id)
   const layout = layoutFor(id)!
-  const tab = layout.tabs.find((t) => t.id === target?.id)
-  if (direction && tab && leaves(tab.root).some((p) => p.id === target?.activePaneId)) {
+  const tab = beside && layout.tabs.find((t) => t.id === beside.tabId)
+  if (tab && leaves(tab.root).some((p) => p.id === beside.paneId)) {
     editTab(id, tab.id, (t) => ({
       ...t,
       activePaneId: next.id,
-      root: equalize(split(t.root, target!.activePaneId, next, direction))
+      root: equalize(split(t.root, beside.paneId, next, beside.direction))
     }))
   } else {
     const added = makeTab(next)
     setLayout(id, { tabs: [...layout.tabs, added], activeTabId: added.id })
   }
+}
+/** Waits for a terminal that something else just opened, and gives it a tab. */
+export async function receiveTerminal(worktree: string, id: string) {
+  if (!data().terminals.some((t) => t.id === id)) {
+    const terminal = (await hive.terminals.list()).find((t) => t.id === id)
+    if (terminal) useData.setState((s) => (s.terminals.some((t) => t.id === id) ? s : { terminals: [...s.terminals, terminal] }))
+  }
+  adoptTerminal(worktree, id)
 }
 
 /** Starts the agent again in the same pane, with the account in use now. */

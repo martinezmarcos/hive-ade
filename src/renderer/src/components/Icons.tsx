@@ -47,6 +47,8 @@ const paths = {
   stats: 'M4 19h16 M7 15v-4 M12 15V5 M17 15V8',
   activity: 'M2 12h5l3-7 4 14 3-7h5',
   leaf: 'M4 5h16v14H4z M4 9h16',
+  globe: 'M20.500 12a8.500 8.500 0 1 1-17 0 8.500 8.500 0 0 1 17 0 M3.500 12h17 M12 3.500c2.400 2.300 3.600 5.200 3.600 8.500s-1.200 6.200-3.600 8.500c-2.400-2.300-3.600-5.200-3.600-8.500s1.200-6.200 3.600-8.500z',
+  point: 'M5 5l14.500 5.300-6.300 2.900-2.900 6.300z',
   microphone: 'M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3z M5.500 11.500a6.500 6.500 0 0 0 13 0 M12 18v3'
 }
 export type SymbolName = keyof typeof paths
@@ -73,6 +75,7 @@ export function Icon({ name, size = 16 }: { name: SymbolName; size?: number }) {
 export function Tool({
   icon,
   title,
+  children,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: SymbolName; title: string }) {
   // `hint()` writes "What it does · Keys".
@@ -81,6 +84,7 @@ export function Tool({
     <Tooltip delay={450}>
       <TooltipTrigger type="button" {...props} className={'tool ' + (props.className ?? '')} aria-label={title}>
         <Icon name={icon} />
+        {children}
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={5} collisionPadding={6}>
         {label}

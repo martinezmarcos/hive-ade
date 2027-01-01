@@ -22,7 +22,7 @@ const GPU_START_MS = 500
 let backend: Backend | null = null
 let window: BrowserWindow | null = null
 
-function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, unfocused, moved, refresh, shuttingDown }: Backend): void {
+function createWindow({ api, transparentWindow: transparent, paintsWallpaper, setMaterial, unfocused, moved, hostPages, refresh, shuttingDown }: Backend): void {
   const created = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -37,14 +37,18 @@ function createWindow({ api, transparentWindow: transparent, paintsWallpaper, se
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // For the pages of the browser. `hostPages` says which ones, and they cannot have any of their own.
+      webviewTag: true
     }
   })
   window = created
   setMaterial(created)
   const disconnect = connectWindow(ipcMain, created, api)
 
-  // The window only ever shows our own page.
+  hostPages(created)
+
+  // The window only ever shows our own page. Others are in a `<webview>`, apart from it.
   created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   created.webContents.on('will-navigate', (event) => event.preventDefault())
   // Branches and changes may have moved while the user was elsewhere.

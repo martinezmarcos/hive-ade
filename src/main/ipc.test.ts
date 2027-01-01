@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createFakeApi } from '@shared/fake'
 import { METHODS } from '@shared/contract/ipc'
-import { dispatch } from './ipc'
+import { connectWindow, dispatch } from './ipc'
 
 const api = createFakeApi({ delayMs: 0 })
 
@@ -23,4 +23,16 @@ it('keeps error codes and hides unexpected errors', async () => {
   expect(result).toMatchObject({ ok: false, code: 'internal' })
   expect(JSON.stringify(result)).not.toContain('secret')
   log.mockRestore()
+})
+it('answers the page of the window and nobody else, such as a web page inside it', async () => {
+  let handler!: (event: unknown, ...args: unknown[]) => Promise<unknown>
+  const mainFrame = {}
+  const webContents = { mainFrame, send: vi.fn() }
+  const disconnect = connectWindow({ handle: (_: string, h: typeof handler) => { handler = h }, removeHandler: vi.fn() } as never, { webContents, isDestroyed: () => false } as never, api)
+  const ask = (sender: unknown, senderFrame: unknown) => handler({ sender, senderFrame }, 'projects', 'list', [])
+  expect(await ask(webContents, mainFrame)).toMatchObject({ ok: true })
+  const webview = { mainFrame: {} }
+  expect(await ask(webview, webview.mainFrame)).toMatchObject({ ok: false, code: 'invalid' })
+  expect(await ask(webContents, {})).toMatchObject({ ok: false, code: 'invalid' })
+  disconnect()
 })

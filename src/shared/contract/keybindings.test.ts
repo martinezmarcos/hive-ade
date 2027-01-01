@@ -23,6 +23,38 @@ describe('keybindings', () => {
     expect(matchKey(key, context({ focus: 'terminal' }))?.action).toBe('terminal.closePane')
     expect(matchKey(key, context())?.action).toBe('tab.close')
   })
+  it('gives a page its own keys, and keeps those of Hive', () => {
+    const browser = context({ focus: 'browser' })
+    expect(matchKey(press('l', 'KeyL', 'C'), browser)?.action).toBe('browser.address')
+    expect(matchKey(press('l', 'KeyL', 'C'), context())?.action).toBe('sidebar.right')
+    expect(matchKey(press('r', 'KeyR', 'M'), { ...browser, platform: 'darwin' })?.action).toBe('browser.reload')
+    expect(matchKey(press('F5', 'F5'), context())).toBeNull()
+    expect(matchKey(press('k', 'KeyK', 'C'), browser)?.action).toBe('palette.open')
+    expect(matchKey(press('L', 'KeyL', 'CS'), context({ focus: 'terminal' }))?.action).toBe('browser.open')
+    for (const key of ['c', 'v', 'x', 'a', 'f', 'z']) {
+      expect(matchKey(press(key, `Key${key.toUpperCase()}`, 'C'), browser), key).toBeNull()
+      expect(matchKey(press(key, `Key${key.toUpperCase()}`, 'M'), { ...browser, platform: 'darwin' }), `mac ${key}`).toBeNull()
+    }
+  })
+  it('works on the pane from a page, where nothing else of a terminal does', () => {
+    const browser = context({ focus: 'browser' })
+    for (const [input, action] of [
+      [press('w', 'KeyW', 'C'), 'terminal.closePane'], [press('D', 'KeyD', 'CS'), 'terminal.splitRight'], [press('D', 'KeyD', 'AS'), 'terminal.splitDown'],
+      [press(']', 'BracketRight', 'C'), 'terminal.nextPane'], [press('[', 'BracketLeft', 'C'), 'terminal.previousPane'], [press('Enter', 'Enter', 'CS'), 'terminal.expandPane']
+    ] as const) expect(matchKey(input, browser)?.action).toBe(action)
+    const mac = { ...browser, platform: 'darwin' } as const
+    expect(matchKey(press('[', 'BracketLeft', 'M'), mac)?.action).toBe('terminal.previousPane')
+    expect(matchKey(press('ArrowLeft', 'ArrowLeft', 'MC'), mac)?.action).toBe('browser.back')
+    const overrides = { 'terminal.equalizePanes': ['Mod+E'], 'terminal.clear': ['Mod+Y'] }
+    expect(matchKey(press('e', 'KeyE', 'C'), { ...browser, overrides })?.action).toBe('terminal.equalizePanes')
+    expect(matchKey(press('y', 'KeyY', 'C'), { ...browser, overrides })).toBeNull()
+    // Outside both, the tab.
+    expect(matchKey(press('w', 'KeyW', 'C'), context({ focus: 'editor' }))?.action).toBe('tab.close')
+  })
+  it('reports keys of the pane that clash with those of a page, and each clash once', () => {
+    expect(findConflicts('linux', { 'terminal.equalizePanes': ['Mod+R'] })).toEqual([{ chord: 'Mod+R', actions: ['terminal.equalizePanes', 'browser.reload'] }])
+    expect(findConflicts('linux', { 'terminal.equalizePanes': ['Mod+BracketLeft'] })).toEqual([{ chord: 'Mod+BracketLeft', actions: ['terminal.previousPane', 'terminal.equalizePanes'] }])
+  })
   it('matches brackets and digits on a Spanish layout', () => {
     expect(matchKey(press('Dead', 'BracketLeft', 'C'), context({ focus: 'terminal' }))?.action).toBe('terminal.previousPane')
     expect(matchKey(press('3', 'Digit3', 'A'), context())).toEqual({ action: 'tab.select', digit: 3 })
