@@ -42,7 +42,7 @@ export const settingsSchema = section({
     glassShows: pick(['wallpaper', 'windows'], 'windows'),
     surfaceOpacity: num(0.15, 1, 0.8),
     panelOpacity: num(0, 1, 0.4),
-    /** Blur of popovers and dialogs in px. Blur behind the window belongs to the compositor. */
+    /** Not used since dialogs show the glass of the window. Kept for settings files that have it. */
     blur: num(0, 64, 24),
     /** Geist was the default until it stopped being bundled, and settings files store defaults. */
     uiFont: text('SF Pro Text').transform((font) => (font === 'Geist' ? 'SF Pro Text' : font)),

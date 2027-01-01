@@ -12,6 +12,7 @@ import { BrowserPages } from './components/BrowserPages'
 import { Backdrop } from './components/Backdrop'
 import { Divider } from './components/Divider'
 import { ask, Dialogs } from './components/Dialogs'
+import { GlassDialogs } from './components/GlassDialogs'
 import { ContextMenu } from './components/Menu'
 import { openPalette, Palette } from './components/Palette'
 import { Wordmark } from './components/Wordmark'
@@ -306,6 +307,7 @@ export function App() {
       <DictationSetup />
       <Greeting />
       <Dialogs />
+      {!solid && <GlassDialogs />}
     </div>
     </>
   )

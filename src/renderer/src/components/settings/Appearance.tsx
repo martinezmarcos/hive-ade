@@ -44,7 +44,6 @@ export function Appearance({ restart }: { restart: () => void }) {
       <Field section="appearance" field="tintSaturation" label="Tint saturation" range={[0, 100, 1]} />
       <Field section="appearance" field="surfaceOpacity" label="Surface opacity" range={[0.15, 1, 0.01, '%']} />
       <Field section="appearance" field="panelOpacity" label="Panel opacity" range={[0, 1, 0.01, '%']} />
-      <Field section="appearance" field="blur" label="Popover blur" range={[0, 64, 1, ' px']} />
       <Field section="appearance" field="uiFont" label="Interface font" font />
       <Field section="appearance" field="uiFontSize" label="Interface font size" range={[11, 18, 0.5, ' px']} />
       <Field section="appearance" field="density" label="Row density" options={['compact', 'comfortable']} />

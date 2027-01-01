@@ -757,14 +757,12 @@ button.primary {
 .menu,
 dialog {
   color: var(--ink);
-  background: rgb(from var(--shell) r g b / var(--modal-alpha));
-  backdrop-filter: blur(var(--blur));
+  background: var(--shell);
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: 0 8px 28px #0004;
 }
 .menu {
-  background: var(--shell);
   position: fixed;
   inset: auto;
   margin: 0;
@@ -800,6 +798,30 @@ dialog .scroll-viewport,
 }
 dialog::backdrop {
   background: rgb(0 0 0 / 14%);
+}
+/* A pane of glass over the glass of the window: see GlassDialogs.tsx. Less clear than the window, and matt.
+   Light falls on one corner, on the rim. What reaches the text is weak, so its contrast holds. */
+dialog {
+  --rim: #fff;
+  --rim-back: rgb(255 255 255 / 22%);
+  --sheen: rgb(255 255 255 / 13%);
+  border-radius: 14px;
+}
+.light dialog {
+  --rim-back: rgb(255 255 255 / 70%);
+  --sheen: rgb(255 255 255 / 40%);
+}
+dialog[data-glass] {
+  border-color: transparent;
+  background-color: rgb(from var(--shell) r g b / max(var(--smoke, 1), .46));
+  background-image:
+    radial-gradient(280px 220px at 0 0, var(--rim) 8%, transparent),
+    radial-gradient(160px 130px at 100% 100%, var(--rim-back), transparent),
+    linear-gradient(var(--line), var(--line)),
+    radial-gradient(190px 130px at 0 0, var(--sheen), transparent);
+  background-origin: border-box, border-box, border-box, padding-box;
+  background-clip: border-area, border-area, border-area, padding-box;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 34%);
 }
 dialog h2 {
   font-size: 1.1em;
@@ -1246,7 +1268,6 @@ dialog.palette {
   width: min(580px, 92vw);
   margin-top: 12vh;
   overflow: hidden;
-  border-radius: 12px;
 }
 
 /* Home */
