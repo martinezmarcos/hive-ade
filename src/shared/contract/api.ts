@@ -41,7 +41,8 @@ export interface HiveApi {
     add(path: string): Promise<Project>
     /** Forgets the project. Never deletes files. */
     remove(projectId: string): Promise<void>
-    update(projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'collapsed' | 'setup'>>): Promise<Project>
+    update(projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'collapsed' | 'setup' | 'folder'>>): Promise<Project>
+    /** Projects of one folder stay together, whatever the order says. */
     reorder(projectIds: string[]): Promise<void>
   }
   worktrees: {

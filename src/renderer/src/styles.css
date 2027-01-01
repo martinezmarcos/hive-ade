@@ -4006,6 +4006,11 @@ button:disabled { box-shadow: none }
 /* Beside the menu of the row, that shows up at the end of it. */
 .project-name > .state-mark { margin-left: auto; margin-right: 22px; }
 
+/* A folder of projects. Without an icon, because those are of the projects. */
+.project-folder { margin-bottom: 4px; }
+.project-folder > .fold > div { padding-left: 10px; }
+.folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 600; }
+
 /* The heading of a pane */
 .pane-heading { position: relative; height: 30px; gap: 8px; padding: 0 4px 0 10px; font-size: .9em; }
 .pane-heading > .work-light { inset: 0 0 -1px; border-radius: 0; }

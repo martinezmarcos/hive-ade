@@ -310,3 +310,11 @@ Checked in the real app on Windows 10 with a synthetic voice as the microphone: 
 `FilePane` shows a Markdown file or an SVG as it reads, with Preview and Edit in the bar of the file. The last choice is where the next file starts; a search result, Find and an empty file go to the text. Images open by themselves: `files.read` gives their bytes (`kind: 'image'`, up to 25 MB), and a double click, Ctrl and the wheel, or a pinch bring them closer.
 
 `state/markdown.ts` splits the file with `marked` and `Markdown.tsx` builds elements from it. HTML goes through a list of allowed tags without attributes, links and images only reach files of the worktree, and an image of the web stays a link, since loading it tells its server who reads the file. When the file changes on disk, the blocks that were not there light up at their side once (`.fresh`).
+
+## Folders of projects
+
+Projects can be grouped in the sidebar. A folder is only a name that its projects share (`Project.folder`), so nothing moves on disk: it starts with "New folder…" in the menu of a project, and goes away with its last one. Dropping a project on a folder puts it last there; dropping it on another project puts it in that place, and in that folder. There are no folders inside folders, and a folder moves with its menu, not by dragging.
+
+`shared/folders.ts` keeps the projects of a folder next to each other in the saved order, so the numbers of the worktree shortcuts follow what is on screen. Which ones are closed is in `ui.closedFolders`. Collapsing all projects closes the folders too.
+
+Checked in a browser on the fake backend, in dark. Not checked: the real app, and Windows.

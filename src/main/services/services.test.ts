@@ -766,6 +766,31 @@ describe('projects', () => {
     await app.terminals.api.close(terminal!.id)
   })
 
+  it('keeps the projects of a folder together, also after a restart', async () => {
+    await startHost()
+    const app = await start()
+    const api = app.projects.projectsApi
+    const ids: string[] = []
+    for (const name of ['a', 'b', 'c']) {
+      mkdirSync(join(dir, name))
+      ids.push((await api.add(join(dir, name))).id)
+    }
+    const [a, b, c] = ids as [string, string, string]
+    await api.update(a, { folder: ' Work ' })
+    await api.update(c, { folder: 'Work' })
+    const shown = async (from: typeof api) => (await from.list()).map((p) => [p.id, p.folder ?? null])
+    expect(await shown(api)).toEqual([[a, 'Work'], [c, 'Work'], [b, null]])
+    await api.reorder([c, b, a])
+    await api.update(c, { name: 'Renamed' })
+    expect(await shown(api)).toEqual([[c, 'Work'], [a, 'Work'], [b, null]])
+    await expect(api.update(a, { folder: '  ' })).rejects.toMatchObject({ code: 'invalid' })
+    app.stop()
+    const again = (await start()).projects.projectsApi
+    expect(await shown(again)).toEqual([[c, 'Work'], [a, 'Work'], [b, null]])
+    await again.update(c, { folder: null })
+    expect(await shown(again)).toEqual([[a, 'Work'], [c, null], [b, null]])
+  })
+
   it('remembers names and layouts, and forgets them with the project without touching files', async () => {
     await startHost()
     const path = repo()
