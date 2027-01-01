@@ -6,7 +6,7 @@ import { data, updateUi } from './data'
 import { docAt, docKey } from './docs'
 import { activate, ensureTerminal, layoutFor, loadLayout } from './layout'
 import { screens } from '../terminal/session'
-import { leaves } from './tree'
+import { leaves, reorder } from './tree'
 import { showView } from './view'
 import { parseSetup, setupSummary } from './worktreeSetup'
 
@@ -183,6 +183,59 @@ export async function editProject(p: Project, field: 'name' | 'color') {
     ]
   })
   if (values) await hive.projects.update(p.id, { [field]: values[field]!.trim() })
+}
+/** Without a name, it asks for a new one. */
+export async function moveToFolder(p: Project, folder?: string | null) {
+  if (folder !== undefined) {
+    await hive.projects.update(p.id, { folder })
+    return
+  }
+  await ask({
+    title: 'New folder',
+    message: p.name + ' will be in it. Nothing moves on disk.',
+    submit: 'Create folder',
+    fields: [{ name: 'name', label: 'Name' }],
+    onSubmit: async (values) => {
+      const name = values.name!.trim()
+      await hive.projects.update(p.id, { folder: name })
+      // One with this name may have been closed when its last project left.
+      const closed = data().ui?.closedFolders
+      if (closed?.includes(name)) updateUi({ closedFolders: closed.filter((f) => f !== name) })
+    }
+  })
+}
+/** Drops a project where another one is, in its folder too. */
+export async function dropProject(id: string, onto: Project) {
+  const { projects } = data()
+  const project = projects.find((p) => p.id === id)
+  if (!project || id === onto.id) return
+  const order = reorder(projects, id, onto.id).map((p) => p.id)
+  if ((project.folder ?? null) !== (onto.folder ?? null)) await hive.projects.update(id, { folder: onto.folder ?? null })
+  await hive.projects.reorder(order)
+}
+export function toggleFolder(name: string) {
+  const closed = data().ui?.closedFolders ?? []
+  const known = new Set(data().projects.map((p) => p.folder))
+  updateUi({ closedFolders: closed.includes(name) ? closed.filter((f) => f !== name) : [...closed.filter((f) => known.has(f)), name] })
+}
+const inside = (folder: string) => data().projects.filter((p) => p.folder === folder)
+export async function renameFolder(folder: string) {
+  await ask({
+    title: 'Rename folder',
+    submit: 'Save',
+    fields: [{ name: 'name', label: 'Name', value: folder }],
+    onSubmit: async (values) => {
+      const name = values.name!.trim()
+      if (name === folder) return
+      for (const p of inside(folder)) await hive.projects.update(p.id, { folder: name })
+      const closed = data().ui?.closedFolders ?? []
+      if (closed.includes(folder)) updateUi({ closedFolders: [...closed.filter((f) => f !== folder && f !== name), name] })
+    }
+  })
+}
+/** Its projects stay in the list, in the same order. */
+export async function ungroup(folder: string) {
+  for (const p of inside(folder).reverse()) await hive.projects.update(p.id, { folder: null })
 }
 export async function removeProject(p: Project) {
   if (

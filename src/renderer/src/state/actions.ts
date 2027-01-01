@@ -138,7 +138,11 @@ export function action(key: ActionId, digit: number | null = null): boolean {
       )
       return true
     case 'projects.toggleCollapse': {
-      const collapsed = projects.some((p) => !p.collapsed)
+      const closed = ui.closedFolders ?? []
+      const folders = [...new Set(projects.flatMap((p) => p.folder ?? []))]
+      // What is inside a closed folder is not seen, so it does not count as open.
+      const collapsed = folders.some((f) => !closed.includes(f)) || projects.some((p) => !p.folder && !p.collapsed)
+      if (folders.length) updateUi({ closedFolders: collapsed ? folders : [] })
       run(
         Promise.all(
           projects.filter((p) => p.collapsed !== collapsed).map((p) => hive.projects.update(p.id, { collapsed }))

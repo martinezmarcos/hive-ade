@@ -83,6 +83,7 @@ const DEFAULT_UI: UiState = {
 const width = z.number().min(100).max(2000)
 const uiSchema: z.ZodType<UiState> = z.object({
   activeWorktreeId: id.nullable(),
+  closedFolders: z.array(z.string().max(100)).max(1000).optional().catch(undefined),
   glassIntroSeen: z.boolean().optional(),
   greeting: z.string().max(100).optional().catch(undefined),
   leftSidebar: z.object({ open: z.boolean(), width, agentsCollapsed: z.boolean().optional(), botsCollapsed: z.boolean().optional() }),
@@ -95,9 +96,11 @@ const setupSchema = z.object({
   // Always inside the project.
   copy: z.array(z.string().trim().min(1).max(500).refine((path) => !/^([\\/]|[a-z]:)/i.test(path) && !path.split(/[\\/]/).includes('..'))).max(50)
 })
+const folderName = z.string().trim().min(1).max(100)
 const projectSchema = z.object({
   id, name: z.string().min(1), path: z.string().min(1),
   color: z.string().nullable().catch(null), collapsed: z.boolean().catch(false),
+  folder: folderName.nullable().optional().catch(null),
   setup: setupSchema.optional().catch(undefined)
 })
 export type ProjectRecord = z.infer<typeof projectSchema>
@@ -153,5 +156,6 @@ function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   return parsed.data
 }
 export const checkLayout = (value: unknown) => check(layoutSchema, value, 'layout')
+export const checkFolder = (value: unknown) => check(folderName, value, 'name of the folder')
 export const checkSetup = (value: unknown) => check(setupSchema, value, 'setup of the worktrees')
 export const checkUi = (value: unknown) => check(uiSchema, value, 'window state')

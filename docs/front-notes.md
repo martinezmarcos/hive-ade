@@ -224,6 +224,7 @@ What the user calls a bot, or a team when it has members, is a harness in the co
 
 - **Faces** are Hive's own (`contract/bots.ts`, `BotFace.tsx`): the six chess pieces in flat shapes of any color, as vectors. New bots get a piece that no other has. One part of a piece moves as the piece does on the board, only while its bot works, under the pointer and in the editor. A harness saved before faces gets one from its id, so it is always the same. `WorkerMark` shows the face where the mark of Claude Code was: sessions, tabs, panes, cards and menus.
 - **Conversation**: `harnesses.open()` goes to the terminal where the bot last wrote, or resumes that conversation in the worktree where it was. Hive keeps the last one of each bot in `bot-talks.json`. One where nobody wrote does not count, and neither does what it does for a card or an automation (`task` in `terminals.create`). When one of its terminals waits for an answer, that one goes first. When the worktree or the conversation is gone, it starts in the selected worktree, or in the bot's own project.
+- **Places**: a click on a bot goes on with its last conversation. Its menu, in the sidebar and in the view, also starts a new one in any worktree where it may work (`BotPlaces`).
 - **Sidebar**: bots keep the order of the list, five at first. The dot says the most urgent state of all the terminals of a bot.
 
 - **Teams** have members written in them, and bots of the user linked by id (`botId`), so a change to the bot is a change in every team. A bot in a team cannot be removed. One with the login of the lead runs inside it as a subagent. One with another login, of Codex, or with a long role works apart: the lead opens it with `hive-agent bot`, waits with `hive-agent result` and goes on with `hive-agent tell`, which are allowed for it beforehand. Hive decides which when the lead starts.
@@ -310,3 +311,11 @@ Checked in the real app on Windows 10 with a synthetic voice as the microphone: 
 `FilePane` shows a Markdown file or an SVG as it reads, with Preview and Edit in the bar of the file. The last choice is where the next file starts; a search result, Find and an empty file go to the text. Images open by themselves: `files.read` gives their bytes (`kind: 'image'`, up to 25 MB), and a double click, Ctrl and the wheel, or a pinch bring them closer.
 
 `state/markdown.ts` splits the file with `marked` and `Markdown.tsx` builds elements from it. HTML goes through a list of allowed tags without attributes, links and images only reach files of the worktree, and an image of the web stays a link, since loading it tells its server who reads the file. When the file changes on disk, the blocks that were not there light up at their side once (`.fresh`).
+
+## Folders of projects
+
+Projects can be grouped in the sidebar. A folder is only a name that its projects share (`Project.folder`), so nothing moves on disk: it starts with "New folder…" in the menu of a project, and goes away with its last one. Dropping a project on a folder puts it last there; dropping it on another project puts it in that place, and in that folder. There are no folders inside folders, and a folder moves with its menu, not by dragging.
+
+`shared/folders.ts` keeps the projects of a folder next to each other in the saved order, so the numbers of the worktree shortcuts follow what is on screen. Which ones are closed is in `ui.closedFolders`. Collapsing all projects closes the folders too.
+
+Checked in a browser on the fake backend, in dark. Not checked: the real app, and Windows.

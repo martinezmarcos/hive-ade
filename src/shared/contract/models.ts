@@ -159,6 +159,8 @@ export type Project = {
   isGitRepo: boolean
   color: string | null
   collapsed: boolean
+  /** The name of the folder it is listed in. Only in Hive, not on disk. */
+  folder?: string | null | undefined
   /** Missing until the user sets it. */
   setup?: WorktreeSetup | undefined
   worktrees: Worktree[]
@@ -599,6 +601,8 @@ export type UiState = {
   leftSidebar: { open: boolean; width: number; agentsCollapsed?: boolean | undefined; botsCollapsed?: boolean | undefined }
   rightSidebar: { open: boolean; width: number; view: 'explorer' | 'search' | 'git' }
   zoom: number
+  /** The folders of projects that are closed, by name. */
+  closedFolders?: string[] | undefined
   /** Settings has shown the two kinds of glass, and the user closed it. */
   glassIntroSeen?: boolean | undefined
   /** The last greeting the user closed. */

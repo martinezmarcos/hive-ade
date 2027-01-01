@@ -1,3 +1,4 @@
+import { grouped, inFolder } from '@shared/folders'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, constants, cp, mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -7,7 +8,7 @@ import type { Emit } from './events'
 import { git, GitError, parseWorktrees, readChanges, type WorktreeEntry } from './git'
 import type { JsonFile } from './json-file'
 import type { Env } from './shell-env'
-import { checkLayout, checkSetup, type ProjectRecord, type State } from './state'
+import { checkLayout, checkFolder, checkSetup, type ProjectRecord, type State } from './state'
 
 type Deps = {
   store: JsonFile<State>
@@ -216,8 +217,9 @@ export class Projects {
       if (patch.name !== undefined && !name) throw new HiveError('invalid', 'A project needs a name.')
       const setup = patch.setup && checkSetup(patch.setup)
       if (patch.color && !/^#[0-9a-f]{6}$/i.test(patch.color)) throw new HiveError('invalid', 'That color is not valid.')
+      const folder = patch.folder === undefined || patch.folder === null ? patch.folder : checkFolder(patch.folder)
       this.edit((s) => ({
-        projects: s.projects.map((p) =>
+        projects: (folder === undefined ? s.projects : inFolder(s.projects, id, folder)).map((p) =>
           p.id === id
             ? { ...p, name: name ?? p.name, color: patch.color === undefined ? p.color : patch.color, collapsed: patch.collapsed ?? p.collapsed, setup: setup ?? p.setup }
             : p
@@ -228,7 +230,7 @@ export class Projects {
     },
     reorder: async (ids) => {
       const rank = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length)
-      this.edit((s) => ({ projects: s.projects.toSorted((a, b) => rank(a.id) - rank(b.id)) }))
+      this.edit((s) => ({ projects: grouped(s.projects.toSorted((a, b) => rank(a.id) - rank(b.id))) }))
       this.publish()
     }
   }
