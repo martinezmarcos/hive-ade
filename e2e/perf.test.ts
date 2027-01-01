@@ -179,6 +179,9 @@ async function launch(): Promise<void> {
   page.on('pageerror', (error) => report.problems.push(error.message))
   page.on('console', (message) => message.type() === 'error' && report.problems.push(message.text()))
   await page.locator('.side-nav').waitFor()
+  // It covers the window the first time. `main` may not have it.
+  const greeting = page.locator('.greeting button')
+  if (await greeting.count()) await greeting.click()
   await page.evaluate(install)
 }
 async function quit(): Promise<void> {

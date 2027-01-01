@@ -43,7 +43,10 @@ it.runIf(installed && next)('updates itself with one press, and keeps the termin
       env: { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home, SHELL: '/bin/bash', HIVE_UPDATE_URL: feed }
     })
     page = await app.firstWindow()
-    await page.locator('.wordmark').first().waitFor()
+    await page.locator('.side-nav').waitFor()
+    // It covers the window the first time.
+    const greeting = page.locator('.greeting button')
+    if (await greeting.count()) await greeting.click()
   }
   const call = async <T>(namespace: string, method: string, ...args: unknown[]): Promise<T> => {
     const result = await page.evaluate(([n, m, a]) => (window as unknown as { hiveBridge: HiveBridge }).hiveBridge.call(n, m, a), [namespace, method, args] as const)

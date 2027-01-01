@@ -4091,3 +4091,14 @@ button:disabled { box-shadow: none }
 .image-stage > img[data-pixels] { image-rendering: pixelated; border-radius: 0; }
 .image-stage[data-closer] { cursor: grab; }
 .image-stage[data-closer]:active { cursor: grabbing; }
+
+/* The New Year greeting */
+.greeting { width: min(380px, 90vw); padding: 34px 32px 26px; border-radius: 14px; text-align: center; }
+.greeting > svg { display: block; width: 152px; margin: 0 auto 24px; }
+.greeting path { stroke-dasharray: 1; animation: draw .7s var(--ease) backwards; }
+.greeting path:nth-child(2) { animation-delay: .12s; }
+.greeting path:nth-child(3) { animation-delay: .24s; }
+.greeting path:nth-child(4) { animation-delay: .36s; stroke: var(--accent-ink); }
+.greeting h2 { margin-bottom: 7px; font-size: 1.4em; }
+.greeting p { line-height: 1.5; text-wrap: balance; }
+.greeting button { margin-top: 22px; padding: 7px 18px; border-radius: 7px; }

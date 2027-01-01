@@ -8,7 +8,7 @@ import { socketPath } from '../src/main/services/host-client'
 import type { SystemInfo } from '../src/shared/contract/api'
 import type { Settings } from '../src/shared/contract/settings'
 import type { HiveBridge } from '../src/shared/contract/ipc'
-import type { AgentActivity, Card, Project, TerminalInfo, TerminalSnapshot } from '../src/shared/contract/models'
+import type { AgentActivity, Card, Project, TerminalInfo, TerminalSnapshot, UiState } from '../src/shared/contract/models'
 
 /** HIVE_APP tests a packaged app. Without it, the last build runs on the Electron of node_modules. */
 const packaged = process.env['HIVE_APP']
@@ -93,6 +93,19 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-q', '-m', 'First')
   await launch()
+})
+
+// First, because it covers the window until it is closed.
+it('greets once for the new year', async () => {
+  const greeting = page.getByRole('dialog', { name: 'Happy New Year' })
+  await greeting.getByRole('button').click()
+  await greeting.waitFor({ state: 'detached' })
+  await expect.poll(async () => (await call<UiState>('ui', 'get')).greetingSeen).toBe(2027)
+  await quit()
+  await launch()
+  await page.locator('.side-nav').waitFor()
+  // The window is another one.
+  expect(await page.locator('.greeting').count()).toBe(0)
 })
 
 // A failure on another system can only be understood with what was on screen.
