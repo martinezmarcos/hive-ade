@@ -3678,8 +3678,11 @@ button:disabled { box-shadow: none }
 .sidebar-agent-list > .scroll-viewport { min-height: 0; flex: 0 1 auto }
 .sidebar-agent-row { transition: none; }
 /* Agents share the icon and text columns of the views above them. */
-.sidebar-agent-list .session-link { gap: 8px; padding: 0 9px; font-size: 1em; height: calc(var(--row-height) - 2px) }
+/* Whole pixels apart. In a line of text they were not, and a name could sit one off its face. */
+.sidebar-agent-list .session-link { display: flex; margin-bottom: 1px; gap: 8px; padding: 0 9px; font-size: 1em; height: calc(var(--row-height) - 2px) }
 .sidebar-agent-row .openbot-face { flex: none }
+/* In the middle by its capitals, as the icon beside it. Fonts leave different room above and below them. The padding is for what hangs below. */
+:is(.side-nav button > span, .session-link > .sidebar-agent-name) { text-box: trim-both cap alphabetic; padding-block: .35em }
 .sidebar-agent-name { flex: 1; min-width: 0 }
 .sidebar-agent-status { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--muted) }
 .sidebar-agent-unread { flex: none; color: var(--ink); background: var(--selected); border-radius: 8px; padding: 0 5px; font-size: .85em; font-variant-numeric: tabular-nums }
