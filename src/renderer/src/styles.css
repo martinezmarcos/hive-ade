@@ -3670,7 +3670,7 @@ button:disabled { box-shadow: none }
 .openbot-routine-buttons .flow-button[aria-disabled=true] { opacity: .55; cursor: default }
 
 /* In a low window the projects keep their room and the agents scroll. */
-.sidebar-agents { display: flex; flex-direction: column; max-height: max(44px, min(40%, 100% - 400px)); min-height: 0; flex: none }
+.sidebar-agents { display: flex; flex-direction: column; max-height: round(down, max(44px, min(40%, 100% - 400px)), 1px); min-height: 0; flex: none }
 .sidebar-agents-heading { display: flex; align-items: center; gap: 6px; width: calc(100% + 6px); min-width: 0; margin-left: -6px; padding: 0 6px; justify-content: flex-start; text-align: left; min-height: 26px }
 .sidebar-agents .side-heading h2 { min-width: 0; }
 .sidebar-agents-heading small { color: var(--muted); font-size: .8em; white-space: nowrap; }
@@ -3935,10 +3935,12 @@ button:disabled { box-shadow: none }
 
 /* Bots */
 .bot-face { flex: none; display: block; overflow: visible; }
-/* The agents of OpenBot give way first, then the bots, so that the projects are always seen. */
+/* The agents of OpenBot give way first, then the bots, so that the projects are always seen.
+   First, and not just more: if the bots gave way a little too, opening the agents would move their own heading.
+   All in whole pixels, or the text below lands between two. */
 .sidebar-bots { flex-shrink: 1; max-height: none; }
-.sidebar-bots ~ .sidebar-agents { flex-shrink: 8; }
-.projects:has(.sidebar-bots) > .project-list { flex-shrink: 0; min-height: min(200px, 24%); }
+.sidebar-bots ~ .sidebar-agents { flex-shrink: 99999; }
+.projects:has(.sidebar-bots) > .project-list { flex-shrink: 0; min-height: round(down, min(200px, 24%), 1px); }
 @media (min-height: 580px) { .sidebar-bots, .sidebar-bots ~ .sidebar-agents { min-height: 36px; } }
 .harness-presets strong { display: flex; align-items: center; gap: 8px; }
 .face-picker { min-width: 0; }
