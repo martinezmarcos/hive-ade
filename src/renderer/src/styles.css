@@ -363,6 +363,11 @@ p {
 .project-list {
   flex: 1;
   min-height: 0;
+  /* The thumb runs in the padding of the sidebar, clear of the cards and their menus. */
+  margin-right: -5px;
+}
+.project-list > .scroll-viewport > .scroll-content {
+  padding-right: 7px;
 }
 .project-group {
   margin-bottom: 2px;

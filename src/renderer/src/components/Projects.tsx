@@ -93,7 +93,7 @@ export function Projects({ active }: { active?: string }) {
           <small>{p.worktrees.length}</small>
           {p.collapsed && <StateMark state={topState(terminals.filter(t => p.worktrees.some(w => w.id === t.worktreeId)).map(stateOf))} />}
         </button>
-        <Menu title={'Manage ' + p.name}>
+        <Menu hintSide="right" title={'Manage ' + p.name}>
           {p.isGitRepo && (
             <button title={hint('worktree.create')} onClick={() => run(createTree(p))}>
               Create worktree
@@ -132,7 +132,7 @@ export function Projects({ active }: { active?: string }) {
                   <Icon name={p.isGitRepo ? 'branch' : 'folder'} size={14} />
                   <span>{w.name}</span>
                 </button>
-                <Menu title={'Manage ' + w.name}>
+                <Menu hintSide="right" title={'Manage ' + w.name}>
                   <button title={hint('worktree.rename')} onClick={() => run(renameTree(w))}>
                     Rename worktree
                   </button>
@@ -257,7 +257,7 @@ export function Projects({ active }: { active?: string }) {
                   <small>{block.projects.length}</small>
                   {!open && <StateMark state={topState(terminals.filter(t => block.projects.some(p => p.worktrees.some(w => w.id === t.worktreeId))).map(stateOf))} />}
                 </button>
-                <Menu title={'Manage folder ' + folder}>
+                <Menu hintSide="right" title={'Manage folder ' + folder}>
                   <button onClick={() => run(renameFolder(folder))}>Rename folder</button>
                   {moves({ folder })}
                   <button onClick={() => run(ungroup(folder))}>Ungroup</button>
