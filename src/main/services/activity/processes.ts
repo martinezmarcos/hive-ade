@@ -7,9 +7,11 @@ export type AgentProcess = {
   env: Record<string, string>
   /** Conversation files it holds open. Only Codex does. */
   files: string[]
+  /** What it was started with. Only on Windows, where there is no /proc to ask later. */
+  args?: string[]
 }
 
-const BINARIES: Record<string, AgentId> = { claude: 'claude', codex: 'codex', opencode: 'opencode', agy: 'antigravity' }
+export const BINARIES: Record<string, AgentId> = { claude: 'claude', codex: 'codex', opencode: 'opencode', agy: 'antigravity' }
 const ROLLOUT = /\/rollout-[^/]+\.jsonl$/
 const MAX_DEPTH = 5
 
