@@ -2840,7 +2840,12 @@ button.link {
 .settings .view-scroll { min-width: 0 }
 .settings-column { width: min(720px,100%); padding-top: 18px }
 .settings-section:not(:has(.setting-row)), .setting-group:not(:has(.setting-row)), .settings-column:has(.setting-row) .settings-empty { display: none }
-.settings-list .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; min-height: 50px }
+.settings-list .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; min-height: 50px; line-height: round(1.4em, 2px) }
+/* Rows, lines and controls are all even, or the text of a control lands on half a pixel and sits off its middle.
+   This one is for the line above the row. */
+.settings-list .setting-row + .setting-row { min-height: 51px }
+.settings-list .setting-label small { margin-top: 4px; line-height: round(1.4em, 2px) }
+.settings-section > .view-section { line-height: round(1.4em, 2px) }
 .setting-label { min-width: 0; overflow-wrap: anywhere }
 .settings small { display: block; color: var(--muted); font-size: .88em; margin-top: 3px }
 .settings .form-error { color: var(--red) }
@@ -2955,13 +2960,14 @@ button.link {
 @media (prefers-reduced-motion: reduce) {
   .setting-slider input::-webkit-slider-thumb { transition: none }
 }
-.setting-control button:not(.tool,.toggle,.choice) { min-height: 29px; padding: 4px 10px; border-radius: 7px; background: var(--wash); border: 1px solid var(--line) }
+.settings .setting-control :is(.choice, .font-field, .setting-range-value, .setting-slider input[type=range]), .settings .setting-control > input { height: 30px }
+.setting-control button:not(.tool,.toggle,.choice) { min-height: 30px; padding: 4px 10px; border-radius: 7px; background: var(--wash); border: 1px solid var(--line) }
 .setting-control .chord { gap: 5px }
 .chord span { color: var(--muted) }
 .settings-list .setting-group { padding: 14px 0 0; border: none }
-.setting-group h3 { font-weight: 550; margin: 4px 0 7px }
+.setting-group h3 { font-weight: 550; margin: 4px 0 7px; line-height: round(1.4em, 2px) }
 .settings-list:has(.setting-group) { border: 0 }
-.settings-list:has(.setting-group) > .setting-row { border: 1px solid var(--line); border-radius: 9px }
+.settings-list:has(.setting-group) > .setting-row { min-height: 50px; border: 1px solid var(--line); border-radius: 9px }
 .command-list, .command-entry { display: grid; gap: 6px; min-width: 0 }
 .command-entry { padding-bottom: 6px }
 .change-children { padding-left: 12px }
