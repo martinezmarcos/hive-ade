@@ -22,7 +22,7 @@ export const METHODS: MethodTable = {
   usage: { list: true, refresh: true },
   stats: { get: true, refresh: true },
   files: {
-    list: true, read: true, write: true, createFolder: true, rename: true, trash: true, find: true, search: true
+    list: true, read: true, write: true, createFolder: true, rename: true, trash: true, reveal: true, find: true, search: true
   },
   git: {
     status: true, diff: true, stage: true, unstage: true, discard: true, commit: true, suggestMessage: true,

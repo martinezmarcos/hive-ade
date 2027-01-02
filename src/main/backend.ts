@@ -147,6 +147,12 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   let touched: NodeJS.Timeout | null = null
   const files = new Files({
     env, emit, locate, trash,
+    openFolder: async (path) => {
+      // It answers with the reason instead of rejecting.
+      const failure = await shell.openPath(path)
+      if (failure) throw new HiveError('internal', failure)
+    },
+    showInFolder: (path) => shell.showItemInFolder(path),
     touched: (id) => {
       if (touched) clearTimeout(touched)
       touched = setTimeout(() => void projects.refreshWorktree(id), 250)

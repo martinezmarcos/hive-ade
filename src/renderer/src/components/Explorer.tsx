@@ -83,6 +83,8 @@ async function trash(id: string, path: string) {
   await hive.files.trash(id, path)
   closeDeleted(id, path)
 }
+/** What each system calls its file manager. */
+const FILE_MANAGER = { win32: 'File Explorer', darwin: 'Finder', linux: 'file manager' }
 const copy = (text: string) => run(hive.system.writeClipboard(text))
 
 /** Runs an explorer shortcut on the highlighted row. */
@@ -100,6 +102,7 @@ export function Explorer({ w }: { w: Worktree }) {
   const tree = useTrees((s) => s[id] ?? EMPTY)
   const status = useGit((s) => s[id]?.status)
   const showIgnored = useData((s) => s.settings.general.showIgnoredFiles)
+  const manager = FILE_MANAGER[useData((s) => s.system?.platform ?? 'linux')]
   const marks = useMemo(() => pathStatuses(status), [status])
   const list = useRef<HTMLDivElement>(null)
   const active = useLayouts((s) => {
@@ -149,6 +152,7 @@ export function Explorer({ w }: { w: Worktree }) {
       <>
         <button onClick={() => run(createEntry(id, folder, 'file'))}>New file</button>
         <button onClick={() => run(createEntry(id, folder, 'folder'))}>New folder</button>
+        {!entry && <button onClick={() => run(hive.files.reveal(id, ''))}>Open in {manager}</button>}
         {entry && (
           <>
             <hr />
@@ -158,6 +162,7 @@ export function Explorer({ w }: { w: Worktree }) {
             <button title={hint('explorer.copyRelativePath')} onClick={() => copy(entry.path)}>
               Copy relative path
             </button>
+            <button onClick={() => run(hive.files.reveal(id, entry.path))}>Show in {manager}</button>
             <hr />
             <button onClick={() => run(rename(id, entry.path))}>Rename</button>
             <button className="danger" title={hint('explorer.delete')} onClick={() => run(trash(id, entry.path))}>
@@ -182,6 +187,7 @@ export function Explorer({ w }: { w: Worktree }) {
           aria-pressed={showIgnored}
           onClick={() => run(settingsWrites.update({ general: { showIgnoredFiles: !showIgnored } }))}
         />
+        <Tool icon="link" title={'Open in ' + manager} onClick={() => run(hive.files.reveal(id, ''))} />
       </header>
       {!tree.folders[''] && !tree.errors[''] && <LoadNote loading="Reading folder…" />}
       {Object.entries(tree.errors).filter(([folder]) => !folder || tree.open.includes(folder)).map(([folder, message]) =>

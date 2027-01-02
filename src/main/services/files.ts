@@ -30,6 +30,10 @@ type Deps = {
   emit: Emit
   locate: (worktreeId: string) => { path: string; isGitRepo: boolean }
   trash: (path: string) => Promise<void>
+  /** Opens a folder in the file manager. */
+  openFolder: (path: string) => Promise<void>
+  /** Opens the folder that holds it, with it selected. */
+  showInFolder: (path: string) => void
   /** Something changed on disk. The Git state may have too. */
   touched: (worktreeId: string) => void
 }
@@ -296,6 +300,13 @@ export class Files {
       if (!(await lstat(real).catch(() => null))) throw new HiveError('not-found', `${path} no longer exists.`)
       await this.deps.trash(real)
       this.changed(worktreeId, path)
+    },
+    reveal: async (worktreeId, path) => {
+      const real = await this.resolve(worktreeId, path, true)
+      if (!(await lstat(real).catch(() => null))) throw new HiveError('not-found', `${path} no longer exists.`)
+      // Only the worktree is opened. Opening a file would run it with whatever the system has for it.
+      if (real === (await this.resolve(worktreeId, ''))) await this.deps.openFolder(real)
+      else this.deps.showInFolder(real)
     },
     find: async (worktreeId, query, limit) => {
       const paths = await this.allPaths(worktreeId)

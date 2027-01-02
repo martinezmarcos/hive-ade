@@ -180,6 +180,8 @@ export interface HiveApi {
     rename(worktreeId: string, from: string, to: string): Promise<void>
     /** Moves to the system trash. */
     trash(worktreeId: string, path: string): Promise<void>
+    /** Shows it selected in the file manager of the system. An empty path opens the worktree itself. */
+    reveal(worktreeId: string, path: string): Promise<void>
     /** Fuzzy match over file names, for Go to File. */
     find(worktreeId: string, query: string, limit: number): Promise<string[]>
     search(worktreeId: string, query: SearchQuery): Promise<{ matches: SearchMatch[]; truncated: boolean }>
