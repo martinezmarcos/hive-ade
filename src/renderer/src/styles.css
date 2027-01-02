@@ -172,7 +172,10 @@ p {
 .title-rail {
   display: flex;
   align-items: center;
-  padding: 0 6px 0 9px;
+  /* The name starts over the icons of the sidebar, and the button ends with it. */
+  padding-left: 16px;
+  /* With the gap of the bar, the tabs start with the card below. */
+  margin-right: calc(var(--frame-gap) - 5px);
   gap: 5px;
   flex: none;
   align-self: stretch;
@@ -191,8 +194,8 @@ p {
   padding-left: 76px;
   min-width: 160px;
 }
-.titlebar .tool { height: 28px }
-.titlebar .tab-close { height: 20px }
+.titlebar .tool { width: 28px; height: 28px }
+.titlebar .tab-close { width: 20px; height: 20px }
 .titlebar .spacer {
   min-width: 18px;
 }
@@ -227,8 +230,8 @@ p {
 .window-buttons {
   display: flex;
   border-left: 1px solid var(--line);
-  padding-left: 6px;
-  margin-left: 5px;
+  padding-left: 7px;
+  margin-left: 3px;
 }
 .window-buttons .tool {
   width: 33px;
@@ -502,18 +505,16 @@ p {
   min-width: 0;
 }
 .tabs {
-  gap: 2px;
   max-width: 100%;
   height: 100%;
 }
 .new-session {
   flex: none;
+  margin-left: 4px;
 }
-.new-session .tool {
-  width: 24px;
-}
+/* Narrower, and its icon is still as far from the one before as from the one after. */
 .new-session .menu-anchor .tool {
-  width: 17px;
+  width: 24px;
 }
 .tab-scroll {
   min-width: 0;
@@ -538,7 +539,7 @@ p {
   max-width: 190px;
   position: relative;
   border-radius: 6px;
-  height: 30px;
+  height: 28px;
   color: var(--muted);
 }
 .tab-item.chosen {
@@ -4027,13 +4028,17 @@ button:disabled { box-shadow: none }
 @keyframes work-light { from { transform: translateX(-100%); } 75%, 100% { transform: translateX(225%); } }
 
 /* The card of a worktree */
-.tree-group { position: relative; margin: 3px 0 0 7px; border-radius: 9px; padding: 3px 4px 4px; }
+.tree-group { position: relative; margin: 3px 0 0 7px; border-radius: 10px; padding: 3px 4px 4px; }
+/* Its icon and its text are in the same columns as those of the sessions below. */
+.tree-group .tree-select { padding-inline: 10px; gap: 8px; }
+.tree-group .tree-select > svg { width: 16px; }
 .tree-group:has(> .session-link) > .tree-meta { padding-bottom: 6px; }
-.tree-meta { gap: 6px; padding: 0 6px 4px 24px; margin-top: -3px; }
+/* A whole line height, or the borders below land on half a pixel. */
+.tree-meta { align-items: baseline; gap: 6px; padding: 0 6px 4px 30px; margin-top: -3px; line-height: 16px; }
 .tree-meta > small { flex: none; font-size: .92em; }
 .tree-meta > small::before { content: '·'; margin-right: 6px; }
 .counts { display: inline-flex; gap: 5px; font-variant-numeric: tabular-nums; }
-.tree-group .session-link { width: 100%; margin: 0; padding: 0 8px 0 6px; gap: 8px; border-radius: 7px; }
+.tree-group .session-link { width: 100%; margin: 0; padding: 0 8px 0 6px; gap: 8px; border-radius: 6px; }
 .tree-group .session-link > .bot-face, .tree-group .session-link > .agent-mark, .tree-group .session-link > svg:first-child { width: 16px; }
 .tree-group .session-link > span:not(.state-mark, .harness-status) { flex: 1; min-width: 0; }
 .tree-group .session-link > time { min-width: 3ch; text-align: right; }

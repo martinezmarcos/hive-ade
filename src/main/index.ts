@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, powerMonitor, screen, session } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, powerMonitor, screen, session } from 'electron'
 import { createBackend, type Backend } from './backend'
 import { connectWindow } from './ipc'
 
@@ -59,7 +59,13 @@ function createWindow({ api, transparentWindow: transparent, paintsWallpaper, se
     created.on('resize', moved)
     created.on('restore', moved)
     screen.on('display-metrics-changed', moved)
-    created.once('closed', () => screen.off('display-metrics-changed', moved))
+    // The user may turn the transparency effects of Windows on or off.
+    const themed = () => setMaterial(created)
+    nativeTheme.on('updated', themed)
+    created.once('closed', () => {
+      screen.off('display-metrics-changed', moved)
+      nativeTheme.off('updated', themed)
+    })
   }
   // Windows tells the window, and not `powerMonitor`.
   created.on('session-end', shuttingDown)

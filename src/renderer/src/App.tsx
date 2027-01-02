@@ -216,7 +216,6 @@ export function App() {
           <div className="brand">
             <Wordmark />
           </div>
-          <span className="rail" />
           <Tool
             icon="left"
             title={hint('sidebar.left')}
