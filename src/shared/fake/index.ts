@@ -569,6 +569,7 @@ export function createFakeApi({ delayMs = 40, now = Date.now }: { delayMs?: numb
           folders.delete(path)
           emit('files.changed', { worktreeId, paths: [path] })
         }),
+      reveal: () => reply(() => undefined),
       find: (_worktreeId, query, limit) =>
         reply(() => {
           const fuzzy = (path: string) => {

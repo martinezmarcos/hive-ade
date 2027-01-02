@@ -16,6 +16,9 @@ let git: SourceControl
 const emit = vi.fn()
 const trash = vi.fn(async (path: string) => rmSync(path, { recursive: true }))
 
+const openFolder = vi.fn(async (_path: string) => {})
+const showInFolder = vi.fn()
+
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...identity } })
 const identity = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
 const windows = process.platform === 'win32'
@@ -41,7 +44,9 @@ beforeEach(() => {
   sh(root, 'commit', '-qm', 'first')
   emit.mockClear()
   trash.mockClear()
-  files = new Files({ ...shared(), touched: () => {} })
+  openFolder.mockClear()
+  showInFolder.mockClear()
+  files = new Files({ ...shared(), openFolder, showInFolder, touched: () => {} })
   git = new SourceControl(shared())
 })
 afterEach(() => {
@@ -71,6 +76,18 @@ describe('files', () => {
     // Deleting a link removes the link and not its target.
     await files.api.trash('w', 'out')
     expect(trash).toHaveBeenCalledWith(join(root, 'out'))
+  })
+
+  it('opens only the worktree in the file manager, and shows the rest inside its folder', async () => {
+    await files.api.reveal('w', '')
+    expect(openFolder.mock.calls).toEqual([[root]])
+    await files.api.reveal('w', 'src/app.ts')
+    await files.api.reveal('w', 'src')
+    expect(showInFolder.mock.calls).toEqual([[join(root, 'src', 'app.ts')], [join(root, 'src')]])
+    await expect(files.api.reveal('w', '../secret')).rejects.toMatchObject({ code: 'invalid' })
+    await expect(files.api.reveal('w', 'gone.ts')).rejects.toMatchObject({ code: 'not-found' })
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    expect(showInFolder).toHaveBeenCalledTimes(2)
   })
 
   it.runIf(windows)('refuses the other ways Windows has to write a path', async () => {
