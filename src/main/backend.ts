@@ -5,7 +5,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { join, normalize } from 'node:path'
-import { app, clipboard, dialog, Notification, powerSaveBlocker, safeStorage, screen, session, shell, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, nativeTheme, Notification, powerSaveBlocker, safeStorage, screen, session, shell, type BrowserWindow } from 'electron'
 import { applySettingsPatch, BROWSER_PARTITION, DEFAULT_SETTINGS, HiveError, parseSettings, type HiveApi, type WindowPlacement } from '@shared/contract'
 import { Accounts, parseAccounts } from './services/accounts/accounts'
 import { AgentSignals } from './services/agent-signals'
@@ -75,6 +75,9 @@ export async function createBackend(window: () => BrowserWindow | null): Promise
   const setMaterial = (target: BrowserWindow) => {
     const { material, glassShows, reduceEffects } = current().appearance
     const next = blursWindows && material === 'glass' && glassShows === 'windows' && !reduceEffects
+      // Windows settles whether a window gets blur when it first asks. One that asks with transparency effects
+      // off stays grey after they are turned on, whatever it does.
+      && !nativeTheme.prefersReducedTransparency
     if (next === blurring) return
     blurring = next
     target.setBackgroundColor(next ? '#00000000' : '#141414')
