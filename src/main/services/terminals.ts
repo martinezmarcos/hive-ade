@@ -345,7 +345,7 @@ export class Terminals {
   }
 
   private look(): void {
-    if (this.leaving || process.platform !== 'linux') return
+    if (this.leaving || !['linux', 'win32'].includes(process.platform)) return
     this.looking = setTimeout(() => {
       void Promise.all([...this.live.values()].map((entry) => this.learnTyped(entry).catch(() => {}))).finally(() => this.look())
     }, this.deps.typedMs ?? TYPED_MS)
@@ -357,7 +357,8 @@ export class Terminals {
     if (info.agent || pid === null || entry.dormant || info.exitCode !== null) return
     const found = await agentIn(pid)
     const base = await this.deps.env
-    this.showShellAgent(entry, pid, found, base)
+    // Whoever sees it can move it to another account, which Windows has no way to do.
+    if (process.platform === 'linux') this.showShellAgent(entry, pid, found, base)
     const account = this.accountOf(found, base)
     const conversation = await typedAgent(found, base, account !== null && !account.startsWith('system-'))
     const typed = conversation?.command ?? null
@@ -493,7 +494,10 @@ export class Terminals {
     entry.ready = false
     entry.drafting = false
     entry.codex = info.agent?.id === 'codex' ? { home: launch.env['CODEX_HOME'] || join(homedir(), '.codex'), since: Date.now() } : null
-    entry.pid = (await this.deps.host.call('spawn', spec)).pid
+    // Windows may say it before this call returns, and then the answer has the older one.
+    entry.pid = null
+    const { pid } = await this.deps.host.call('spawn', spec)
+    entry.pid ??= pid || null
     entry.screen = null
     entry.folder = null
     entry.dormant = false
@@ -508,6 +512,7 @@ export class Terminals {
   onHostEvent(event: HostEvent): void {
     const entry = this.known(event.id)
     if (!entry) return
+    if (event.event === 'pid') return void (entry.pid = event.pid)
     if (event.event === 'data') {
       if (this.live.has(event.id)) this.deps.emit('terminal.data', { terminalId: event.id, data: event.data, seq: event.seq })
       this.noteOutput(entry)

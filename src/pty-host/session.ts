@@ -97,7 +97,10 @@ export class Session {
     let initialInput = spec.initialInput
     this.pty.onData((output) => {
       // Windows knows the process only once the console is connected.
-      this.state.pid = this.pty.pid
+      if (this.state.pid !== this.pty.pid) {
+        this.state.pid = this.pty.pid
+        this.emit({ event: 'pid', id: spec.id, pid: this.state.pid })
+      }
       if (initialInput !== undefined) {
         const text = initialInput
         initialInput = undefined

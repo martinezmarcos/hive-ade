@@ -54,6 +54,8 @@ export type HostEvent =
   /** OSC 9, the notification some agents send through the terminal. */
   | { event: 'notice'; id: string; text: string }
   | { event: 'status'; id: string; status: Status }
+  /** Only on Windows, which knows the process a moment after the session starts. */
+  | { event: 'pid'; id: string; pid: number }
   /** `killed` by a signal, as when the computer shuts down. */
   | { event: 'exit'; id: string; exitCode: number; killed?: boolean }
 

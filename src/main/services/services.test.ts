@@ -1,6 +1,6 @@
 import type { Accounts } from './accounts/accounts'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AgentState, type HiveEvents, type Settings } from '@shared/contract'
 import { serve } from '../../pty-host/server'
 import { share } from './accounts/share'
+import { splitCommandLine } from './activity/windows-processes'
 import { Agents } from './agents'
 import { runCommand } from './command'
 import { listFonts } from './desktop'
@@ -198,6 +199,58 @@ while read -r line; do printf '\\033]7501;%s\\033\\\\' "$line"; done
   return path
 }
 const startedWith = (path: string) => readFileSync(`${path}.args`, 'utf8').trim().split('\n')
+
+it.runIf(windows)('goes on with the Claude typed into a Windows shell after an update ended it', async () => {
+  const id = '0a1b2c3d-0000-4000-8000-000000000003'
+  const path = repo()
+  const home = join(dir, 'claude home')
+  const projects = join(home, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'))
+  for (const folder of [join(home, 'sessions'), projects, join(dir, 'bin')]) mkdirSync(folder, { recursive: true })
+  writeFileSync(join(projects, id + '.jsonl'), '{}\n')
+  // Node under another name, because only a real program has that name among the processes.
+  const claude = join(dir, 'bin', 'claude.exe')
+  copyFileSync(process.execPath, claude)
+  const script = join(dir, 'claude.cjs')
+  const session = JSON.stringify({ sessionId: id, cwd: path })
+  writeFileSync(script, `require('fs').writeFileSync(require('path').join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), ${JSON.stringify(session)}); process.stdin.once('data', () => process.exit())`)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', home)
+  // Or the last part would open the real one.
+  vi.stubEnv('PATH', `${join(dir, 'bin')};${process.env['PATH']}`)
+  await startHost()
+  const app = await start({ typedMs: 50 })
+  const project = await app.projects.projectsApi.add(path)
+  const shell = await app.terminals.api.create({ worktreeId: project.worktrees[0]!.id, cols: 200, rows: 24, agentId: null })
+  await app.terminals.api.attach(shell.id)
+  const run = `& '${claude}' '${script}' -c --model 'opus[1m]' --dangerously-skip-permissions 'a private message'\r`
+  await app.terminals.api.write(shell.id, run)
+  const kept = () => app.store.value.terminals[0]?.typed
+  const command = `claude --resume ${id} --model "opus[1m]" --dangerously-skip-permissions`
+  await vi.waitFor(() => expect(kept()).toBe(command), 15_000)
+  // Once the user leaves it, there is nothing to go on with.
+  await app.terminals.api.write(shell.id, '\r')
+  await vi.waitFor(() => expect(kept()).toBeNull(), 10_000)
+  await app.terminals.api.write(shell.id, run)
+  await vi.waitFor(() => expect(kept()).toBe(command), 10_000)
+  app.stop()
+
+  // The installer ends the host, and what runs in it.
+  const installer = new HostClient({ dataDir: join(dir, 'data'), entry: import.meta.filename, onEvent: () => {}, onLost: () => {} })
+  await installer.ensure()
+  await installer.call('kill', { id: shell.id })
+  installer.disconnect()
+
+  const second = await start({ typedMs: 60_000 })
+  const out = collect(second.on)
+  const { data } = await second.terminals.api.attach(shell.id)
+  await vi.waitFor(() => expect((data + out.text()).replace(/\x1b\[[\d;?]*[a-z]/gi, '')).toContain(command), 15_000)
+  await second.terminals.api.close(shell.id)
+}, 60_000)
+
+it('splits a command line as Windows programs do', () => {
+  expect(splitCommandLine(String.raw`"C:\Program Files\claude.exe" -c  --model "opus[1m]" "a \"b\" c" d\\e "f\\" ""`)).toEqual([
+    'C:\\Program Files\\claude.exe', '-c', '--model', 'opus[1m]', 'a "b" c', 'd\\\\e', 'f\\', ''
+  ])
+})
 
 it('keeps what was saved when it meets a host that is going away', async () => {
   const path = socketPath(join(dir, 'data'))
